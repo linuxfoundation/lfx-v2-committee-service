@@ -130,6 +130,7 @@ func NewMember(uid, committeeUID, email string) *model.CommitteeMember {
 		CommitteeCategory: "Technical Steering Committee",
 		ProjectUID:        "project-1",
 		ProjectSlug:       "project-slug",
+		DataIssues:        []string{model.DataIssueOrganizationNotMember},
 		CreatedAt:         created,
 		UpdatedAt:         created.Add(time.Hour),
 	}}

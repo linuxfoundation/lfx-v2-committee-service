@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"log/slog"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
@@ -99,8 +100,12 @@ func (mhs *MessageHandlerService) handleCommitteeMemberDeleted(ctx context.Conte
 	return mhs.messageHandler.HandleCommitteeMemberDeleted(ctx, msg)
 }
 
+// handleCommitteeSettingsUpdated sends the role-change notifications and refreshes member data issues.
+// Both always run; the notifications are best-effort and do not gate the refresh.
 func (mhs *MessageHandlerService) handleCommitteeSettingsUpdated(ctx context.Context, msg port.TransportMessenger) ([]byte, error) {
-	return mhs.messageHandler.HandleCommitteeSettingsUpdated(ctx, msg)
+	_, errNotify := mhs.messageHandler.HandleCommitteeSettingsUpdated(ctx, msg)
+	_, errDataIssues := mhs.messageHandler.HandleCommitteeSettingsDataIssues(ctx, msg)
+	return nil, stderrors.Join(errNotify, errDataIssues)
 }
 
 func (mhs *MessageHandlerService) handleInviteAccepted(ctx context.Context, msg port.TransportMessenger) ([]byte, error) {

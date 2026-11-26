@@ -47,6 +47,18 @@ func TestStore_DerivedAuditRevision(t *testing.T) {
 	actual, _, err := s.GetMember(ctx, "member-1")
 	require.NoError(t, err)
 	require.NotEqual(t, "Vice Chair", actual.Role.Name)
+
+	// Data issues are derived from the member and the committee's settings: a projection may refresh them.
+	actual, revision, err = s.GetMember(ctx, "member-1")
+	require.NoError(t, err)
+	actual.DataIssues = []string{model.DataIssueOrganizationMissing}
+	_, err = s.UpdateMember(model.WithCommitteeProjection(ctx), actual, revision)
+	require.NoError(t, err, "a data-issue refresh is a derived write")
+	refreshed, _, err := s.GetMember(ctx, "member-1")
+	require.NoError(t, err)
+	require.Equal(t, []string{model.DataIssueOrganizationMissing}, refreshed.DataIssues)
+	last = capturedAuditEnvelopes(t, s)[len(capturedAuditEnvelopes(t, s))-1]
+	require.Equal(t, indexertypes.AuditOriginReindex, last.Audit.Origin)
 }
 
 func TestStore_AuditRetirement(t *testing.T) {

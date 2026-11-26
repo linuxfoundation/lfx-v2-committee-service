@@ -67,6 +67,8 @@ func (s *promoteEmailOnlyMembersSubcommand) Run(ctx context.Context, rc commands
 	}
 
 	ctx = context.WithValue(ctx, constants.AuthorizationContextID, "Bearer lfx-v2-committee-service")
+	// Promotion only fills in the username; the member's pre-existing data issues must not block it.
+	ctx = model.WithInternalMemberWrite(ctx)
 
 	stats := commands.NewStats()
 	stats.DryRun = rc.DryRun

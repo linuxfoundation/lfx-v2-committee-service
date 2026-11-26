@@ -97,6 +97,9 @@ type CommitteeMemberDataWriter interface {
 	// per submitted row, in submission order. Rows are skipped, failed, or added independently; an
 	// error is returned only when the request as a whole cannot run (invalid size, committee lookup).
 	CreateMembers(ctx context.Context, committeeUID string, members []*model.CommitteeMember, opts BulkMemberCreateOptions) ([]*model.BulkMemberResult, error)
+	// PublishMemberIndex re-indexes a stored member as an update, without writing storage or sending
+	// its event or access-control messages. It is for derived-data refreshes such as data issues.
+	PublishMemberIndex(ctx context.Context, member *model.CommitteeMember) error
 }
 
 // BulkMemberCreateOptions configures a bulk member create.

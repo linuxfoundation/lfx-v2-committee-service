@@ -861,6 +861,11 @@ func (s *committeeServicesrvc) convertMemberDomainToFullResponse(member *model.C
 		result.Organization = org
 	}
 
+	// Data issues are read as stored; a read never recomputes them.
+	if len(member.DataIssues) > 0 {
+		result.DataIssues = append([]string(nil), member.DataIssues...)
+	}
+
 	// Convert timestamps to strings if they exist
 	if !member.CreatedAt.IsZero() {
 		createdAt := member.CreatedAt.Format("2006-01-02T15:04:05Z07:00")

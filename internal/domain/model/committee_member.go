@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
 	errs "github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/redaction"
 )
@@ -20,6 +22,23 @@ import (
 // votingStatusNone is the legacy sentinel value a member may have when a
 // non-voting committee was converted to voting without migrating member statuses.
 const votingStatusNone = "None"
+
+// Data issue codes report stored member data that does not meet the
+// committee's current requirements or references an organization that is
+// not a B2B org. They are computed on every member write and stored on the
+// member record; they never block a write on their own.
+const (
+	// DataIssueOrganizationMissing means the committee requires an organization
+	// (voting enabled or business email required) and the member has no
+	// organization id.
+	DataIssueOrganizationMissing = "organization_missing"
+	// DataIssueOrganizationNotMember means the member's organization id is set
+	// but does not resolve to a live B2B org.
+	DataIssueOrganizationNotMember = "organization_not_member"
+	// DataIssueVotingStatusMissing means the committee has voting enabled and
+	// the member's voting status is empty or "None".
+	DataIssueVotingStatusMissing = "voting_status_missing"
+)
 
 // CommitteeMember represents the complete committee member business entity
 type CommitteeMember struct {
@@ -106,6 +125,7 @@ type CommitteeMemberBase struct {
 	CommitteeCategory string                      `json:"committee_category"`
 	ProjectUID        string                      `json:"project_uid,omitempty"`
 	ProjectSlug       string                      `json:"project_slug,omitempty"`
+	DataIssues        []string                    `json:"data_issues,omitempty"`
 	CreatedAt         time.Time                   `json:"created_at"`
 	UpdatedAt         time.Time                   `json:"updated_at"`
 }
@@ -192,8 +212,8 @@ func (cm *CommitteeMember) BuildUsernameIndexKey(ctx context.Context) string {
 }
 
 // Tags generates a consistent set of tags for the committee member.
-// IMPORTANT: If you modify this method, please update the Committee Tags documentation in the README.md
-// to ensure consumers understand how to use these tags for searching.
+// IMPORTANT: If you modify this method, please update the Committee Member tags in
+// docs/indexer-contract.md to ensure consumers understand how to use these tags for searching.
 func (cm *CommitteeMember) Tags() []string {
 	var tags []string
 
@@ -260,6 +280,10 @@ func (cm *CommitteeMember) Tags() []string {
 		tags = append(tags, tag)
 	}
 
+	for _, issue := range cm.DataIssues {
+		tags = append(tags, fmt.Sprintf("data_issue:%s", issue))
+	}
+
 	return tags
 }
 
@@ -282,18 +306,118 @@ func isNoneVotingStatus(s string) bool {
 	return strings.EqualFold(s, votingStatusNone)
 }
 
+// votingStatusMissing reports whether s carries no real voting status: empty
+// or the legacy "None" sentinel.
+func votingStatusMissing(s string) bool {
+	return strings.TrimSpace(s) == "" || isNoneVotingStatus(strings.TrimSpace(s))
+}
+
+// committeeRequiresOrganization reports whether the committee's settings
+// require members to carry organization information: voting is enabled or
+// business email is required.
+func committeeRequiresOrganization(committee *Committee) bool {
+	if committee == nil {
+		return false
+	}
+	businessEmailRequired := committee.CommitteeSettings != nil && committee.BusinessEmailRequired
+	return committee.EnableVoting || businessEmailRequired
+}
+
+// ComputeDataIssues returns the data issue codes for this member against the
+// committee's current settings, in a fixed order. orgNotMember reports whether
+// the member's organization id was found not to resolve to a live B2B org; the
+// caller owns that lookup. It shares its rules with validate so the two cannot
+// drift, but it is stricter on organization: a name and website without an id
+// still counts as organization_missing.
+func (cm *CommitteeMember) ComputeDataIssues(committee *Committee, orgNotMember bool) []string {
+	if cm == nil || committee == nil {
+		return nil
+	}
+	var issues []string
+	if committeeRequiresOrganization(committee) && strings.TrimSpace(cm.Organization.ID) == "" {
+		issues = append(issues, DataIssueOrganizationMissing)
+	}
+	if orgNotMember && strings.TrimSpace(cm.Organization.ID) != "" {
+		issues = append(issues, DataIssueOrganizationNotMember)
+	}
+	if committee.EnableVoting && votingStatusMissing(cm.Voting.Status) {
+		issues = append(issues, DataIssueVotingStatusMissing)
+	}
+	return issues
+}
+
+// HasDataIssue reports whether the member's stored data issues include code.
+func (cm *CommitteeMember) HasDataIssue(code string) bool {
+	if cm == nil {
+		return false
+	}
+	for _, issue := range cm.DataIssues {
+		if issue == code {
+			return true
+		}
+	}
+	return false
+}
+
+// RefreshSettingsDataIssues recomputes the member's data issues against the
+// committee's current settings, keeping the stored organization_not_member
+// result (which needs a B2B lookup the caller does not repeat). It reports
+// whether the stored codes changed.
+func (cm *CommitteeMember) RefreshSettingsDataIssues(committee *Committee) bool {
+	if cm == nil || committee == nil {
+		return false
+	}
+	next := cm.ComputeDataIssues(committee, cm.HasDataIssue(DataIssueOrganizationNotMember))
+	if slices.Equal(next, cm.DataIssues) {
+		return false
+	}
+	cm.DataIssues = next
+	return true
+}
+
+// WithInternalMemberWrite marks a member update made by the service itself (an event handler or a
+// CLI repair) that carries stored data forward. Such an update never fails on the settings-dependent
+// rules, so a member's pre-existing data issues cannot block it. It must never be selected from
+// caller-controlled HTTP headers or payload fields.
+func WithInternalMemberWrite(ctx context.Context) context.Context {
+	return context.WithValue(ctx, constants.InternalMemberWriteContextID, true)
+}
+
+// IsInternalMemberWrite reports whether ctx was marked by WithInternalMemberWrite.
+func IsInternalMemberWrite(ctx context.Context) bool {
+	internal, _ := ctx.Value(constants.InternalMemberWriteContextID).(bool)
+	return internal
+}
+
+// MemberValidationOptions adjusts update validation.
+type MemberValidationOptions struct {
+	// SkipSettingsRules skips the rules that depend on committee settings
+	// (organization required, "None" voting status rejected). Internal writes
+	// that only carry stored data forward set it so pre-existing data issues
+	// never fail them.
+	SkipSettingsRules bool
+}
+
 // Validate validates the committee member against the committee's requirements.
 // It covers all standard cases including the restriction that voting-enabled
 // committees may not have members with voting_status "None".
 func (cm *CommitteeMember) Validate(committee *Committee) error {
-	return cm.validate(committee, "")
+	return cm.validate(committee, "", false)
 }
 
 // ValidateCreate validates a new member after profile enrichment. Both names must
 // be present before persistence so a downstream v1 sync can create a contact.
 // Updates use ValidateUpdate so incomplete legacy members remain editable.
 func (cm *CommitteeMember) ValidateCreate(committee *Committee) error {
-	if err := cm.Validate(committee); err != nil {
+	return cm.ValidateCreateWithExistingStatus(committee, "")
+}
+
+// ValidateCreateWithExistingStatus is ValidateCreate for a create that carries
+// a seat forward (a reassignment): existingStatus is the voting status of the
+// seat being replaced, so a carried-over "None" gets the same legacy exemption
+// an update does.
+func (cm *CommitteeMember) ValidateCreateWithExistingStatus(committee *Committee, existingStatus string) error {
+	if err := cm.validate(committee, existingStatus, false); err != nil {
 		return err
 	}
 	if strings.TrimSpace(cm.FirstName) == "" {
@@ -308,19 +432,53 @@ func (cm *CommitteeMember) ValidateCreate(committee *Committee) error {
 // ValidateUpdate runs all of the same checks as Validate and additionally
 // applies the legacy-None exemption: if the existing member already carries
 // voting_status "None" (a v1 migration artifact), the incoming update may keep
-// or correct it without being rejected.
+// or correct it without being rejected. The settings-dependent rules run only
+// when the update changes the organization or voting fields, so an edit to an
+// unrelated field never fails on a problem the member already had.
 func (cm *CommitteeMember) ValidateUpdate(committee *Committee, existing *CommitteeMember) error {
-	existingStatus := ""
-	if existing != nil {
-		existingStatus = existing.Voting.Status
-	}
-	return cm.validate(committee, existingStatus)
+	return cm.ValidateUpdateWithOptions(committee, existing, MemberValidationOptions{})
 }
 
-// validate is the shared implementation for Validate and ValidateUpdate.
+// ValidateUpdateWithOptions is ValidateUpdate with options; see
+// MemberValidationOptions.
+func (cm *CommitteeMember) ValidateUpdateWithOptions(committee *Committee, existing *CommitteeMember, opts MemberValidationOptions) error {
+	existingStatus := ""
+	skipSettingsRules := opts.SkipSettingsRules
+	if existing != nil {
+		existingStatus = existing.Voting.Status
+		if !cm.OrganizationChanged(existing) && !cm.VotingChanged(existing) {
+			skipSettingsRules = true
+		}
+	}
+	return cm.validate(committee, existingStatus, skipSettingsRules)
+}
+
+// OrganizationChanged reports whether the member's organization fields differ
+// from existing, ignoring surrounding whitespace.
+func (cm *CommitteeMember) OrganizationChanged(existing *CommitteeMember) bool {
+	if cm == nil || existing == nil {
+		return true
+	}
+	a, b := cm.Organization, existing.Organization
+	return strings.TrimSpace(a.ID) != strings.TrimSpace(b.ID) ||
+		strings.TrimSpace(a.Name) != strings.TrimSpace(b.Name) ||
+		strings.TrimSpace(a.Website) != strings.TrimSpace(b.Website)
+}
+
+// VotingChanged reports whether the member's voting status differs from
+// existing, ignoring surrounding whitespace.
+func (cm *CommitteeMember) VotingChanged(existing *CommitteeMember) bool {
+	if cm == nil || existing == nil {
+		return true
+	}
+	return strings.TrimSpace(cm.Voting.Status) != strings.TrimSpace(existing.Voting.Status)
+}
+
+// validate is the shared implementation for the Validate* methods.
 // existingStatus is the current voting status of the member being updated
-// (empty string for creates).
-func (cm *CommitteeMember) validate(committee *Committee, existingStatus string) error {
+// (empty string for creates). skipSettingsRules skips the rules that depend on
+// committee settings.
+func (cm *CommitteeMember) validate(committee *Committee, existingStatus string, skipSettingsRules bool) error {
 	if cm == nil {
 		return errs.NewValidation("committee member cannot be nil")
 	}
@@ -331,6 +489,10 @@ func (cm *CommitteeMember) validate(committee *Committee, existingStatus string)
 
 	if err := cm.validateRequiredFields(); err != nil {
 		return err
+	}
+
+	if skipSettingsRules {
+		return nil
 	}
 
 	if err := cm.validateOrganizationFields(committee); err != nil {
@@ -367,10 +529,7 @@ func (cm *CommitteeMember) validateVotingStatus(committee *Committee, existingSt
 // When business_email_required or voting is enabled on the committee, the member must supply
 // either an organization ID or both an organization name and domain (website).
 func (cm *CommitteeMember) validateOrganizationFields(committee *Committee) error {
-	businessEmailRequired := committee.CommitteeSettings != nil && committee.BusinessEmailRequired
-	votingEnabled := committee.EnableVoting
-
-	if !businessEmailRequired && !votingEnabled {
+	if !committeeRequiresOrganization(committee) {
 		return nil
 	}
 

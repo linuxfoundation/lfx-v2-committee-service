@@ -733,8 +733,10 @@ type spyCommitteeWriterOrchestrator struct {
 	updateMemberErr             error
 	updateMemberErrs            []error
 	updatedMembers              []*model.CommitteeMember
+	indexedMembers              []*model.CommitteeMember
 	capturedSkipEnrichment      []bool
 	capturedMemberProjections   []bool
+	capturedInternalWrites      []bool
 	capturedSettingsProjections []bool
 
 	updateSettingsCalls int
@@ -786,6 +788,7 @@ func (s *spyCommitteeWriterOrchestrator) UpdateMember(ctx context.Context, membe
 	s.updateMemberCalls++
 	projection, _ := ctx.Value(constants.AuditProjectionContextID).(bool)
 	s.capturedMemberProjections = append(s.capturedMemberProjections, projection)
+	s.capturedInternalWrites = append(s.capturedInternalWrites, model.IsInternalMemberWrite(ctx))
 	memberCopy := *member
 	s.updatedMembers = append(s.updatedMembers, &memberCopy)
 	s.capturedSkipEnrichment = append(s.capturedSkipEnrichment, skipEnrichment)
@@ -801,6 +804,13 @@ func (s *spyCommitteeWriterOrchestrator) DeleteMember(_ context.Context, _, _ st
 }
 func (s *spyCommitteeWriterOrchestrator) ReassignMember(_ context.Context, _ string, _ uint64, m *model.CommitteeMember, _ bool) (*model.CommitteeMember, error) {
 	return m, nil
+}
+func (s *spyCommitteeWriterOrchestrator) PublishMemberIndex(_ context.Context, member *model.CommitteeMember) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	memberCopy := *member
+	s.indexedMembers = append(s.indexedMembers, &memberCopy)
+	return nil
 }
 func (s *spyCommitteeWriterOrchestrator) CreateMembers(_ context.Context, _ string, _ []*model.CommitteeMember, _ BulkMemberCreateOptions) ([]*model.BulkMemberResult, error) {
 	return nil, nil
@@ -949,6 +959,9 @@ func TestHandleCommitteeUpdated(t *testing.T) {
 
 			assert.Equal(t, tt.wantUpdateCalls, spy.updateMemberCalls,
 				"UpdateMember call count mismatch")
+			for _, internal := range spy.capturedInternalWrites {
+				assert.True(t, internal, "the denormalized refresh must not fail on pre-existing data issues")
+			}
 
 			if tt.validateUpdated != nil {
 				tt.validateUpdated(t, spy.updatedMembers)
@@ -3064,6 +3077,9 @@ func TestHandleInviteAccepted(t *testing.T) {
 			for _, projection := range spy.capturedMemberProjections {
 				require.True(t, projection, "existing-seat enrichment is derived")
 			}
+			for _, internal := range spy.capturedInternalWrites {
+				require.True(t, internal, "existing-seat enrichment must not fail on pre-existing data issues")
+			}
 			for _, projection := range spy.capturedSettingsProjections {
 				require.False(t, projection, "settings grants remain authoritative")
 			}
@@ -3567,6 +3583,9 @@ func TestHandleUserDeleted(t *testing.T) {
 				"UpdateMember call count mismatch")
 			assert.Equal(t, tt.wantUpdateSettingsCalls, spy.updateSettingsCalls,
 				"UpdateSettings call count mismatch")
+			for _, internal := range spy.capturedInternalWrites {
+				assert.True(t, internal, "the username scrub must not fail on pre-existing data issues")
+			}
 
 			if tt.validateSkipEnrichment {
 				require.Len(t, spy.capturedSkipEnrichment, tt.wantUpdateMemberCalls,

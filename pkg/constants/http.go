@@ -23,6 +23,9 @@ const (
 	ReadOnlyRequestContextID
 	// AuditProjectionContextID is selected only by trusted derived-data writers.
 	AuditProjectionContextID
+	// InternalMemberWriteContextID marks a member update made by the service itself, not a caller.
+	// It must never be populated from request headers or payloads.
+	InternalMemberWriteContextID
 )
 
 type contextPrincipal string

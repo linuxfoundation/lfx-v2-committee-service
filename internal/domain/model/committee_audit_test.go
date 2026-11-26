@@ -237,7 +237,7 @@ func TestCommitteeAuditSnapshotCoverage(t *testing.T) {
 	}{
 		{"committee", CommitteeBase{}, CommitteeAuditSnapshot{}, nil, nil},
 		{"settings", CommitteeSettings{}, CommitteeSettingsAuditSnapshot{}, []string{"chat_webhook_url"}, []string{"project_uid"}},
-		{"member", CommitteeMemberBase{}, CommitteeMemberAuditSnapshot{}, nil, nil},
+		{"member", CommitteeMemberBase{}, CommitteeMemberAuditSnapshot{}, []string{"data_issues"}, nil},
 		{"role", CommitteeMemberRole{}, CommitteeAuditRole{}, nil, nil},
 		{"voting", CommitteeMemberVotingInfo{}, CommitteeAuditVoting{}, nil, nil},
 		{"organization", CommitteeMemberOrganization{}, CommitteeAuditOrganization{}, nil, nil},

@@ -6,7 +6,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -58,10 +57,19 @@ type memberCreateTarget struct {
 	orgs *orgResolutionMemo
 	// requireResolvedIdentity refuses to write a member whose identity lookup is still unresolved.
 	requireResolvedIdentity bool
+	// existingVotingStatus is the voting status of the seat a reassignment replaces, so a carried-over
+	// "None" gets the same legacy exemption an update does. Empty for every other create.
+	existingVotingStatus string
 }
 
 // CreateMember creates a new committee member includes validation and rollback support
-func (uc *committeeWriterOrchestrator) CreateMember(ctx context.Context, member *model.CommitteeMember, sync bool, skipEnrichment bool) (result *model.CommitteeMember, err error) {
+func (uc *committeeWriterOrchestrator) CreateMember(ctx context.Context, member *model.CommitteeMember, sync bool, skipEnrichment bool) (*model.CommitteeMember, error) {
+	return uc.createMember(ctx, member, sync, skipEnrichment, "")
+}
+
+// createMember is CreateMember for a member that may replace an existing seat: existingVotingStatus
+// is that seat's voting status (empty for a plain create); see memberCreateTarget.
+func (uc *committeeWriterOrchestrator) createMember(ctx context.Context, member *model.CommitteeMember, sync bool, skipEnrichment bool, existingVotingStatus string) (result *model.CommitteeMember, err error) {
 	slog.DebugContext(ctx, "creating committee member",
 		"committee_uid", member.CommitteeUID,
 		"member_email", redaction.RedactEmail(member.Email),
@@ -80,6 +88,7 @@ func (uc *committeeWriterOrchestrator) CreateMember(ctx context.Context, member 
 	if errTarget != nil {
 		return nil, errTarget
 	}
+	target.existingVotingStatus = existingVotingStatus
 
 	return uc.createMemberIn(ctx, member, target, sync, skipEnrichment)
 }
@@ -189,7 +198,8 @@ func (uc *committeeWriterOrchestrator) createMemberIn(ctx context.Context, membe
 	member.ProjectSlug = committee.ProjectSlug
 
 	// Step 2a: Accept organization.id only when it resolves to a b2b_org (LFXV2-2400).
-	if errOrg := uc.sanitizeMemberOrganization(ctx, &member.Organization, target.orgs); errOrg != nil {
+	orgStatus, errOrg := uc.sanitizeMemberOrganization(ctx, &member.Organization, target.orgs)
+	if errOrg != nil {
 		slog.WarnContext(ctx, "organization id resolution unavailable; keeping organization id unchanged",
 			"error", errOrg,
 			"organization_id", member.Organization.ID,
@@ -199,7 +209,7 @@ func (uc *committeeWriterOrchestrator) createMemberIn(ctx context.Context, membe
 
 	// Step 2b: Validate member against committee requirements (domain validation)
 	fullCommittee := &model.Committee{CommitteeBase: *committee, CommitteeSettings: settings}
-	if errValidation := member.ValidateCreate(fullCommittee); errValidation != nil {
+	if errValidation := member.ValidateCreateWithExistingStatus(fullCommittee, target.existingVotingStatus); errValidation != nil {
 		slog.WarnContext(ctx, "committee member validation failed",
 			"error", errValidation,
 			"member_uid", member.UID,
@@ -210,6 +220,7 @@ func (uc *committeeWriterOrchestrator) createMemberIn(ctx context.Context, membe
 		)
 		return nil, errValidation
 	}
+	member.DataIssues = MemberDataIssues(ctx, member, nil, fullCommittee, orgStatus)
 
 	// Step 3: Validate business email domain if required
 	if settings.BusinessEmailRequired {
@@ -450,8 +461,11 @@ func (uc *committeeWriterOrchestrator) UpdateMember(ctx context.Context, member 
 	fullCommittee := &model.Committee{CommitteeBase: *committee, CommitteeSettings: settings}
 	member.Organization.ID = strings.TrimSpace(member.Organization.ID)
 	trimmedExistingOrgID := strings.TrimSpace(existing.Organization.ID)
+	var orgStatus OrgStatus
 	if member.Organization.ID != trimmedExistingOrgID {
-		if errOrg := uc.sanitizeMemberOrganization(ctx, &member.Organization, nil); errOrg != nil {
+		var errOrg error
+		orgStatus, errOrg = uc.sanitizeMemberOrganization(ctx, &member.Organization, nil)
+		if errOrg != nil {
 			slog.WarnContext(ctx, "organization id resolution unavailable during update; keeping organization id unchanged",
 				"error", errOrg,
 				"organization_id", member.Organization.ID,
@@ -459,9 +473,15 @@ func (uc *committeeWriterOrchestrator) UpdateMember(ctx context.Context, member 
 				"member_uid", member.UID,
 			)
 		}
+	} else {
+		// An unchanged id is kept even when it no longer resolves; it is only flagged as a data issue.
+		orgStatus = uc.memberOrgStatus(ctx, member, nil)
 	}
 
-	if errValidation := member.ValidateUpdate(fullCommittee, existing); errValidation != nil {
+	// The settings-dependent rules run only when the update changes the organization or voting
+	// fields (ValidateUpdate decides), and never for an internal write that carries stored data forward.
+	validationOpts := model.MemberValidationOptions{SkipSettingsRules: model.IsInternalMemberWrite(ctx)}
+	if errValidation := member.ValidateUpdateWithOptions(fullCommittee, existing, validationOpts); errValidation != nil {
 		slog.WarnContext(ctx, "committee member validation failed during update",
 			"error", errValidation,
 			"member_uid", member.UID,
@@ -472,6 +492,7 @@ func (uc *committeeWriterOrchestrator) UpdateMember(ctx context.Context, member 
 		)
 		return nil, errValidation
 	}
+	member.DataIssues = MemberDataIssues(ctx, member, existing, fullCommittee, orgStatus)
 
 	// Step 4: Handle email changes - validate corporate domain and manage lookup keys
 	oldEmailHash := existing.BuildEmailIndexKey(ctx)
@@ -740,9 +761,17 @@ func (uc *committeeWriterOrchestrator) ReassignMember(ctx context.Context, oldMe
 		"new_member_email", redaction.RedactEmail(newMember.Email),
 	)
 
+	// The replacement inherits the old seat, so a voting status carried over from it gets the same
+	// legacy "None" exemption an update of that seat would. A failed read leaves the create fully
+	// validated, as before.
+	existingVotingStatus := ""
+	if oldMember, _, errOld := uc.committeeReader.GetMember(ctx, oldMemberUID); errOld == nil && oldMember != nil {
+		existingVotingStatus = oldMember.Voting.Status
+	}
+
 	// Create the replacement holder first. CreateMember owns its own internal rollback for partial
 	// create failures, so on error nothing is left behind and the old seat is untouched.
-	created, errCreate := uc.CreateMember(ctx, newMember, sync, false)
+	created, errCreate := uc.createMember(ctx, newMember, sync, false, existingVotingStatus)
 	if errCreate != nil {
 		return nil, errCreate
 	}
@@ -868,29 +897,30 @@ const b2bOrgLookupTimeout = 10 * time.Second
 // When the id is not found, it clears organization.id and returns nil so create/update continues
 // with organization name and website only (LFXV2-2400). Infrastructure lookup errors are returned
 // to callers, which fail-open (warn and keep the submitted id). A non-nil memo reuses successful
-// resolutions across the rows of one bulk import; nil resolves directly.
+// resolutions across the rows of one bulk import; nil resolves directly. It also returns the
+// resulting OrgStatus of organization.id, which the caller reuses for the member's data issues.
 //
 // The name/website fallback is only consulted for ids that are not SFID-shaped (legacy ids, e.g.
 // CDP UUIDs, that inherently cannot be looked up against b2b_org). A submitted id that is
 // SFID-shaped but does not resolve is cleared directly, without a fallback attempt: a well-formed
 // but unknown SFID is a stronger signal of a stale or mistaken reference than a legacy id in need
 // of migration, and retrying it via a name/website match risks silently attaching an unrelated
-// organization to the member.
-func (uc *committeeWriterOrchestrator) sanitizeMemberOrganization(ctx context.Context, org *model.CommitteeMemberOrganization, memo *orgResolutionMemo) error {
+// organization to the member. The v1 placeholder Account id is treated the same way.
+func (uc *committeeWriterOrchestrator) sanitizeMemberOrganization(ctx context.Context, org *model.CommitteeMemberOrganization, memo *orgResolutionMemo) (OrgStatus, error) {
 	if org == nil {
-		return nil
+		return OrgStatusNone, nil
 	}
 
 	org.ID = strings.TrimSpace(org.ID)
 	if org.ID == "" {
-		return nil
+		return OrgStatusNone, nil
 	}
 	// Pre-filter: ids that aren't SFID-shaped (e.g. legacy CDP UUIDs) cannot be
 	// looked up against b2b_org directly, but may still resolve via the
 	// name/website fallback before being cleared.
 	if !utils.IsSFIDShaped(org.ID) {
 		if uc.tryB2BOrgFallback(ctx, org, memo) {
-			return nil
+			return OrgStatusMember, nil
 		}
 		slog.InfoContext(ctx, "clearing organization id that is not SFID-shaped",
 			"organization_id", org.ID,
@@ -898,32 +928,30 @@ func (uc *committeeWriterOrchestrator) sanitizeMemberOrganization(ctx context.Co
 			"organization_website", org.Website,
 		)
 		org.ID = ""
-		return nil
+		return OrgStatusNone, nil
 	}
-	if uc.b2bOrgResolver == nil {
+	if uc.b2bOrgResolver == nil && !utils.IsV1PlaceholderOrgSFID(org.ID) {
 		slog.DebugContext(ctx, "b2b org resolver not configured; skipping organization id resolution check")
-		return nil
+		return OrgStatusUnknown, nil
 	}
 
-	lookupCtx, cancel := context.WithTimeout(ctx, b2bOrgLookupTimeout)
-	defer cancel()
-
-	sfid, found, err := memo.resolveByUID(lookupCtx, uc.b2bOrgResolver, org.ID)
-	if err != nil {
-		return fmt.Errorf("resolve organization id against b2b_org: %w", err)
-	}
-	if !found {
+	checker := &B2BOrgChecker{resolver: uc.b2bOrgResolver, memo: memo}
+	status, sfid, err := checker.Status(ctx, org.ID)
+	switch {
+	case err != nil:
+		return OrgStatusUnknown, err
+	case status == OrgStatusNotMember:
 		slog.InfoContext(ctx, "clearing organization id that does not resolve to a b2b_org",
 			"organization_id", org.ID,
 			"organization_name", org.Name,
 			"organization_website", org.Website,
 		)
 		org.ID = ""
-		return nil
+		return OrgStatusNone, nil
+	case status == OrgStatusMember:
+		org.ID = sfid
 	}
-
-	org.ID = utils.NormalizeAccountSFID(sfid)
-	return nil
+	return status, nil
 }
 
 // tryB2BOrgFallback attempts to resolve org.ID via the name/website fallback

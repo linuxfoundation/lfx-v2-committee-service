@@ -566,7 +566,7 @@ var _ = dsl.Service("committee-service", func() {
 	// This endpoint follows PUT semantics: it replaces the entire member resource.
 	// All required fields must be provided, even if unchanged.
 	dsl.Method("update-committee-member", func() {
-		dsl.Description("Replace an existing committee member (requires complete resource)")
+		dsl.Description("Replace an existing committee member (requires complete resource). The committee's organization requirement and its rejection of voting status \"None\" are enforced only when the update changes the member's organization or voting status, so an edit to other fields succeeds for a member whose existing data no longer meets them; such problems are reported in the member's read-only data_issues.")
 
 		dsl.Security(JWTAuth)
 

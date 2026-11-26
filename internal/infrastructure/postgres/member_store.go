@@ -29,7 +29,7 @@ var memberColumns = []string{
 	"linkedin_profile", "role_name", "role_start_date", "role_end_date", "appointed_by", "status",
 	"voting_status", "voting_start_date", "voting_end_date", "organization_id", "organization_name",
 	"organization_website", "committee_name", "committee_category", "project_uid", "project_slug",
-	"created_at", "updated_at",
+	"created_at", "updated_at", "data_issues",
 }
 
 var (
@@ -47,8 +47,17 @@ func memberValues(m *model.CommitteeMember) []any {
 		m.LinkedInProfile, m.Role.Name, m.Role.StartDate, m.Role.EndDate, m.AppointedBy, m.Status,
 		m.Voting.Status, m.Voting.StartDate, m.Voting.EndDate, m.Organization.ID, m.Organization.Name,
 		m.Organization.Website, m.CommitteeName, m.CommitteeCategory, m.ProjectUID, m.ProjectSlug,
-		m.CreatedAt, m.UpdatedAt,
+		m.CreatedAt, m.UpdatedAt, dataIssuesValue(m.DataIssues),
 	}
+}
+
+// dataIssuesValue maps the model's data issues to the NOT NULL data_issues column: no issues is an
+// empty array, never NULL.
+func dataIssuesValue(issues []string) []string {
+	if issues == nil {
+		return []string{}
+	}
+	return issues
 }
 
 // scanMember reads a row selected with selectMember.
@@ -60,11 +69,15 @@ func scanMember(row pgx.Row) (*model.CommitteeMember, uint64, error) {
 		&m.LinkedInProfile, &m.Role.Name, &m.Role.StartDate, &m.Role.EndDate, &m.AppointedBy, &m.Status,
 		&m.Voting.Status, &m.Voting.StartDate, &m.Voting.EndDate, &m.Organization.ID, &m.Organization.Name,
 		&m.Organization.Website, &m.CommitteeName, &m.CommitteeCategory, &m.ProjectUID, &m.ProjectSlug,
-		&m.CreatedAt, &m.UpdatedAt, &revision,
+		&m.CreatedAt, &m.UpdatedAt, &m.DataIssues, &revision,
 	); err != nil {
 		return nil, 0, err
 	}
 	m.CreatedAt, m.UpdatedAt = m.CreatedAt.UTC(), m.UpdatedAt.UTC()
+	// An empty array reads back as nil, matching the KV record, which omits data_issues when empty.
+	if len(m.DataIssues) == 0 {
+		m.DataIssues = nil
+	}
 	return m, uint64(revision), nil
 }
 

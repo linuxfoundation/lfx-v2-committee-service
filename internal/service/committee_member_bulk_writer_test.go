@@ -524,8 +524,8 @@ func TestOrgResolutionMemo(t *testing.T) {
 
 		first := model.CommitteeMemberOrganization{ID: sfid}
 		second := model.CommitteeMemberOrganization{ID: " " + sfid + " "}
-		require.NoError(t, orchestrator.sanitizeMemberOrganization(ctx, &first, memo))
-		require.NoError(t, orchestrator.sanitizeMemberOrganization(ctx, &second, memo))
+		require.NoError(t, sanitizeErr(orchestrator.sanitizeMemberOrganization(ctx, &first, memo)))
+		require.NoError(t, sanitizeErr(orchestrator.sanitizeMemberOrganization(ctx, &second, memo)))
 
 		assert.EqualValues(t, 1, resolver.calls.Load())
 		assert.Equal(t, first.ID, second.ID)
@@ -538,11 +538,11 @@ func TestOrgResolutionMemo(t *testing.T) {
 		memo := newOrgResolutionMemo()
 
 		org := model.CommitteeMemberOrganization{ID: sfid}
-		require.Error(t, orchestrator.sanitizeMemberOrganization(ctx, &org, memo))
+		require.Error(t, sanitizeErr(orchestrator.sanitizeMemberOrganization(ctx, &org, memo)))
 		assert.Equal(t, sfid, org.ID, "a resolver error keeps the submitted id (fail-open)")
 
 		resolver.err = nil
-		require.NoError(t, orchestrator.sanitizeMemberOrganization(ctx, &org, memo))
+		require.NoError(t, sanitizeErr(orchestrator.sanitizeMemberOrganization(ctx, &org, memo)))
 		assert.EqualValues(t, 2, resolver.calls.Load(), "the failed lookup is retried for the next row")
 	})
 
@@ -554,7 +554,7 @@ func TestOrgResolutionMemo(t *testing.T) {
 
 		for range 2 {
 			org := model.CommitteeMemberOrganization{ID: "legacy-org-id", Name: "Example", Website: "https://example.com"}
-			require.NoError(t, orchestrator.sanitizeMemberOrganization(ctx, &org, memo))
+			require.NoError(t, sanitizeErr(orchestrator.sanitizeMemberOrganization(ctx, &org, memo)))
 			assert.Equal(t, sfid, org.ID)
 		}
 		assert.EqualValues(t, 1, fallback.calls.Load())
@@ -567,7 +567,7 @@ func TestOrgResolutionMemo(t *testing.T) {
 
 		for range 2 {
 			org := model.CommitteeMemberOrganization{ID: sfid}
-			require.NoError(t, orchestrator.sanitizeMemberOrganization(ctx, &org, nil))
+			require.NoError(t, sanitizeErr(orchestrator.sanitizeMemberOrganization(ctx, &org, nil)))
 		}
 		assert.EqualValues(t, 2, resolver.calls.Load())
 	})
@@ -588,4 +588,9 @@ func TestBulkMemberErrorMessage(t *testing.T) {
 			require.NotContains(t, message, "private-infrastructure-cause")
 		})
 	}
+}
+
+// sanitizeErr drops the OrgStatus sanitizeMemberOrganization returns, for assertions on its error.
+func sanitizeErr(_ OrgStatus, err error) error {
+	return err
 }

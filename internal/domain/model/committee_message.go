@@ -191,6 +191,23 @@ func (e *CommitteeUpdateEventData) RequiresMemberSync() bool {
 		e.OldCommittee.ProjectSlug != e.Committee.ProjectSlug
 }
 
+// EnableVotingChanged reports whether the update turned voting on or off, which changes the
+// members' data issues. Returns false if either image is nil.
+func (e *CommitteeUpdateEventData) EnableVotingChanged() bool {
+	if e.OldCommittee == nil || e.Committee == nil {
+		return false
+	}
+	return e.OldCommittee.EnableVoting != e.Committee.EnableVoting
+}
+
+// BusinessEmailRequiredChanged reports whether the update turned business_email_required on or
+// off, which changes the members' data issues. A missing image reads as the setting being off.
+func (e *CommitteeSettingsUpdateEventData) BusinessEmailRequiredChanged() bool {
+	before := e.OldSettings != nil && e.OldSettings.BusinessEmailRequired
+	after := e.Settings != nil && e.Settings.BusinessEmailRequired
+	return before != after
+}
+
 // Build creates a CommitteeEvent from the resource type, action and input data
 func (e *CommitteeEvent) Build(ctx context.Context, resource ResourceType, action MessageAction, input any) (*CommitteeEvent, error) {
 	e.buildVersion()

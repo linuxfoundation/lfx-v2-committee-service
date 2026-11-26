@@ -1,0 +1,237 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"context"
+	stderrors "errors"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
+	errs "github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/utils"
+)
+
+// OrgStatus classifies a member's organization id against b2b_org.
+type OrgStatus int
+
+const (
+	// OrgStatusUnknown means the id could not be checked: no resolver is configured or the
+	// lookup failed.
+	OrgStatusUnknown OrgStatus = iota
+	// OrgStatusNone means the member has no organization id.
+	OrgStatusNone
+	// OrgStatusMember means the id resolves to a live b2b_org.
+	OrgStatusMember
+	// OrgStatusNotMember means the id is set but does not resolve to a live b2b_org: it is not
+	// SFID-shaped, it is the v1 placeholder, or member-service reports it not found.
+	OrgStatusNotMember
+)
+
+// B2BOrgChecker classifies organization ids against b2b_org without changing them. Member writes,
+// the settings fan-out and the data-issue backfill share it, so the check cannot drift between them.
+type B2BOrgChecker struct {
+	resolver port.B2BOrgResolver
+	memo     *orgResolutionMemo
+}
+
+// NewB2BOrgChecker returns a checker that memoizes successful lookups for its lifetime. A nil
+// resolver classifies every SFID-shaped id as OrgStatusUnknown.
+func NewB2BOrgChecker(resolver port.B2BOrgResolver) *B2BOrgChecker {
+	return &B2BOrgChecker{resolver: resolver, memo: newOrgResolutionMemo()}
+}
+
+// Status classifies id. On OrgStatusMember it also returns the resolved, normalized SFID. A lookup
+// failure returns OrgStatusUnknown with the error.
+func (c *B2BOrgChecker) Status(ctx context.Context, id string) (OrgStatus, string, error) {
+	id = strings.TrimSpace(id)
+	switch {
+	case id == "":
+		return OrgStatusNone, "", nil
+	case !utils.IsSFIDShaped(id), utils.IsV1PlaceholderOrgSFID(id):
+		return OrgStatusNotMember, "", nil
+	case c == nil || c.resolver == nil:
+		return OrgStatusUnknown, "", nil
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, b2bOrgLookupTimeout)
+	defer cancel()
+
+	sfid, found, err := c.memo.resolveByUID(lookupCtx, c.resolver, id)
+	if err != nil {
+		return OrgStatusUnknown, "", fmt.Errorf("resolve organization id against b2b_org: %w", err)
+	}
+	if !found {
+		return OrgStatusNotMember, "", nil
+	}
+	return OrgStatusMember, utils.NormalizeAccountSFID(sfid), nil
+}
+
+// MemberDataIssues computes the member's data issues against the committee's current settings.
+// status is the result of checking the member's current organization id. When the check could not
+// be made (OrgStatusUnknown), organization_not_member is carried over from previous, but only when
+// previous held the same organization id.
+func MemberDataIssues(ctx context.Context, member, previous *model.CommitteeMember, committee *model.Committee, status OrgStatus) []string {
+	orgNotMember := false
+	switch status {
+	case OrgStatusNotMember:
+		orgNotMember = true
+	case OrgStatusUnknown:
+		if strings.TrimSpace(member.Organization.ID) != "" && previous != nil &&
+			strings.TrimSpace(previous.Organization.ID) == strings.TrimSpace(member.Organization.ID) {
+			orgNotMember = previous.HasDataIssue(model.DataIssueOrganizationNotMember)
+		}
+		if strings.TrimSpace(member.Organization.ID) != "" {
+			slog.DebugContext(ctx, "organization id could not be checked; carrying over organization_not_member",
+				"member_uid", member.UID,
+				"organization_id", member.Organization.ID,
+				"organization_not_member", orgNotMember,
+			)
+		}
+	}
+	return member.ComputeDataIssues(committee, orgNotMember)
+}
+
+// memberOrgStatus checks the member's organization id for data issues. A lookup failure is logged
+// and reported as OrgStatusUnknown; it never fails the write.
+func (uc *committeeWriterOrchestrator) memberOrgStatus(ctx context.Context, member *model.CommitteeMember, memo *orgResolutionMemo) OrgStatus {
+	checker := &B2BOrgChecker{resolver: uc.b2bOrgResolver, memo: memo}
+	status, _, err := checker.Status(ctx, member.Organization.ID)
+	if err != nil {
+		slog.WarnContext(ctx, "organization id check unavailable; carrying over organization_not_member",
+			"error", err,
+			"organization_id", member.Organization.ID,
+			"member_uid", member.UID,
+		)
+	}
+	return status
+}
+
+// PublishMemberIndex re-indexes a stored member as an update, without writing storage or sending
+// its event or access-control messages.
+func (uc *committeeWriterOrchestrator) PublishMemberIndex(ctx context.Context, member *model.CommitteeMember) error {
+	if member == nil {
+		return errs.NewValidation("committee member cannot be nil")
+	}
+	indexerMessage := model.CommitteeIndexerMessage{
+		Action:         model.ActionUpdated,
+		Tags:           member.Tags(),
+		IndexingConfig: member.IndexingConfig(),
+	}
+	built, err := indexerMessage.Build(ctx, member)
+	if err != nil {
+		return errs.NewUnexpected("failed to build member indexer message", err)
+	}
+	return uc.committeePublisher.Indexer(ctx, constants.IndexCommitteeMemberSubject, built, false)
+}
+
+// committeeSettingsReader is the part of a committee reader that LoadCommitteeForDataIssues needs.
+type committeeSettingsReader interface {
+	GetBase(ctx context.Context, uid string) (*model.CommitteeBase, uint64, error)
+	GetSettings(ctx context.Context, uid string) (*model.CommitteeSettings, uint64, error)
+}
+
+// LoadCommitteeForDataIssues reads the committee and its settings that data issues are computed
+// against. Missing settings are treated as empty settings, as member writes do.
+func LoadCommitteeForDataIssues(ctx context.Context, reader committeeSettingsReader, committeeUID string) (*model.Committee, error) {
+	base, _, err := reader.GetBase(ctx, committeeUID)
+	if err != nil {
+		return nil, err
+	}
+	settings, _, err := reader.GetSettings(ctx, committeeUID)
+	if err != nil {
+		var notFound errs.NotFound
+		if !stderrors.As(err, &notFound) {
+			return nil, err
+		}
+	}
+	if settings == nil {
+		settings = &model.CommitteeSettings{}
+	}
+	return &model.Committee{CommitteeBase: *base, CommitteeSettings: settings}, nil
+}
+
+// maxDataIssueRefreshAttempts bounds the revision-conflict retries of one member's data-issue refresh.
+const maxDataIssueRefreshAttempts = 3
+
+// refreshMemberDataIssues recomputes the settings-dependent data issues of every member of a
+// committee after enable_voting or business_email_required changed, and stores and re-indexes the
+// members whose codes changed. It writes storage directly: no validation, no member event and no
+// access-control message, because nothing a caller owns changed. organization_not_member is kept
+// as stored; it does not depend on the committee's settings.
+func (h *committeeMemberHandler) refreshMemberDataIssues(ctx context.Context, committeeUID string) error {
+	if h.committeeWriter == nil || h.committeeWriterOrchestrator == nil {
+		return errs.NewValidation("committee writer and orchestrator are required to refresh member data issues")
+	}
+	committee, err := LoadCommitteeForDataIssues(ctx, h.committeeReader, committeeUID)
+	if err != nil {
+		return err
+	}
+	members, err := h.committeeReader.ListMembersByCommittee(ctx, committeeUID)
+	if err != nil {
+		return err
+	}
+
+	var refreshErrors []error
+	refreshed := 0
+	for _, listed := range members {
+		if !listed.RefreshSettingsDataIssues(committee) {
+			continue
+		}
+		member, errRefresh := h.storeMemberDataIssues(ctx, committee, listed.UID)
+		if errRefresh != nil {
+			slog.ErrorContext(ctx, "failed to refresh member data issues",
+				"member_uid", listed.UID, "committee_uid", committeeUID, "error", errRefresh)
+			refreshErrors = append(refreshErrors, errRefresh)
+			continue
+		}
+		if member == nil {
+			continue
+		}
+		refreshed++
+		if errIndex := h.committeeWriterOrchestrator.PublishMemberIndex(ctx, member); errIndex != nil {
+			slog.ErrorContext(ctx, "failed to re-index member after data issue refresh",
+				"member_uid", member.UID, "committee_uid", committeeUID, "error", errIndex)
+			refreshErrors = append(refreshErrors, errIndex)
+		}
+	}
+
+	slog.InfoContext(ctx, "member data issues refreshed",
+		"committee_uid", committeeUID,
+		"members_listed", len(members),
+		"members_refreshed", refreshed,
+		"failures", len(refreshErrors))
+
+	return stderrors.Join(refreshErrors...)
+}
+
+// storeMemberDataIssues re-reads one member, recomputes its settings-dependent data issues and
+// stores them, retrying on a revision conflict. It returns nil when the stored member is already
+// current, for example because a concurrent write recomputed it.
+func (h *committeeMemberHandler) storeMemberDataIssues(ctx context.Context, committee *model.Committee, memberUID string) (*model.CommitteeMember, error) {
+	var lastErr error
+	for attempt := 0; attempt < maxDataIssueRefreshAttempts; attempt++ {
+		member, revision, err := h.committeeReader.GetMember(ctx, committee.CommitteeBase.UID, memberUID)
+		if err != nil {
+			return nil, err
+		}
+		if !member.RefreshSettingsDataIssues(committee) {
+			return nil, nil
+		}
+		updated, err := h.committeeWriter.UpdateMember(ctx, member, revision)
+		if err == nil {
+			return updated, nil
+		}
+		var conflict errs.Conflict
+		if !stderrors.As(err, &conflict) {
+			return nil, err
+		}
+		lastErr = err
+	}
+	return nil, lastErr
+}
