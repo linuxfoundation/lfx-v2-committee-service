@@ -334,7 +334,7 @@ Bulk member recovery resumes the original member inputs/UID and missing storage 
 | `organization_not_member` | `organization.id` is set but does not resolve to a live B2B organization (member-service `b2b_org` lookup), on any committee. Ids that are not SFID-shaped and the v1 placeholder account `0014100001NrJWnAAN` always count. |
 | `voting_status_missing` | The committee has voting enabled and `voting.status` is empty or `None`. |
 
-The codes are computed on every member write and stored with the member, and the API returns the stored value. They are recomputed for the committee's members when `enable_voting` or `business_email_required` changes, and for every member by `committee-cli sync member-data-issues`. When the `b2b_org` lookup is unavailable, a write keeps the stored `organization_not_member` result for the same id. Members not written since the field was introduced carry no `data_issues` until that command has run.
+The codes are computed on every member write and stored with the member, and the API returns the stored value. They are recomputed for the committee's members when `enable_voting` or `business_email_required` changes, and for every member by `committee-cli sync member-data-issues`. The settings-change refresh is best-effort: it runs once from the service's own event, logs each member it fails to refresh, and is not retried, so repair a failed refresh with `committee-cli sync member-data-issues --committee-uid <uid>`. When the `b2b_org` lookup is unavailable, a write keeps the stored `organization_not_member` result for the same id. Members not written since the field was introduced carry no `data_issues` until that command has run.
 
 ### Access Control (IndexingConfig)
 

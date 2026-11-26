@@ -183,6 +183,9 @@ func TestHandleCommitteeSettingsDataIssues(t *testing.T) {
 
 			assert.Equal(t, tt.wantIndexed, len(spy.indexedMembers) == 1)
 			assert.Equal(t, tt.wantStored, storedDataIssues(t, repo, "member"))
+			for _, authorization := range spy.indexAuthorizations {
+				assert.Equal(t, "Bearer lfx-v2-committee-service", authorization, "the re-index carries the service identity")
+			}
 		})
 	}
 }

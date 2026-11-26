@@ -734,6 +734,7 @@ type spyCommitteeWriterOrchestrator struct {
 	updateMemberErrs            []error
 	updatedMembers              []*model.CommitteeMember
 	indexedMembers              []*model.CommitteeMember
+	indexAuthorizations         []string
 	capturedSkipEnrichment      []bool
 	capturedMemberProjections   []bool
 	capturedInternalWrites      []bool
@@ -805,9 +806,11 @@ func (s *spyCommitteeWriterOrchestrator) DeleteMember(_ context.Context, _, _ st
 func (s *spyCommitteeWriterOrchestrator) ReassignMember(_ context.Context, _ string, _ uint64, m *model.CommitteeMember, _ bool) (*model.CommitteeMember, error) {
 	return m, nil
 }
-func (s *spyCommitteeWriterOrchestrator) PublishMemberIndex(_ context.Context, member *model.CommitteeMember) error {
+func (s *spyCommitteeWriterOrchestrator) PublishMemberIndex(ctx context.Context, member *model.CommitteeMember) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	authorization, _ := ctx.Value(constants.AuthorizationContextID).(string)
+	s.indexAuthorizations = append(s.indexAuthorizations, authorization)
 	memberCopy := *member
 	s.indexedMembers = append(s.indexedMembers, &memberCopy)
 	return nil

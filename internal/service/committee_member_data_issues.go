@@ -97,6 +97,22 @@ func MemberDataIssues(ctx context.Context, member, previous *model.CommitteeMemb
 	return member.ComputeDataIssues(committee, orgNotMember)
 }
 
+// orgResolutionMemoKey carries an orgResolutionMemo through a context.
+type orgResolutionMemoKey struct{}
+
+// withOrgResolutionMemo returns a context whose member updates share one b2b_org memo, so a loop that
+// updates many members (an event fan-out) looks each organization id up once. Only successful
+// resolutions are memoized; a failed lookup is retried by the next member.
+func withOrgResolutionMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, orgResolutionMemoKey{}, newOrgResolutionMemo())
+}
+
+// orgResolutionMemoFrom returns the memo withOrgResolutionMemo stored, or nil to resolve directly.
+func orgResolutionMemoFrom(ctx context.Context) *orgResolutionMemo {
+	memo, _ := ctx.Value(orgResolutionMemoKey{}).(*orgResolutionMemo)
+	return memo
+}
+
 // memberOrgStatus checks the member's organization id for data issues. A lookup failure is logged
 // and reported as OrgStatusUnknown; it never fails the write.
 func (uc *committeeWriterOrchestrator) memberOrgStatus(ctx context.Context, member *model.CommitteeMember, memo *orgResolutionMemo) OrgStatus {

@@ -314,3 +314,21 @@ func TestCommitteeWriterOrchestrator_PublishMemberIndex(t *testing.T) {
 
 	assert.Error(t, orchestrator.PublishMemberIndex(context.Background(), nil))
 }
+
+func TestCommitteeWriterOrchestrator_UpdateMember_SharesOrgMemoAcrossFanOut(t *testing.T) {
+	orchestrator, memberWriter, resolver := setupDataIssuesUpdate(t, false, false, model.CommitteeMemberBase{
+		Organization: model.CommitteeMemberOrganization{ID: liveOrgSFID},
+	})
+	ctx := withOrgResolutionMemo(context.Background())
+	for i := 0; i < 3; i++ {
+		stored := *memberWriter.members["member-data-issues"]
+		stored.JobTitle = fmt.Sprintf("Engineer %d", i)
+		_, err := orchestrator.UpdateMember(ctx, &stored, 1, false, true)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, resolver.CallCount(liveOrgSFID), "one lookup per organization id across the fan-out")
+
+	_, err := orchestrator.UpdateMember(context.Background(), memberWriter.members["member-data-issues"], 1, false, true)
+	require.NoError(t, err)
+	assert.Equal(t, 2, resolver.CallCount(liveOrgSFID), "a plain update still checks the id")
+}

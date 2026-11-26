@@ -132,6 +132,7 @@ func (h *committeeMemberHandler) HandleCommitteeUpdated(ctx context.Context, msg
 // syncDenormalizedMemberFields rewrites the committee fields denormalized onto each member after a
 // rename, category change or project move, and returns the failures.
 func (h *committeeMemberHandler) syncDenormalizedMemberFields(ctx context.Context, data model.CommitteeUpdateEventData) []error {
+	ctx = withOrgResolutionMemo(ctx)
 	slog.InfoContext(ctx, "denormalized fields changed — syncing members",
 		"committee_uid", data.CommitteeUID)
 
@@ -206,6 +207,8 @@ func (h *committeeMemberHandler) HandleCommitteeSettingsDataIssues(ctx context.C
 		slog.WarnContext(ctx, "committee_settings.updated event missing committee_uid — discarding")
 		return nil, nil
 	}
+
+	ctx = context.WithValue(ctx, constants.AuthorizationContextID, "Bearer lfx-v2-committee-service")
 
 	slog.InfoContext(ctx, "business_email_required changed — refreshing member data issues",
 		"committee_uid", data.CommitteeUID)

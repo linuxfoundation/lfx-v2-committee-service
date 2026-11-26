@@ -464,7 +464,7 @@ func (uc *committeeWriterOrchestrator) UpdateMember(ctx context.Context, member 
 	var orgStatus OrgStatus
 	if member.Organization.ID != trimmedExistingOrgID {
 		var errOrg error
-		orgStatus, errOrg = uc.sanitizeMemberOrganization(ctx, &member.Organization, nil)
+		orgStatus, errOrg = uc.sanitizeMemberOrganization(ctx, &member.Organization, orgResolutionMemoFrom(ctx))
 		if errOrg != nil {
 			slog.WarnContext(ctx, "organization id resolution unavailable during update; keeping organization id unchanged",
 				"error", errOrg,
@@ -475,7 +475,7 @@ func (uc *committeeWriterOrchestrator) UpdateMember(ctx context.Context, member 
 		}
 	} else {
 		// An unchanged id is kept even when it no longer resolves; it is only flagged as a data issue.
-		orgStatus = uc.memberOrgStatus(ctx, member, nil)
+		orgStatus = uc.memberOrgStatus(ctx, member, orgResolutionMemoFrom(ctx))
 	}
 
 	// The settings-dependent rules run only when the update changes the organization or voting

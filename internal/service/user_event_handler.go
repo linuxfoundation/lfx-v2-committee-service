@@ -83,7 +83,7 @@ func (h *userEventHandler) HandleUserDeleted(ctx context.Context, msg port.Trans
 }
 
 func (h *userEventHandler) scrubUsernameFromMembers(ctx context.Context, username, deletedEmail string) {
-	ctx = model.WithInternalMemberWrite(model.WithCommitteeProjection(ctx))
+	ctx = withOrgResolutionMemo(model.WithInternalMemberWrite(model.WithCommitteeProjection(ctx)))
 	if h.committeeReader == nil || h.committeeWriterOrchestrator == nil {
 		slog.WarnContext(ctx, "committee reader/writer not configured — skipping member username scrub")
 		return
