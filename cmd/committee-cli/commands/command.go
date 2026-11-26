@@ -77,6 +77,9 @@ type RunContext struct {
 	// used by data-repair subcommands that need to resolve an organization identity
 	// without a direct SFID (e.g. member-cdp-org-id).
 	B2BOrgFallbackResolver port.B2BOrgFallbackResolver
+	// B2BOrgResolver checks an organization id against b2b_org via member-service, used by
+	// subcommands that classify stored organization ids (e.g. member-data-issues).
+	B2BOrgResolver port.B2BOrgResolver
 	// KVStore binds a NATS KV bucket by name. Subcommands that read buckets owned by another
 	// service (e.g. committee-fields reading the v1 sync helper's mirror) use it, so that
 	// knowledge stays in the subcommand and out of the storage ports.

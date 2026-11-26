@@ -178,6 +178,7 @@ func run() error {
 	}
 	userReader := nats.NewUserRequest(client)
 	b2bOrgFallbackResolver := nats.NewB2BOrgFallbackResolver(client)
+	b2bOrgResolver := nats.NewB2BOrgResolver(client)
 
 	writerOrchestrator := usecaseSvc.NewCommitteeWriterOrchestrator(
 		usecaseSvc.WithCommitteeRetriever(selected.committees),
@@ -185,7 +186,7 @@ func run() error {
 		usecaseSvc.WithProjectRetriever(nats.NewMessageRequest(client)),
 		usecaseSvc.WithUserReader(userReader),
 		usecaseSvc.WithCommitteePublisher(publisher),
-		usecaseSvc.WithB2BOrgResolver(nats.NewB2BOrgResolver(client)),
+		usecaseSvc.WithB2BOrgResolver(b2bOrgResolver),
 		usecaseSvc.WithB2BOrgFallbackResolver(b2bOrgFallbackResolver),
 	)
 
@@ -210,6 +211,7 @@ func run() error {
 		CommitteeApplicationReader:  selected.committees,
 		CommitteeApplicationWriter:  selected.committees,
 		B2BOrgFallbackResolver:      b2bOrgFallbackResolver,
+		B2BOrgResolver:              b2bOrgResolver,
 		Args:                        parsed.SubArgs,
 	}
 
@@ -220,7 +222,7 @@ func run() error {
 // ordinary native source repairs retain authoritative mutation auditing.
 func committeeAuditCommandContext(ctx context.Context, command, subcommand string) context.Context {
 	ctx = model.WithCommitteeSystemActor(ctx)
-	if command == "sync" && (subcommand == "member-avatar-attribute" || subcommand == "member-project-attribute" || subcommand == "promote-email-only-members") {
+	if command == "sync" && (subcommand == "member-avatar-attribute" || subcommand == "member-project-attribute" || subcommand == "promote-email-only-members" || subcommand == "member-data-issues") {
 		return model.WithCommitteeProjection(ctx)
 	}
 	return ctx

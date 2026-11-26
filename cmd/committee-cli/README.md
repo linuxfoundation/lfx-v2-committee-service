@@ -374,6 +374,8 @@ Repairs committee members that store a **CDP organization UUID** in `organizatio
 
 Use `--committee-uid` or `--member-uid` to scope via indexed NATS reads instead of the OpenSearch discovery query.
 
+The repair is an internal write: it is not rejected by the committee's organization or voting rules, so clearing an unresolved id on a committee that requires an organization succeeds and leaves the member with an `organization_missing` [data issue](../../docs/indexer-contract.md#data-issues).
+
 Tracked in [LFXV2-2647](https://linuxfoundation.atlassian.net/browse/LFXV2-2647).
 
 **Subcommand flags**
@@ -402,6 +404,36 @@ Apply repairs:
 NATS_URL=nats://localhost:4222 \
 OPENSEARCH_URL=http://localhost:9200 \
   committee-cli sync member-cdp-org-id --dry-run=false --sleep=200ms
+```
+
+#### `sync member-data-issues`
+
+Recomputes every committee member's `data_issues` (`organization_missing`, `organization_not_member`, `voting_status_missing`; see [Data Issues](../../docs/indexer-contract.md#data-issues)) against the committee's current settings, checking each organization id against member-service (`lfx.member.b2b_org_lookup`, memoized per id). Members whose codes changed are written straight to storage (no validation, no member event, no access-control message) and re-indexed with an `ActionUpdated` indexer message. It flags organization ids; it never clears them. Idempotent; run it once after deploying the release that introduced `data_issues`, and again whenever the stored codes are in doubt.
+
+The `SUMMARY sync member-data-issues` log line counts members per code and breaks `organization_not_member` down into members holding the v1 placeholder account and members created or updated after `--since` (by default the release that started clearing such ids on write), to locate any write path that still stores them. When a lookup fails, the member keeps its stored `organization_not_member` result and is counted in `org_lookup_unknown`.
+
+**Subcommand flags**
+
+| Flag | Default | Description |
+|---|---|---|
+| `--committee-uid` | `""` | Limit the run to members of a single committee |
+| `--member-uid` | `""` | Limit the run to a single committee member |
+| `--since` | `2026-07-09T17:34:07Z` | `organization_not_member` members created or updated after this RFC 3339 time are counted separately |
+| `--sleep` | `0` | Wait after each new organization lookup (e.g. `50ms`) |
+| `--dry-run` | `true` | Log and count the changes without writing (pass `--dry-run=false` to apply) |
+
+**Exit code** — non-zero if any member failed to be read or written.
+
+**Examples**
+
+Dry-run:
+```sh
+NATS_URL=nats://localhost:4222 committee-cli sync member-data-issues
+```
+
+Apply:
+```sh
+NATS_URL=nats://localhost:4222 committee-cli sync member-data-issues --dry-run=false
 ```
 
 #### `sync member-avatar-attribute`

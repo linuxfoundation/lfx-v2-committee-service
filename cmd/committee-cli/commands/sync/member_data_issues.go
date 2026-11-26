@@ -1,0 +1,283 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+package sync
+
+import (
+	"context"
+	stderrors "errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/linuxfoundation/lfx-v2-committee-service/cmd/committee-cli/commands"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/service"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/utils"
+)
+
+// orgClearingReleased is when v0.4.15 shipped the b2b_org check that clears organization ids on
+// write (LFXV2-2400). Members with organization_not_member written after it point at a write path
+// that still stores such ids.
+const orgClearingReleased = "2026-07-09T17:34:07Z"
+
+// maxMemberDataIssueAttempts bounds the revision-conflict retries of one member's write.
+const maxMemberDataIssueAttempts = 3
+
+type memberDataIssuesSubcommand struct{}
+
+func (s *memberDataIssuesSubcommand) Name() string { return "member-data-issues" }
+
+func (s *memberDataIssuesSubcommand) Help() string {
+	return "recompute and store every committee member's data_issues (b2b_org lookups included) and re-index changed members (idempotent)"
+}
+
+// memberDataIssuesStats extends the shared counters with the per-code results and the
+// organization_not_member breakdown used to find the write path that still stores bad ids.
+type memberDataIssuesStats struct {
+	*commands.Stats
+	byCode                   map[string]int
+	orgNotMemberPlaceholder  int
+	orgNotMemberCreatedSince int
+	orgNotMemberUpdatedSince int
+	lookupUnknown            int
+}
+
+func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunContext) error {
+	slog.DebugContext(ctx, "starting subcommand", "subcommand", s.Name(), "args", rc.Args)
+
+	fs := flag.NewFlagSet("member-data-issues", flag.ContinueOnError)
+	fs.Usage = func() {
+		_, _ = fmt.Fprintf(fs.Output(), "usage: committee-cli sync member-data-issues [flags]\n\nflags:\n")
+		fs.PrintDefaults()
+	}
+	committeeUID := fs.String("committee-uid", "", "limit the run to members of a single committee UID")
+	memberUID := fs.String("member-uid", "", "limit the run to a single member UID")
+	sleep := fs.Duration("sleep", 0, "wait after each b2b_org lookup (e.g. 50ms) to limit load on member-service")
+	since := fs.String("since", orgClearingReleased, "RFC 3339 time; organization_not_member members created or updated after it are counted separately")
+	dryRun := fs.Bool("dry-run", true, "compute what would be written without writing (pass --dry-run=false to write)")
+	if err := fs.Parse(rc.Args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
+		return err
+	}
+
+	sinceTime, errSince := time.Parse(time.RFC3339, *since)
+	if errSince != nil {
+		return errors.NewValidation("--since must be an RFC 3339 time", errSince)
+	}
+	if rc.CommitteeReader == nil {
+		return errors.NewUnexpected("CommitteeReader is not wired in RunContext")
+	}
+	if rc.CommitteeMemberWriter == nil {
+		return errors.NewUnexpected("CommitteeMemberWriter is not wired in RunContext")
+	}
+	if rc.CommitteeWriterOrchestrator == nil {
+		return errors.NewUnexpected("CommitteeWriterOrchestrator is not wired in RunContext")
+	}
+	if rc.B2BOrgResolver == nil {
+		return errors.NewUnexpected("B2BOrgResolver is not wired in RunContext")
+	}
+
+	rc.DryRun = *dryRun
+	ctx = context.WithValue(ctx, constants.AuthorizationContextID, "Bearer lfx-v2-committee-service")
+
+	stats := &memberDataIssuesStats{Stats: commands.NewStats(), byCode: map[string]int{}}
+	stats.DryRun = rc.DryRun
+	checker := service.NewB2BOrgChecker(rc.B2BOrgResolver)
+	committees := map[string]*model.Committee{}
+	lookedUp := map[string]bool{}
+
+	visit := func(member *model.CommitteeMember) error {
+		stats.Total++
+		if *committeeUID != "" && member.CommitteeUID != *committeeUID {
+			stats.Skipped++
+			return nil
+		}
+		if *memberUID != "" && member.UID != *memberUID {
+			stats.Skipped++
+			return nil
+		}
+
+		committee, errCommittee := s.committee(ctx, rc, committees, member.CommitteeUID)
+		if errCommittee != nil {
+			slog.WarnContext(ctx, "failed to read committee for member data issues",
+				"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", errCommittee)
+			stats.Failed++
+			return nil
+		}
+
+		orgID := strings.TrimSpace(member.Organization.ID)
+		status, _, errStatus := checker.Status(ctx, orgID)
+		if errStatus != nil {
+			slog.WarnContext(ctx, "organization id check unavailable; carrying over organization_not_member",
+				"member_uid", member.UID, "organization_id", member.Organization.ID, "error", errStatus)
+			stats.lookupUnknown++
+		}
+		if orgID != "" && !lookedUp[orgID] {
+			lookedUp[orgID] = true
+			if *sleep > 0 {
+				if err := sleepWithCtx(ctx, *sleep); err != nil {
+					return err
+				}
+			}
+		}
+
+		want := service.MemberDataIssues(ctx, member, member, committee, status)
+		stats.count(member, want, sinceTime)
+
+		if slices.Equal(want, member.DataIssues) {
+			stats.Skipped++
+			return nil
+		}
+
+		slog.InfoContext(ctx, "member data issues changed",
+			"member_uid", member.UID,
+			"committee_uid", member.CommitteeUID,
+			"stored", member.DataIssues,
+			"computed", want,
+			"dry_run", rc.DryRun,
+		)
+		if rc.DryRun {
+			stats.Updated++
+			return nil
+		}
+
+		if err := s.store(ctx, rc, checker, member.UID, committee); err != nil {
+			slog.WarnContext(ctx, "failed to store member data issues",
+				"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
+			stats.Failed++
+			return nil
+		}
+		stats.Updated++
+		return nil
+	}
+
+	var errEach error
+	if *memberUID != "" {
+		member, _, errGet := rc.CommitteeReader.GetMember(ctx, *memberUID)
+		if errGet != nil {
+			return errGet
+		}
+		errEach = visit(member)
+	} else if *committeeUID != "" {
+		members, errList := rc.CommitteeReader.ListMembersByCommittee(ctx, *committeeUID)
+		if errList != nil {
+			return errList
+		}
+		for _, member := range members {
+			if errEach = visit(member); errEach != nil {
+				break
+			}
+		}
+	} else {
+		errEach = rc.CommitteeReader.EachMember(ctx, visit)
+	}
+	if errEach != nil {
+		return errors.NewUnexpected("failed to stream members", errEach)
+	}
+
+	stats.log(ctx, sinceTime)
+
+	if stats.Failed > 0 {
+		return errors.NewUnexpected(fmt.Sprintf("%d member(s) failed to update", stats.Failed))
+	}
+	return nil
+}
+
+// committee returns the committee and settings the member's data issues are computed against,
+// read once per committee.
+func (s *memberDataIssuesSubcommand) committee(ctx context.Context, rc commands.RunContext, cache map[string]*model.Committee, committeeUID string) (*model.Committee, error) {
+	if committee, ok := cache[committeeUID]; ok {
+		return committee, nil
+	}
+	committee, err := service.LoadCommitteeForDataIssues(ctx, rc.CommitteeReader, committeeUID)
+	if err != nil {
+		return nil, err
+	}
+	cache[committeeUID] = committee
+	return committee, nil
+}
+
+// store re-reads the member, recomputes its data issues on the fresh copy and writes it straight to
+// storage (no validation and no member event, since nothing a caller owns changed), then re-indexes
+// it. It retries on a revision conflict. The b2b_org check is repeated for the fresh copy's
+// organization id; the checker's memo makes that free unless the id changed meanwhile.
+func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunContext, checker *service.B2BOrgChecker, memberUID string, committee *model.Committee) error {
+	var lastErr error
+	for attempt := 0; attempt < maxMemberDataIssueAttempts; attempt++ {
+		fresh, revision, err := rc.CommitteeReader.GetMember(ctx, memberUID)
+		if err != nil {
+			return err
+		}
+		status, _, errStatus := checker.Status(ctx, fresh.Organization.ID)
+		if errStatus != nil {
+			slog.WarnContext(ctx, "organization id check unavailable; carrying over organization_not_member",
+				"member_uid", fresh.UID, "organization_id", fresh.Organization.ID, "error", errStatus)
+		}
+		want := service.MemberDataIssues(ctx, fresh, fresh, committee, status)
+		if slices.Equal(want, fresh.DataIssues) {
+			return nil
+		}
+		// Write a copy so a failed attempt leaves what was read untouched.
+		toWrite := *fresh
+		toWrite.DataIssues = want
+		updated, err := rc.CommitteeMemberWriter.UpdateMember(ctx, &toWrite, revision)
+		if err != nil {
+			var conflict errors.Conflict
+			if stderrors.As(err, &conflict) {
+				lastErr = err
+				continue
+			}
+			return err
+		}
+		if updated == nil {
+			updated = &toWrite
+		}
+		return rc.CommitteeWriterOrchestrator.PublishMemberIndex(ctx, updated)
+	}
+	return lastErr
+}
+
+// count records the computed codes for the summary.
+func (st *memberDataIssuesStats) count(member *model.CommitteeMember, issues []string, since time.Time) {
+	for _, issue := range issues {
+		st.byCode[issue]++
+		if issue != model.DataIssueOrganizationNotMember {
+			continue
+		}
+		if utils.IsV1PlaceholderOrgSFID(member.Organization.ID) {
+			st.orgNotMemberPlaceholder++
+		}
+		if member.CreatedAt.After(since) {
+			st.orgNotMemberCreatedSince++
+		}
+		if member.UpdatedAt.After(since) {
+			st.orgNotMemberUpdatedSince++
+		}
+	}
+}
+
+func (st *memberDataIssuesStats) log(ctx context.Context, since time.Time) {
+	st.Log(ctx, "sync member-data-issues")
+	codes := make([]string, 0, len(st.byCode))
+	for code, n := range st.byCode {
+		codes = append(codes, fmt.Sprintf("%s=%d", code, n))
+	}
+	slices.Sort(codes)
+	slog.InfoContext(ctx, "SUMMARY sync member-data-issues",
+		"members_by_code", strings.Join(codes, " "),
+		"organization_not_member_placeholder", st.orgNotMemberPlaceholder,
+		"organization_not_member_created_since", st.orgNotMemberCreatedSince,
+		"organization_not_member_updated_since", st.orgNotMemberUpdatedSince,
+		"since", since.Format(time.RFC3339),
+		"org_lookup_unknown", st.lookupUnknown,
+		"dry_run", st.DryRun,
+	)
+}
