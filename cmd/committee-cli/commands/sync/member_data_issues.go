@@ -136,15 +136,19 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			return nil
 		}
 
-		committee, errCommittee := s.committee(ctx, rc, committees, member.CommitteeUID)
-		var notFound errors.NotFound
-		if stderrors.As(errCommittee, &notFound) {
-			// The kv and dual modes keep a deleted committee's members until storage prune-orphans
-			// removes them. They have no settings to compute codes against, so they are skipped.
+		// The kv and dual modes keep a deleted committee's members until storage prune-orphans
+		// removes them. They have no settings to compute codes against, so they are skipped, whether
+		// the committee was gone before the scan or is deleted while the run writes its members.
+		skipOrphan := func() {
 			slog.WarnContext(ctx, "skipping member of a committee that no longer exists; run storage prune-orphans",
 				"member_uid", member.UID, "committee_uid", member.CommitteeUID)
 			stats.orphaned++
 			stats.Skipped++
+		}
+
+		committee, errCommittee := s.committee(ctx, rc, committees, member.CommitteeUID)
+		if isNotFound(errCommittee) {
+			skipOrphan()
 			return nil
 		}
 		if errCommittee != nil {
@@ -180,6 +184,10 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			// the scan must not be replaced in search by the older snapshot.
 			if !rc.DryRun {
 				if err := s.store(ctx, rc, lookup, committees, decidedAgainst, member.UID, member.CommitteeUID, true); err != nil {
+					if stderrors.Is(err, errCommitteeGone) {
+						skipOrphan()
+						return nil
+					}
 					slog.WarnContext(ctx, "failed to re-index member",
 						"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
 					stats.Failed++
@@ -203,6 +211,10 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 		}
 
 		if err := s.store(ctx, rc, lookup, committees, decidedAgainst, member.UID, member.CommitteeUID, *reindex); err != nil {
+			if stderrors.Is(err, errCommitteeGone) {
+				skipOrphan()
+				return nil
+			}
 			slog.WarnContext(ctx, "failed to store member data issues",
 				"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
 			stats.Failed++
@@ -240,14 +252,29 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	return nil
 }
 
+// errCommitteeGone reports that a member's committee was deleted while the run handled the member.
+var errCommitteeGone = stderrors.New("committee no longer exists")
+
+// isNotFound reports whether err is a NotFound error.
+func isNotFound(err error) bool {
+	var notFound errors.NotFound
+	return stderrors.As(err, &notFound)
+}
+
 // settingsChangedDuringRun re-reads each committee whose members were judged against a cached
 // settings snapshot, and returns, sorted, the committees where any such snapshot differs from the
-// current settings, or whose settings cannot be re-read. The settings-change refresh normally fixes
-// those members, but it is best-effort, so the run reports them rather than claim they are current.
+// current settings, or whose settings cannot be re-read. A committee deleted during the run is left
+// out: its members are orphans a rerun would skip. The settings-change refresh normally fixes those
+// members, but it is best-effort, so the run reports them rather than claim they are current.
 func settingsChangedDuringRun(ctx context.Context, rc commands.RunContext, decidedAgainst map[string][]*model.Committee) []string {
 	var changed []string
 	for committeeUID, snapshots := range decidedAgainst {
 		current, err := service.LoadCommitteeForDataIssues(ctx, rc.CommitteeReader, committeeUID)
+		if isNotFound(err) {
+			slog.WarnContext(ctx, "committee deleted during the run; its members are orphans for storage prune-orphans",
+				"committee_uid", committeeUID)
+			continue
+		}
 		if err != nil {
 			slog.WarnContext(ctx, "failed to re-read committee settings after the scan; its members may need a rerun",
 				"committee_uid", committeeUID, "error", err)
@@ -304,7 +331,8 @@ func (s *memberDataIssuesSubcommand) committee(ctx context.Context, rc commands.
 // over when enable_voting or business_email_required changed meanwhile. A member already current is
 // left unwritten (with reindex, it is re-indexed). The committee a member was found current against,
 // or written against once the post-write check confirms it, is recorded in decidedAgainst, so Run's
-// post-scan check reports a settings change after that read.
+// post-scan check reports a settings change after that read. A committee deleted meanwhile returns
+// errCommitteeGone, so Run counts the member as orphaned rather than failed.
 func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunContext, lookup orgLookup,
 	committees map[string]*model.Committee, decidedAgainst map[string][]*model.Committee,
 	memberUID, committeeUID string, reindex bool) error {
@@ -315,6 +343,9 @@ func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunC
 			return err
 		}
 		committee, err := service.LoadCommitteeForDataIssues(ctx, rc.CommitteeReader, committeeUID)
+		if isNotFound(err) {
+			return errCommitteeGone
+		}
 		if err != nil {
 			return err
 		}
@@ -358,6 +389,9 @@ func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunC
 		// write stores codes from the superseded settings. Re-read the settings and, if they changed,
 		// recompute against the current values.
 		current, err := service.LoadCommitteeForDataIssues(ctx, rc.CommitteeReader, committeeUID)
+		if isNotFound(err) {
+			return errCommitteeGone
+		}
 		if err != nil {
 			return err
 		}

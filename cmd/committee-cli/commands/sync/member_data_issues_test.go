@@ -625,3 +625,75 @@ func TestMemberDataIssues_CommitteeReadFailureFailsTheRun(t *testing.T) {
 	_, err := runMemberDataIssues(t, r, &mockMemberWriter{}, "--dry-run=false")
 	require.Error(t, err, "only a committee that is gone is skipped")
 }
+
+// deletingReader deletes committee "c1" after its first allowedReads committee reads, as a committee
+// deleted while the run is in progress.
+type deletingReader struct {
+	*mockReader
+	allowedReads int
+	reads        int
+}
+
+func (r *deletingReader) GetBase(ctx context.Context, uid string) (*model.CommitteeBase, uint64, error) {
+	if uid == "c1" {
+		r.reads++
+		if r.reads > r.allowedReads {
+			return nil, 0, errors.NewNotFound("committee not found")
+		}
+	}
+	return r.mockReader.GetBase(ctx, uid)
+}
+
+func TestMemberDataIssues_CommitteeDeletedDuringTheRunIsSkipped(t *testing.T) {
+	tests := []struct {
+		name         string
+		member       *model.CommitteeMember
+		allowedReads int
+		wantUpdated  map[string][]string
+	}{
+		{
+			// The scan reads the committee; store's fresh read finds it gone before writing.
+			name:         "deleted before the write",
+			member:       dataIssuesCLIMember("no-status", "c1", dataIssuesLiveOrg, ""),
+			allowedReads: 1,
+			wantUpdated:  map[string][]string{},
+		},
+		{
+			// The write lands; the settings re-check after it finds the committee gone.
+			name:         "deleted after the write",
+			member:       dataIssuesCLIMember("no-status", "c1", dataIssuesLiveOrg, ""),
+			allowedReads: 2,
+			wantUpdated:  map[string][]string{"no-status": {model.DataIssueVotingStatusMissing}},
+		},
+		{
+			// The member is already current; the post-scan settings check finds the committee gone.
+			name:         "deleted before the post-scan check",
+			member:       dataIssuesCLIMember("current", "c1", dataIssuesLiveOrg, "Voting Rep"),
+			allowedReads: 1,
+			wantUpdated:  map[string][]string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &deletingReader{
+				mockReader: &mockReader{
+					bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1", EnableVoting: true}},
+					settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}},
+					members:  map[string][]*model.CommitteeMember{"c1": {tt.member}},
+				},
+				allowedReads: tt.allowedReads,
+			}
+			mw := &mockMemberWriter{}
+			err := (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
+				CommitteeReader:             r,
+				CommitteeMemberWriter:       mw,
+				CommitteeWriterOrchestrator: &stubCommitteeWriter{},
+				B2BOrgResolver:              mock.NewMockB2BOrgResolver(dataIssuesLiveOrg),
+				Args:                        []string{"--dry-run=false"},
+			})
+			require.NoError(t, err, "a committee deleted during the run leaves orphans, not failures")
+			assert.Equal(t, tt.wantUpdated, dataIssuesByUID(mw.updated))
+			assert.Greater(t, r.reads, tt.allowedReads, "the committee was read after its deletion")
+		})
+	}
+}
