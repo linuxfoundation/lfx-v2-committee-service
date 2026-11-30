@@ -5,13 +5,16 @@ package sync
 
 import (
 	"context"
+	stderrors "errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/cmd/committee-cli/commands"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/infrastructure/mock"
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
 )
@@ -57,7 +60,7 @@ func dataIssuesReader() *mockReader {
 	}
 }
 
-func runMemberDataIssues(t *testing.T, r *mockReader, mw *mockMemberWriter, args ...string) (*stubCommitteeWriter, error) {
+func runMemberDataIssues(t *testing.T, r port.CommitteeReader, mw *mockMemberWriter, args ...string) (*stubCommitteeWriter, error) {
 	t.Helper()
 	orch := &stubCommitteeWriter{}
 	err := (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
@@ -150,6 +153,156 @@ func TestMemberDataIssues_RequiresResolver(t *testing.T) {
 		CommitteeWriterOrchestrator: &stubCommitteeWriter{},
 	})
 	require.Error(t, err)
+}
+
+func TestMemberDataIssues_InvalidSince(t *testing.T) {
+	_, err := runMemberDataIssues(t, dataIssuesReader(), &mockMemberWriter{}, "--since", "yesterday")
+	var validation errors.Validation
+	require.ErrorAs(t, err, &validation)
+}
+
+func TestMemberDataIssues_LookupFailureKeepsStoredNotMember(t *testing.T) {
+	r := &mockReader{
+		bases:    map[string]*model.CommitteeBase{"c2": {UID: "c2"}},
+		settings: map[string]*model.CommitteeSettings{"c2": {UID: "c2"}},
+		members: map[string][]*model.CommitteeMember{"c2": {
+			dataIssuesCLIMember("flagged", "c2", dataIssuesUnknownOrg, "", model.DataIssueOrganizationNotMember),
+			dataIssuesCLIMember("unflagged", "c2", dataIssuesUnknownOrg, ""),
+		}},
+	}
+	resolver := mock.NewMockB2BOrgResolver()
+	resolver.Errors[dataIssuesUnknownOrg] = stderrors.New("member-service unavailable")
+	mw := &mockMemberWriter{}
+	err := (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
+		CommitteeReader:             r,
+		CommitteeMemberWriter:       mw,
+		CommitteeWriterOrchestrator: &stubCommitteeWriter{},
+		B2BOrgResolver:              resolver,
+		Args:                        []string{"--dry-run=false"},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, mw.updated, "an unchecked id neither gains nor loses organization_not_member")
+	assert.Equal(t, 2, resolver.Calls[dataIssuesUnknownOrg], "a failed lookup is not memoized")
+}
+
+// settingsChangingReader disables voting on c1 when the member is re-read for its write (the second
+// read with --member-uid), standing in for a settings refresh that finishes after the run read the
+// committee.
+type settingsChangingReader struct {
+	*mockReader
+	reads int
+}
+
+func (r *settingsChangingReader) GetMember(ctx context.Context, uid string) (*model.CommitteeMember, uint64, error) {
+	r.reads++
+	if r.reads == 2 {
+		r.bases["c1"] = &model.CommitteeBase{UID: "c1"}
+	}
+	return r.mockReader.GetMember(ctx, uid)
+}
+
+func TestMemberDataIssues_WriteUsesFreshSettings(t *testing.T) {
+	r := &settingsChangingReader{mockReader: &mockReader{
+		bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1", EnableVoting: true}},
+		settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}},
+		members:  map[string][]*model.CommitteeMember{"c1": {dataIssuesCLIMember("missing-both", "c1", "", "")}},
+	}}
+	mw := &mockMemberWriter{}
+	err := (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
+		CommitteeReader:             r,
+		CommitteeMemberWriter:       mw,
+		CommitteeWriterOrchestrator: &stubCommitteeWriter{},
+		B2BOrgResolver:              mock.NewMockB2BOrgResolver(),
+		Args:                        []string{"--dry-run=false", "--member-uid", "missing-both"},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, mw.updated, "the codes computed from the run's voting snapshot are not written once voting is disabled")
+}
+
+func TestMemberDataIssues_Reindex(t *testing.T) {
+	t.Run("re-indexes unchanged members", func(t *testing.T) {
+		mw := &mockMemberWriter{}
+		orch, err := runMemberDataIssues(t, dataIssuesReader(), mw, "--dry-run=false", "--reindex")
+		require.NoError(t, err)
+		assert.Len(t, mw.updated, 4)
+		assert.Len(t, orch.indexed, 5, "the four stored members and the unchanged compliant one")
+	})
+	t.Run("dry-run publishes nothing", func(t *testing.T) {
+		orch, err := runMemberDataIssues(t, dataIssuesReader(), &mockMemberWriter{}, "--reindex")
+		require.NoError(t, err)
+		assert.Empty(t, orch.indexed)
+	})
+	t.Run("an index failure after the write names --reindex", func(t *testing.T) {
+		err := (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
+			CommitteeReader:             dataIssuesReader(),
+			CommitteeMemberWriter:       &mockMemberWriter{},
+			CommitteeWriterOrchestrator: &failingIndexWriter{},
+			B2BOrgResolver:              mock.NewMockB2BOrgResolver(dataIssuesLiveOrg),
+			Args:                        []string{"--dry-run=false", "--member-uid", "stale"},
+		})
+		require.Error(t, err)
+	})
+}
+
+// failingIndexWriter fails every member re-index.
+type failingIndexWriter struct{ stubCommitteeWriter }
+
+func (w *failingIndexWriter) PublishMemberIndex(_ context.Context, _ *model.CommitteeMember) error {
+	return errors.NewUnexpected("indexer unavailable")
+}
+
+// strictFailingReader reports a member it could not read at the end of a strict scan.
+type strictFailingReader struct{ *mockReader }
+
+func (r *strictFailingReader) EachMemberStrict(ctx context.Context, fn func(*model.CommitteeMember) error) error {
+	if err := r.mockReader.EachMemberStrict(ctx, fn); err != nil {
+		return err
+	}
+	return errors.NewUnexpected("failed to read one or more members while streaming all")
+}
+
+func TestMemberDataIssues_UnreadableMemberFailsTheRun(t *testing.T) {
+	for _, args := range [][]string{nil, {"--committee-uid", "c1"}} {
+		_, err := runMemberDataIssues(t, &strictFailingReader{dataIssuesReader()}, &mockMemberWriter{}, args...)
+		require.Error(t, err, "args %v", args)
+	}
+}
+
+func TestMemberDataIssuesStats_Count(t *testing.T) {
+	since := time.Date(2026, 7, 9, 0, 0, 0, 0, time.UTC)
+	before, after := since.Add(-time.Hour), since.Add(time.Hour)
+	tests := []struct {
+		name               string
+		orgID              string
+		created, updated   time.Time
+		issues             []string
+		placeholder        int
+		createdSince       int
+		updatedSince       int
+		orgNotMemberByCode int
+	}{
+		{name: "placeholder, old", orgID: "0014100001NrJWnAAN", created: before, updated: before,
+			issues: []string{model.DataIssueOrganizationNotMember}, placeholder: 1, orgNotMemberByCode: 1},
+		{name: "created after since", orgID: dataIssuesUnknownOrg, created: after, updated: after,
+			issues: []string{model.DataIssueOrganizationNotMember}, createdSince: 1, updatedSince: 1, orgNotMemberByCode: 1},
+		{name: "updated after since", orgID: dataIssuesUnknownOrg, created: before, updated: after,
+			issues: []string{model.DataIssueOrganizationNotMember}, updatedSince: 1, orgNotMemberByCode: 1},
+		{name: "other codes are not broken down", orgID: "0014100001NrJWnAAN", created: after, updated: after,
+			issues: []string{model.DataIssueVotingStatusMissing}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := &memberDataIssuesStats{byCode: map[string]int{}}
+			member := dataIssuesCLIMember("m", "c", tt.orgID, "")
+			member.CreatedAt, member.UpdatedAt = tt.created, tt.updated
+			st.count(member, tt.issues, since)
+			assert.Equal(t, tt.placeholder, st.orgNotMemberPlaceholder)
+			assert.Equal(t, tt.createdSince, st.orgNotMemberCreatedSince)
+			assert.Equal(t, tt.updatedSince, st.orgNotMemberUpdatedSince)
+			assert.Equal(t, tt.orgNotMemberByCode, st.byCode[model.DataIssueOrganizationNotMember])
+			assert.Equal(t, len(tt.issues), len(st.byCode))
+		})
+	}
 }
 
 // conflictOnceMemberWriter reports a revision conflict on its first UpdateMember call.

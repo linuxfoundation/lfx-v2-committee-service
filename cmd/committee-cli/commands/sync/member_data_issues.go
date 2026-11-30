@@ -34,7 +34,7 @@ type memberDataIssuesSubcommand struct{}
 func (s *memberDataIssuesSubcommand) Name() string { return "member-data-issues" }
 
 func (s *memberDataIssuesSubcommand) Help() string {
-	return "recompute and store every committee member's data_issues (b2b_org lookups included) and re-index changed members (idempotent)"
+	return "recompute and store every committee member's data_issues (b2b_org lookups included) and re-index changed members (idempotent; --reindex re-indexes unchanged members too)"
 }
 
 // memberDataIssuesStats extends the shared counters with the per-code results and the
@@ -46,6 +46,7 @@ type memberDataIssuesStats struct {
 	orgNotMemberCreatedSince int
 	orgNotMemberUpdatedSince int
 	lookupUnknown            int
+	reindexed                int
 }
 
 func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunContext) error {
@@ -60,6 +61,7 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	memberUID := fs.String("member-uid", "", "limit the run to a single member UID")
 	sleep := fs.Duration("sleep", 0, "wait after each b2b_org lookup (e.g. 50ms) to limit load on member-service")
 	since := fs.String("since", orgClearingReleased, "RFC 3339 time; organization_not_member members created or updated after it are counted separately")
+	reindex := fs.Bool("reindex", false, "also re-index members whose stored data_issues are already current (repairs a re-index that failed after the write)")
 	dryRun := fs.Bool("dry-run", true, "compute what would be written without writing (pass --dry-run=false to write)")
 	if err := fs.Parse(rc.Args); err != nil {
 		if err == flag.ErrHelp {
@@ -120,8 +122,12 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 				"member_uid", member.UID, "organization_id", member.Organization.ID, "error", errStatus)
 			stats.lookupUnknown++
 		}
+		// The checker memoizes only successful lookups, so a failed id reaches member-service again
+		// for the next member holding it and is throttled again.
 		if orgID != "" && !lookedUp[orgID] {
-			lookedUp[orgID] = true
+			if errStatus == nil {
+				lookedUp[orgID] = true
+			}
 			if *sleep > 0 {
 				if err := sleepWithCtx(ctx, *sleep); err != nil {
 					return err
@@ -133,7 +139,19 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 		stats.count(member, want, sinceTime)
 
 		if slices.Equal(want, member.DataIssues) {
-			stats.Skipped++
+			if !*reindex {
+				stats.Skipped++
+				return nil
+			}
+			if !rc.DryRun {
+				if err := rc.CommitteeWriterOrchestrator.PublishMemberIndex(ctx, member); err != nil {
+					slog.WarnContext(ctx, "failed to re-index member",
+						"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
+					stats.Failed++
+					return nil
+				}
+			}
+			stats.reindexed++
 			return nil
 		}
 
@@ -149,7 +167,7 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			return nil
 		}
 
-		if err := s.store(ctx, rc, checker, member.UID, committee); err != nil {
+		if err := s.store(ctx, rc, checker, committees, member.UID, member.CommitteeUID, *reindex); err != nil {
 			slog.WarnContext(ctx, "failed to store member data issues",
 				"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
 			stats.Failed++
@@ -159,6 +177,8 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 		return nil
 	}
 
+	// --committee-uid scans every member too: ListMembersByCommittee skips a member it cannot read,
+	// while the strict scan reports it, so a partial repair cannot exit successfully.
 	var errEach error
 	if *memberUID != "" {
 		member, _, errGet := rc.CommitteeReader.GetMember(ctx, *memberUID)
@@ -166,18 +186,8 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			return errGet
 		}
 		errEach = visit(member)
-	} else if *committeeUID != "" {
-		members, errList := rc.CommitteeReader.ListMembersByCommittee(ctx, *committeeUID)
-		if errList != nil {
-			return errList
-		}
-		for _, member := range members {
-			if errEach = visit(member); errEach != nil {
-				break
-			}
-		}
 	} else {
-		errEach = rc.CommitteeReader.EachMember(ctx, visit)
+		errEach = rc.CommitteeReader.EachMemberStrict(ctx, visit)
 	}
 	if errEach != nil {
 		return errors.NewUnexpected("failed to stream members", errEach)
@@ -205,17 +215,26 @@ func (s *memberDataIssuesSubcommand) committee(ctx context.Context, rc commands.
 	return committee, nil
 }
 
-// store re-reads the member, recomputes its data issues on the fresh copy and writes it straight to
-// storage (no validation and no member event, since nothing a caller owns changed), then re-indexes
-// it. It retries on a revision conflict. The b2b_org check is repeated for the fresh copy's
-// organization id; the checker's memo makes that free unless the id changed meanwhile.
-func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunContext, checker *service.B2BOrgChecker, memberUID string, committee *model.Committee) error {
+// store re-reads the member and then its committee, recomputes its data issues on the fresh copies
+// and writes the member straight to storage (no validation and no member event, since nothing a
+// caller owns changed), then re-indexes it. It retries on a revision conflict. Reading the committee
+// after the member means a settings refresh that lands before the write either is seen here or
+// rewrites the member and fails this write on its revision. The fresh committee replaces the cached
+// one. The b2b_org check is repeated for the fresh copy's organization id; the checker's memo makes
+// that free unless the id changed meanwhile. With reindex, a member already current is re-indexed.
+func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunContext, checker *service.B2BOrgChecker,
+	committees map[string]*model.Committee, memberUID, committeeUID string, reindex bool) error {
 	var lastErr error
 	for attempt := 0; attempt < maxMemberDataIssueAttempts; attempt++ {
 		fresh, revision, err := rc.CommitteeReader.GetMember(ctx, memberUID)
 		if err != nil {
 			return err
 		}
+		committee, err := service.LoadCommitteeForDataIssues(ctx, rc.CommitteeReader, committeeUID)
+		if err != nil {
+			return err
+		}
+		committees[committeeUID] = committee
 		status, _, errStatus := checker.Status(ctx, fresh.Organization.ID)
 		if errStatus != nil {
 			slog.WarnContext(ctx, "organization id check unavailable; carrying over organization_not_member",
@@ -223,6 +242,9 @@ func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunC
 		}
 		want := service.MemberDataIssues(ctx, fresh, fresh, committee, status)
 		if slices.Equal(want, fresh.DataIssues) {
+			if reindex {
+				return rc.CommitteeWriterOrchestrator.PublishMemberIndex(ctx, fresh)
+			}
 			return nil
 		}
 		// Write a copy so a failed attempt leaves what was read untouched.
@@ -240,7 +262,10 @@ func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunC
 		if updated == nil {
 			updated = &toWrite
 		}
-		return rc.CommitteeWriterOrchestrator.PublishMemberIndex(ctx, updated)
+		if err := rc.CommitteeWriterOrchestrator.PublishMemberIndex(ctx, updated); err != nil {
+			return errors.NewUnexpected("member data issues stored but not re-indexed; rerun with --reindex", err)
+		}
+		return nil
 	}
 	return lastErr
 }
@@ -278,6 +303,7 @@ func (st *memberDataIssuesStats) log(ctx context.Context, since time.Time) {
 		"organization_not_member_updated_since", st.orgNotMemberUpdatedSince,
 		"since", since.Format(time.RFC3339),
 		"org_lookup_unknown", st.lookupUnknown,
+		"reindexed_unchanged", st.reindexed,
 		"dry_run", st.DryRun,
 	)
 }

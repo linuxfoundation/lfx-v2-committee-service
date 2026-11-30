@@ -412,17 +412,20 @@ Recomputes every committee member's `data_issues` (`organization_missing`, `orga
 
 The `SUMMARY sync member-data-issues` log line counts members per code and breaks `organization_not_member` down into members holding the v1 placeholder account and members created or updated after `--since` (by default the release that started clearing such ids on write), to locate any write path that still stores them. When a lookup fails, the member keeps its stored `organization_not_member` result and is counted in `org_lookup_unknown`.
 
+Each write re-reads the member and then its committee's settings, so a settings change during the run is not overwritten with the settings read at its start. If a member is stored but its re-index fails, the run fails and a plain rerun skips that member, since its stored codes are now current: rerun with `--reindex`, which also re-indexes members whose codes did not change (counted in `reindexed_unchanged`). The full scan and `--committee-uid` both read every member strictly, so a member that cannot be read fails the run instead of being skipped.
+
 **Subcommand flags**
 
 | Flag | Default | Description |
 |---|---|---|
-| `--committee-uid` | `""` | Limit the run to members of a single committee |
+| `--committee-uid` | `""` | Limit the run to members of a single committee (still scans every member) |
 | `--member-uid` | `""` | Limit the run to a single committee member |
+| `--reindex` | `false` | Also re-index members whose stored codes are already current |
 | `--since` | `2026-07-09T17:34:07Z` | `organization_not_member` members created or updated after this RFC 3339 time are counted separately |
 | `--sleep` | `0` | Wait after each new organization lookup (e.g. `50ms`) |
 | `--dry-run` | `true` | Log and count the changes without writing (pass `--dry-run=false` to apply) |
 
-**Exit code** — non-zero if any member failed to be read or written.
+**Exit code** — non-zero if any member failed to be read, written or re-indexed.
 
 **Examples**
 
