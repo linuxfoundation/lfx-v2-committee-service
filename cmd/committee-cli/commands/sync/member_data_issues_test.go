@@ -463,3 +463,42 @@ func TestMemberDataIssues_SettingsChangeDuringScanFailsTheRun(t *testing.T) {
 		})
 	}
 }
+
+// votingSequenceReader returns c1 with enable_voting set from votingByRead, one entry per GetBase
+// call; the last entry repeats.
+type votingSequenceReader struct {
+	*mockReader
+	votingByRead []bool
+	reads        int
+}
+
+func (r *votingSequenceReader) GetBase(ctx context.Context, uid string) (*model.CommitteeBase, uint64, error) {
+	if uid == "c1" {
+		r.bases["c1"] = &model.CommitteeBase{UID: "c1", EnableVoting: r.votingByRead[min(r.reads, len(r.votingByRead)-1)]}
+		r.reads++
+	}
+	return r.mockReader.GetBase(ctx, uid)
+}
+
+func TestMemberDataIssues_SettingsChangeAfterStoreFindsMemberCurrentFailsTheRun(t *testing.T) {
+	for _, extra := range []string{"--reindex=false", "--reindex=true"} {
+		t.Run(extra, func(t *testing.T) {
+			// The scan reads voting on, so the member's empty stored codes look stale. store's fresh read
+			// sees voting off and finds them current, then voting is enabled again before the post-scan check.
+			r := &votingSequenceReader{
+				mockReader: &mockReader{
+					bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1"}},
+					settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}},
+					members:  map[string][]*model.CommitteeMember{"c1": {dataIssuesCLIMember("missing-both", "c1", "", "")}},
+				},
+				votingByRead: []bool{true, false, true},
+			}
+			mw := &mockMemberWriter{}
+			_, err := runMemberDataIssues(t, r, mw, "--dry-run=false", "--member-uid", "missing-both", extra)
+			var unavailable errors.ServiceUnavailable
+			require.ErrorAs(t, err, &unavailable, "the member store found current against voting-off settings is not reported current")
+			assert.Contains(t, err.Error(), "--committee-uid for: c1")
+			assert.Empty(t, mw.updated)
+		})
+	}
+}

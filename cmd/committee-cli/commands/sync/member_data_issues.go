@@ -99,9 +99,10 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	stats.DryRun = rc.DryRun
 	checker := service.NewB2BOrgChecker(rc.B2BOrgResolver)
 	committees := map[string]*model.Committee{}
-	// decidedAgainst records, per committee, each cached settings snapshot that a member was judged
-	// against without store's fresh read: members skipped as current, and every member of a dry run.
-	// The cache is read once per committee, so a settings change during the scan is caught after it.
+	// decidedAgainst records, per committee, each settings snapshot that a member was left unwritten
+	// against: members skipped as current, every member of a dry run, and members store found already
+	// current on its fresh read. Nothing re-reads the settings after those decisions, so a settings
+	// change during the run is caught after the scan.
 	decidedAgainst := map[string][]*model.Committee{}
 	lookedUp := map[string]bool{}
 
@@ -156,9 +157,7 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 		stats.count(member, want, sinceTime)
 		current := slices.Equal(want, member.DataIssues)
 		if rc.DryRun || (current && !*reindex) {
-			if seen := decidedAgainst[member.CommitteeUID]; len(seen) == 0 || seen[len(seen)-1] != committee {
-				decidedAgainst[member.CommitteeUID] = append(seen, committee)
-			}
+			recordSnapshot(decidedAgainst, member.CommitteeUID, committee)
 		}
 
 		if current {
@@ -169,7 +168,7 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			// Re-index a fresh read, not the scan-time copy: a member update that committed since
 			// the scan must not be replaced in search by the older snapshot.
 			if !rc.DryRun {
-				if err := s.store(ctx, rc, lookup, committees, member.UID, member.CommitteeUID, true); err != nil {
+				if err := s.store(ctx, rc, lookup, committees, decidedAgainst, member.UID, member.CommitteeUID, true); err != nil {
 					slog.WarnContext(ctx, "failed to re-index member",
 						"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
 					stats.Failed++
@@ -192,7 +191,7 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			return nil
 		}
 
-		if err := s.store(ctx, rc, lookup, committees, member.UID, member.CommitteeUID, *reindex); err != nil {
+		if err := s.store(ctx, rc, lookup, committees, decidedAgainst, member.UID, member.CommitteeUID, *reindex); err != nil {
 			slog.WarnContext(ctx, "failed to store member data issues",
 				"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
 			stats.Failed++
@@ -257,6 +256,14 @@ func settingsChangedDuringRun(ctx context.Context, rc commands.RunContext, decid
 	return changed
 }
 
+// recordSnapshot adds committee to the snapshots decided against for committeeUID, unless it is
+// already the latest one recorded.
+func recordSnapshot(decidedAgainst map[string][]*model.Committee, committeeUID string, committee *model.Committee) {
+	if seen := decidedAgainst[committeeUID]; len(seen) == 0 || seen[len(seen)-1] != committee {
+		decidedAgainst[committeeUID] = append(seen, committee)
+	}
+}
+
 // orgLookup checks an organization id with --sleep throttling; see the lookup closure in Run.
 type orgLookup func(id string) (status service.OrgStatus, errStatus, errSleep error)
 
@@ -282,10 +289,12 @@ func (s *memberDataIssuesSubcommand) committee(ctx context.Context, rc commands.
 // one. The b2b_org check is repeated for the fresh copy's organization id through lookup, whose memo
 // makes that free unless the id changed meanwhile or its earlier lookup failed, in which case --sleep
 // throttles it again. After a write it re-reads the committee and starts
-// over when enable_voting or business_email_required changed meanwhile. With reindex, a member
-// already current is re-indexed.
+// over when enable_voting or business_email_required changed meanwhile. A member already current is
+// left unwritten (with reindex, it is re-indexed), and the committee it was found current against is
+// recorded in decidedAgainst, so Run's post-scan check reports a settings change after that read.
 func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunContext, lookup orgLookup,
-	committees map[string]*model.Committee, memberUID, committeeUID string, reindex bool) error {
+	committees map[string]*model.Committee, decidedAgainst map[string][]*model.Committee,
+	memberUID, committeeUID string, reindex bool) error {
 	var lastErr error
 	for attempt := 0; attempt < maxMemberDataIssueAttempts; attempt++ {
 		fresh, revision, err := rc.CommitteeReader.GetMember(ctx, memberUID)
@@ -307,6 +316,7 @@ func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunC
 		}
 		want := service.MemberDataIssues(ctx, fresh, fresh, committee, status)
 		if slices.Equal(want, fresh.DataIssues) {
+			recordSnapshot(decidedAgainst, committeeUID, committee)
 			if reindex {
 				return rc.CommitteeWriterOrchestrator.PublishMemberIndex(ctx, fresh)
 			}
