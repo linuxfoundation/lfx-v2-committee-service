@@ -77,6 +77,9 @@ type RunContext struct {
 	// used by data-repair subcommands that need to resolve an organization identity
 	// without a direct SFID (e.g. member-cdp-org-id).
 	B2BOrgFallbackResolver port.B2BOrgFallbackResolver
+	// B2BOrgResolver checks an organization id against b2b_org via member-service, used by
+	// subcommands that classify stored organization ids (e.g. member-data-issues).
+	B2BOrgResolver port.B2BOrgResolver
 	// KVStore binds a NATS KV bucket by name. Subcommands that read buckets owned by another
 	// service (e.g. committee-fields reading the v1 sync helper's mirror) use it, so that
 	// knowledge stays in the subcommand and out of the storage ports.
@@ -93,8 +96,11 @@ type RunContext struct {
 	PostgresStore func(ctx context.Context) (store *postgres.Store, closeStore func(), err error)
 	// StorageMode is the storage mode the CLI runs with (STORAGE_MODE), for the subcommands that only make sense in some modes.
 	StorageMode string
-	DryRun      bool
-	Args        []string // remaining args after command + subcommand, for subcommand flag parsing
+	// AuditEnabled reports COMMITTEE_AUDIT_ENABLED. The audited publisher then drops committee and
+	// member index messages, so a command that only re-indexes cannot do its job.
+	AuditEnabled bool
+	DryRun       bool
+	Args         []string // remaining args after command + subcommand, for subcommand flag parsing
 }
 
 // Stats tracks counters for a command run.

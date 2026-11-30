@@ -49,6 +49,7 @@ func TestCommitteeAuditCommandContext(t *testing.T) {
 		projection          bool
 	}{
 		{"sync", "member-avatar-attribute", true}, {"sync", "member-project-attribute", true}, {"sync", "promote-email-only-members", true},
+		{"sync", "member-data-issues", true},
 		{"sync", "committee-fields", false}, {"sync", "member-cdp-org-id", false}, {"audit", "bootstrap", false},
 	} {
 		t.Run(tc.command+"/"+tc.subcommand, func(t *testing.T) {
