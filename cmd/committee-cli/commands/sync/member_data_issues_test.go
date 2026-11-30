@@ -429,3 +429,37 @@ func TestMemberDataIssues_WritePathLookupIsThrottled(t *testing.T) {
 	assert.Equal(t, 2, resolver.Calls[dataIssuesUnknownOrg], "the scan and the write path both look the failed id up")
 	assert.GreaterOrEqual(t, time.Since(start), 2*pause, "each lookup of the failed id is followed by --sleep")
 }
+
+// votingEnablingReader enables voting on c1 after the scan's one read of it, standing in for a
+// settings change during the run whose refresh failed for a member the scan visits later.
+type votingEnablingReader struct{ *mockReader }
+
+func (r *votingEnablingReader) GetBase(ctx context.Context, uid string) (*model.CommitteeBase, uint64, error) {
+	base, revision, err := r.mockReader.GetBase(ctx, uid)
+	if uid == "c1" {
+		r.bases["c1"] = &model.CommitteeBase{UID: "c1", EnableVoting: true}
+	}
+	return base, revision, err
+}
+
+func TestMemberDataIssues_SettingsChangeDuringScanFailsTheRun(t *testing.T) {
+	for _, dryRun := range []string{"--dry-run=true", "--dry-run=false"} {
+		t.Run(dryRun, func(t *testing.T) {
+			r := &votingEnablingReader{mockReader: &mockReader{
+				bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1"}, "c2": {UID: "c2"}},
+				settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}, "c2": {UID: "c2"}},
+				members: map[string][]*model.CommitteeMember{
+					"c1": {dataIssuesCLIMember("no-status", "c1", dataIssuesLiveOrg, "")},
+					"c2": {dataIssuesCLIMember("compliant", "c2", dataIssuesLiveOrg, "")},
+				},
+			}}
+			mw := &mockMemberWriter{}
+			_, err := runMemberDataIssues(t, r, mw, dryRun)
+			var unavailable errors.ServiceUnavailable
+			require.ErrorAs(t, err, &unavailable, "the member skipped as current against voting-off settings is not reported current")
+			assert.Contains(t, err.Error(), "--committee-uid for: c1")
+			assert.NotContains(t, err.Error(), "c2")
+			assert.Empty(t, mw.updated)
+		})
+	}
+}

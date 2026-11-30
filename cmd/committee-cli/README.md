@@ -412,7 +412,7 @@ Recomputes every committee member's `data_issues` (`organization_missing`, `orga
 
 The `SUMMARY sync member-data-issues` log line counts members per code and breaks `organization_not_member` down into members holding the v1 placeholder account and members created or updated after `--since` (by default the release that started clearing such ids on write), to locate any write path that still stores them. When a lookup fails, the member keeps its stored `organization_not_member` result and is counted in `org_lookup_unknown`.
 
-Each write re-reads the member and then its committee's settings, so a settings change during the run is not overwritten with the settings read at its start, and re-reads the settings after the write, recomputing the member if they changed meanwhile. If a member is stored but its re-index fails, the run fails and a plain rerun skips that member, since its stored codes are now current: rerun with `--reindex`, which also re-indexes members whose codes did not change (counted in `reindexed_unchanged`). The full scan and `--committee-uid` both read every member strictly, so a member that cannot be read fails the run instead of being skipped. `--reindex` is refused while `COMMITTEE_AUDIT_ENABLED=true`, because the audited publisher does not publish member index messages; use the audit bootstrap/replay workflow instead.
+Each write re-reads the member and then its committee's settings, so a settings change during the run is not overwritten with the settings read at its start, and re-reads the settings after the write, recomputing the member if they changed meanwhile. Members that are skipped as current, and every member of a dry run, are judged against settings read once per committee, so after the scan the run re-reads each such committee; if `enable_voting` or `business_email_required` changed during the run, it fails and names the committees to rerun with `--committee-uid`. If a member is stored but its re-index fails, the run fails and a plain rerun skips that member, since its stored codes are now current: rerun with `--reindex`, which also re-indexes members whose codes did not change (counted in `reindexed_unchanged`). The full scan and `--committee-uid` both read every member strictly, so a member that cannot be read fails the run instead of being skipped. `--reindex` is refused while `COMMITTEE_AUDIT_ENABLED=true`, because the audited publisher does not publish member index messages; use the audit bootstrap/replay workflow instead.
 
 **Subcommand flags**
 
@@ -425,7 +425,7 @@ Each write re-reads the member and then its committee's settings, so a settings 
 | `--sleep` | `0` | Wait after each new organization lookup (e.g. `50ms`) |
 | `--dry-run` | `true` | Log and count the changes without writing (pass `--dry-run=false` to apply) |
 
-**Exit code** — non-zero if any member failed to be read, written or re-indexed.
+**Exit code** — non-zero if any member failed to be read, written or re-indexed, or if a committee's settings changed during the run (or could not be re-read after the scan).
 
 **Examples**
 

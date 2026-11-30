@@ -99,6 +99,10 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	stats.DryRun = rc.DryRun
 	checker := service.NewB2BOrgChecker(rc.B2BOrgResolver)
 	committees := map[string]*model.Committee{}
+	// decidedAgainst records, per committee, each cached settings snapshot that a member was judged
+	// against without store's fresh read: members skipped as current, and every member of a dry run.
+	// The cache is read once per committee, so a settings change during the scan is caught after it.
+	decidedAgainst := map[string][]*model.Committee{}
 	lookedUp := map[string]bool{}
 
 	// lookup checks an organization id and applies --sleep after each id that has not yet been looked
@@ -150,8 +154,14 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 
 		want := service.MemberDataIssues(ctx, member, member, committee, status)
 		stats.count(member, want, sinceTime)
+		current := slices.Equal(want, member.DataIssues)
+		if rc.DryRun || (current && !*reindex) {
+			if seen := decidedAgainst[member.CommitteeUID]; len(seen) == 0 || seen[len(seen)-1] != committee {
+				decidedAgainst[member.CommitteeUID] = append(seen, committee)
+			}
+		}
 
-		if slices.Equal(want, member.DataIssues) {
+		if current {
 			if !*reindex {
 				stats.Skipped++
 				return nil
@@ -209,18 +219,50 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	}
 
 	stats.log(ctx, sinceTime)
+	changed := settingsChangedDuringRun(ctx, rc, decidedAgainst)
 
 	if stats.Failed > 0 {
 		return errors.NewUnexpected(fmt.Sprintf("%d member(s) failed to update", stats.Failed))
 	}
+	if len(changed) > 0 {
+		return errors.NewServiceUnavailable(fmt.Sprintf("enable_voting or business_email_required changed during the run for %d committee(s), so some members were checked against superseded settings; rerun with --committee-uid for: %s", len(changed), strings.Join(changed, ", ")))
+	}
 	return nil
+}
+
+// settingsChangedDuringRun re-reads each committee whose members were judged against a cached
+// settings snapshot, and returns, sorted, the committees where any such snapshot differs from the
+// current settings, or whose settings cannot be re-read. The settings-change refresh normally fixes
+// those members, but it is best-effort, so the run reports them rather than claim they are current.
+func settingsChangedDuringRun(ctx context.Context, rc commands.RunContext, decidedAgainst map[string][]*model.Committee) []string {
+	var changed []string
+	for committeeUID, snapshots := range decidedAgainst {
+		current, err := service.LoadCommitteeForDataIssues(ctx, rc.CommitteeReader, committeeUID)
+		if err != nil {
+			slog.WarnContext(ctx, "failed to re-read committee settings after the scan; its members may need a rerun",
+				"committee_uid", committeeUID, "error", err)
+			changed = append(changed, committeeUID)
+			continue
+		}
+		for _, snapshot := range snapshots {
+			if !service.SameDataIssueSettings(snapshot, current) {
+				slog.WarnContext(ctx, "committee settings changed during the run; its members may need a rerun",
+					"committee_uid", committeeUID)
+				changed = append(changed, committeeUID)
+				break
+			}
+		}
+	}
+	slices.Sort(changed)
+	return changed
 }
 
 // orgLookup checks an organization id with --sleep throttling; see the lookup closure in Run.
 type orgLookup func(id string) (status service.OrgStatus, errStatus, errSleep error)
 
 // committee returns the committee and settings the member's data issues are computed against,
-// read once per committee.
+// read once per committee (store replaces it with each fresh read). Run re-reads it after the scan
+// to catch a settings change that this cached copy missed.
 func (s *memberDataIssuesSubcommand) committee(ctx context.Context, rc commands.RunContext, cache map[string]*model.Committee, committeeUID string) (*model.Committee, error) {
 	if committee, ok := cache[committeeUID]; ok {
 		return committee, nil
