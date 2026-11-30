@@ -190,6 +190,62 @@ func TestHandleCommitteeSettingsDataIssues(t *testing.T) {
 	}
 }
 
+// TestRefreshMemberDataIssues_RestartsWhenSettingsChangeDuringPass covers a concurrent change to the
+// other setting: the voting-off refresh computes against business_email_required=false, and the
+// setting turns on after its member write. Without the restart, the refresh would leave the member
+// without organization_missing.
+func TestRefreshMemberDataIssues_RestartsWhenSettingsChangeDuringPass(t *testing.T) {
+	tests := []struct {
+		name        string
+		changes     int
+		wantErr     bool
+		wantStored  []string
+		wantIndexed int
+	}{
+		{
+			name:        "a change during the first pass starts one more pass against the current settings",
+			changes:     1,
+			wantStored:  []string{model.DataIssueOrganizationMissing},
+			wantIndexed: 2,
+		},
+		{
+			name:        "settings that keep changing stop after the pass limit with a retryable error",
+			changes:     maxDataIssueRefreshPasses,
+			wantErr:     true,
+			wantIndexed: maxDataIssueRefreshPasses,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, spy, handler := newRefreshHandler(t, false, false,
+				refreshMember("member", "", "", model.DataIssueOrganizationMissing, model.DataIssueVotingStatusMissing))
+
+			businessEmailRequired := false
+			changes := 0
+			spy.onPublishMemberIndex = func() {
+				if changes == tt.changes {
+					return
+				}
+				changes++
+				businessEmailRequired = !businessEmailRequired
+				repo.AddCommittee(&model.Committee{
+					CommitteeBase:     model.CommitteeBase{UID: refreshCommitteeUID, Name: "Committee", Category: "Board"},
+					CommitteeSettings: &model.CommitteeSettings{UID: refreshCommitteeUID, BusinessEmailRequired: businessEmailRequired},
+				})
+			}
+
+			err := handler.refreshMemberDataIssues(context.Background(), refreshCommitteeUID)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantStored, storedDataIssues(t, repo, "member"))
+			}
+			assert.Len(t, spy.indexedMembers, tt.wantIndexed)
+		})
+	}
+}
+
 func TestHandleCommitteeSettingsDataIssues_IgnoresUndecodableEvents(t *testing.T) {
 	_, spy, handler := newRefreshHandler(t, false, true, refreshMember("member", "", ""))
 	_, err := handler.HandleCommitteeSettingsDataIssues(context.Background(), newMockTransportMessenger(constants.CommitteeSettingsUpdatedSubject, []byte("not-json")))

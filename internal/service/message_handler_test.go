@@ -746,6 +746,9 @@ type spyCommitteeWriterOrchestrator struct {
 	// UpdateSettings drains one entry from the front; once exhausted, updateSettingsErr is used.
 	updateSettingsErrs []error
 	capturedSettings   []*model.CommitteeSettings
+
+	// onPublishMemberIndex, when set, runs after each PublishMemberIndex call is recorded.
+	onPublishMemberIndex func()
 }
 
 func (s *spyCommitteeWriterOrchestrator) Create(_ context.Context, _ *model.Committee, _ bool) (*model.Committee, error) {
@@ -808,11 +811,15 @@ func (s *spyCommitteeWriterOrchestrator) ReassignMember(_ context.Context, _ str
 }
 func (s *spyCommitteeWriterOrchestrator) PublishMemberIndex(ctx context.Context, member *model.CommitteeMember) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	authorization, _ := ctx.Value(constants.AuthorizationContextID).(string)
 	s.indexAuthorizations = append(s.indexAuthorizations, authorization)
 	memberCopy := *member
 	s.indexedMembers = append(s.indexedMembers, &memberCopy)
+	hook := s.onPublishMemberIndex
+	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	return nil
 }
 func (s *spyCommitteeWriterOrchestrator) CreateMembers(_ context.Context, _ string, _ []*model.CommitteeMember, _ BulkMemberCreateOptions) ([]*model.BulkMemberResult, error) {

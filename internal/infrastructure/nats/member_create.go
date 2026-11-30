@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -173,10 +174,11 @@ func (s *storage) CreateMemberRecoverable(ctx context.Context, member *model.Com
 			return nil, memberCreateTemporary(nil)
 		}
 		record = &memberCreateRecord{CommitteeMemberBase: selected.Member.CommitteeMemberBase, Create: &memberCreateState{State: memberCreatePending, Intent: &selected.Intent}}
-		// Member inputs and intent remain immutable. Only parent metadata that
-		// the service refreshed during current validation may change on resume.
+		// Member inputs and intent remain immutable. Only parent metadata and the
+		// data issues the service derived during current validation may change on resume.
 		record.CommitteeName, record.CommitteeCategory = member.CommitteeName, member.CommitteeCategory
 		record.ProjectUID, record.ProjectSlug = member.ProjectUID, member.ProjectSlug
+		record.DataIssues = slices.Clone(member.DataIssues)
 		if err := s.indexMemberCreateIdentity(ctx, record); err != nil {
 			return nil, err
 		}
@@ -546,9 +548,11 @@ func (s *storage) finishMemberCreate(ctx context.Context, uid, unique, opKey str
 		return nil, memberCreateTemporary(err)
 	}
 	// The same CAS that commits the retained member inputs also refreshes the
-	// service-derived parent fields. A delayed resume cannot overwrite a winner.
+	// service-derived parent fields and data issues, which were computed against the
+	// committee's current settings. A delayed resume cannot overwrite a winner.
 	record.CommitteeName, record.CommitteeCategory = parent.CommitteeName, parent.CommitteeCategory
 	record.ProjectUID, record.ProjectSlug = parent.ProjectUID, parent.ProjectSlug
+	record.DataIssues = slices.Clone(parent.DataIssues)
 	keys := buildMemberLookupKeys(ctx, record.member())
 	lock, err := kv.Get(ctx, keys.unique)
 	if err != nil || string(lock.Value()) != uid {

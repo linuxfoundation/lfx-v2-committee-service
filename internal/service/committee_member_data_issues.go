@@ -175,11 +175,29 @@ func LoadCommitteeForDataIssues(ctx context.Context, reader committeeSettingsRea
 // maxDataIssueRefreshAttempts bounds the revision-conflict retries of one member's data-issue refresh.
 const maxDataIssueRefreshAttempts = 3
 
+// maxDataIssueRefreshPasses bounds how often a refresh starts over because enable_voting or
+// business_email_required changed again while it ran.
+const maxDataIssueRefreshPasses = 3
+
+// sameDataIssueSettings reports whether two committee snapshots agree on every setting the
+// settings-dependent data issues are computed from.
+func sameDataIssueSettings(a, b *model.Committee) bool {
+	businessEmailRequired := func(c *model.Committee) bool {
+		return c.CommitteeSettings != nil && c.BusinessEmailRequired
+	}
+	return a.EnableVoting == b.EnableVoting && businessEmailRequired(a) == businessEmailRequired(b)
+}
+
 // refreshMemberDataIssues recomputes the settings-dependent data issues of every member of a
 // committee after enable_voting or business_email_required changed, and stores and re-indexes the
 // members whose codes changed. It writes storage directly: no validation, no member event and no
 // access-control message, because nothing a caller owns changed. organization_not_member is kept
 // as stored; it does not depend on the committee's settings.
+//
+// A pass computes every member against one committee snapshot. The other setting can change while
+// the pass runs, and a concurrent refresh for that change can store its codes before this pass
+// overwrites them with the older snapshot. So after its member writes, a pass re-reads the committee
+// and starts over when either setting differs from its snapshot.
 func (h *committeeMemberHandler) refreshMemberDataIssues(ctx context.Context, committeeUID string) error {
 	if h.committeeWriter == nil || h.committeeWriterOrchestrator == nil {
 		return errs.NewValidation("committee writer and orchestrator are required to refresh member data issues")
@@ -188,6 +206,32 @@ func (h *committeeMemberHandler) refreshMemberDataIssues(ctx context.Context, co
 	if err != nil {
 		return err
 	}
+	for pass := 1; ; pass++ {
+		errPass := h.refreshMemberDataIssuesPass(ctx, committee)
+
+		current, err := LoadCommitteeForDataIssues(ctx, h.committeeReader, committeeUID)
+		if err != nil {
+			return stderrors.Join(errPass, err)
+		}
+		if sameDataIssueSettings(committee, current) {
+			return errPass
+		}
+		if pass == maxDataIssueRefreshPasses {
+			return stderrors.Join(errPass, errs.NewServiceUnavailable("committee settings kept changing during the member data issue refresh; retry later"))
+		}
+		slog.InfoContext(ctx, "committee settings changed during member data issue refresh; starting over",
+			"committee_uid", committeeUID,
+			"pass", pass,
+			"enable_voting", current.EnableVoting,
+			"business_email_required", current.CommitteeSettings != nil && current.BusinessEmailRequired)
+		committee = current
+	}
+}
+
+// refreshMemberDataIssuesPass refreshes every member of the committee against one committee
+// snapshot and returns the joined failures.
+func (h *committeeMemberHandler) refreshMemberDataIssuesPass(ctx context.Context, committee *model.Committee) error {
+	committeeUID := committee.CommitteeBase.UID
 	members, err := h.committeeReader.ListMembersByCommittee(ctx, committeeUID)
 	if err != nil {
 		return err
