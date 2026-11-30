@@ -166,7 +166,7 @@ func (uc *committeeWriterOrchestrator) reconcileMemberDataIssues(ctx context.Con
 				"error", err, "member_uid", member.UID, "committee_uid", member.CommitteeUID)
 			return
 		}
-		if sameDataIssueSettings(snapshot, current) {
+		if SameDataIssueSettings(snapshot, current) {
 			return
 		}
 		if attempt == maxDataIssueRefreshAttempts {
@@ -234,9 +234,9 @@ const maxDataIssueRefreshAttempts = 3
 // business_email_required changed again while it ran.
 const maxDataIssueRefreshPasses = 3
 
-// sameDataIssueSettings reports whether two committee snapshots agree on every setting the
+// SameDataIssueSettings reports whether two committee snapshots agree on every setting the
 // settings-dependent data issues are computed from.
-func sameDataIssueSettings(a, b *model.Committee) bool {
+func SameDataIssueSettings(a, b *model.Committee) bool {
 	businessEmailRequired := func(c *model.Committee) bool {
 		return c.CommitteeSettings != nil && c.BusinessEmailRequired
 	}
@@ -268,7 +268,7 @@ func (h *committeeMemberHandler) refreshMemberDataIssues(ctx context.Context, co
 		if err != nil {
 			return stderrors.Join(errPass, err)
 		}
-		if sameDataIssueSettings(committee, current) {
+		if SameDataIssueSettings(committee, current) {
 			return errPass
 		}
 		if pass == maxDataIssueRefreshPasses {

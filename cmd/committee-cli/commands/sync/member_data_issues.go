@@ -74,6 +74,11 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	if errSince != nil {
 		return errors.NewValidation("--since must be an RFC 3339 time", errSince)
 	}
+	if *reindex && rc.AuditEnabled {
+		// The audited publisher drops member index messages, and an unchanged member has no storage
+		// write to capture a projection, so --reindex would count members it never re-indexed.
+		return errors.NewValidation("--reindex is refused while committee auditing is enabled (COMMITTEE_AUDIT_ENABLED): member index messages are not published; use the audit bootstrap/replay workflow")
+	}
 	if rc.CommitteeReader == nil {
 		return errors.NewUnexpected("CommitteeReader is not wired in RunContext")
 	}
@@ -96,6 +101,24 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	committees := map[string]*model.Committee{}
 	lookedUp := map[string]bool{}
 
+	// lookup checks an organization id and applies --sleep after each id that has not yet been looked
+	// up successfully. The checker memoizes only successful lookups, so a failed id reaches
+	// member-service again, from the next member holding it or from the write path, and is throttled
+	// again. errSleep is set only when ctx ends during the wait.
+	lookup := func(id string) (status service.OrgStatus, errStatus, errSleep error) {
+		id = strings.TrimSpace(id)
+		status, _, errStatus = checker.Status(ctx, id)
+		if id != "" && !lookedUp[id] {
+			if errStatus == nil {
+				lookedUp[id] = true
+			}
+			if *sleep > 0 {
+				errSleep = sleepWithCtx(ctx, *sleep)
+			}
+		}
+		return status, errStatus, errSleep
+	}
+
 	visit := func(member *model.CommitteeMember) error {
 		stats.Total++
 		if *committeeUID != "" && member.CommitteeUID != *committeeUID {
@@ -115,24 +138,14 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			return nil
 		}
 
-		orgID := strings.TrimSpace(member.Organization.ID)
-		status, _, errStatus := checker.Status(ctx, orgID)
+		status, errStatus, errSleep := lookup(member.Organization.ID)
 		if errStatus != nil {
 			slog.WarnContext(ctx, "organization id check unavailable; carrying over organization_not_member",
 				"member_uid", member.UID, "organization_id", member.Organization.ID, "error", errStatus)
 			stats.lookupUnknown++
 		}
-		// The checker memoizes only successful lookups, so a failed id reaches member-service again
-		// for the next member holding it and is throttled again.
-		if orgID != "" && !lookedUp[orgID] {
-			if errStatus == nil {
-				lookedUp[orgID] = true
-			}
-			if *sleep > 0 {
-				if err := sleepWithCtx(ctx, *sleep); err != nil {
-					return err
-				}
-			}
+		if errSleep != nil {
+			return errSleep
 		}
 
 		want := service.MemberDataIssues(ctx, member, member, committee, status)
@@ -143,8 +156,10 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 				stats.Skipped++
 				return nil
 			}
+			// Re-index a fresh read, not the scan-time copy: a member update that committed since
+			// the scan must not be replaced in search by the older snapshot.
 			if !rc.DryRun {
-				if err := rc.CommitteeWriterOrchestrator.PublishMemberIndex(ctx, member); err != nil {
+				if err := s.store(ctx, rc, lookup, committees, member.UID, member.CommitteeUID, true); err != nil {
 					slog.WarnContext(ctx, "failed to re-index member",
 						"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
 					stats.Failed++
@@ -167,7 +182,7 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			return nil
 		}
 
-		if err := s.store(ctx, rc, checker, committees, member.UID, member.CommitteeUID, *reindex); err != nil {
+		if err := s.store(ctx, rc, lookup, committees, member.UID, member.CommitteeUID, *reindex); err != nil {
 			slog.WarnContext(ctx, "failed to store member data issues",
 				"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", err)
 			stats.Failed++
@@ -201,6 +216,9 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	return nil
 }
 
+// orgLookup checks an organization id with --sleep throttling; see the lookup closure in Run.
+type orgLookup func(id string) (status service.OrgStatus, errStatus, errSleep error)
+
 // committee returns the committee and settings the member's data issues are computed against,
 // read once per committee.
 func (s *memberDataIssuesSubcommand) committee(ctx context.Context, rc commands.RunContext, cache map[string]*model.Committee, committeeUID string) (*model.Committee, error) {
@@ -217,12 +235,14 @@ func (s *memberDataIssuesSubcommand) committee(ctx context.Context, rc commands.
 
 // store re-reads the member and then its committee, recomputes its data issues on the fresh copies
 // and writes the member straight to storage (no validation and no member event, since nothing a
-// caller owns changed), then re-indexes it. It retries on a revision conflict. Reading the committee
-// after the member means a settings refresh that lands before the write either is seen here or
-// rewrites the member and fails this write on its revision. The fresh committee replaces the cached
-// one. The b2b_org check is repeated for the fresh copy's organization id; the checker's memo makes
-// that free unless the id changed meanwhile. With reindex, a member already current is re-indexed.
-func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunContext, checker *service.B2BOrgChecker,
+// caller owns changed), then re-indexes it. It retries on a revision conflict. A settings refresh
+// that rewrites the member fails this write on its revision. The fresh committee replaces the cached
+// one. The b2b_org check is repeated for the fresh copy's organization id through lookup, whose memo
+// makes that free unless the id changed meanwhile or its earlier lookup failed, in which case --sleep
+// throttles it again. After a write it re-reads the committee and starts
+// over when enable_voting or business_email_required changed meanwhile. With reindex, a member
+// already current is re-indexed.
+func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunContext, lookup orgLookup,
 	committees map[string]*model.Committee, memberUID, committeeUID string, reindex bool) error {
 	var lastErr error
 	for attempt := 0; attempt < maxMemberDataIssueAttempts; attempt++ {
@@ -235,10 +255,13 @@ func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunC
 			return err
 		}
 		committees[committeeUID] = committee
-		status, _, errStatus := checker.Status(ctx, fresh.Organization.ID)
+		status, errStatus, errSleep := lookup(fresh.Organization.ID)
 		if errStatus != nil {
 			slog.WarnContext(ctx, "organization id check unavailable; carrying over organization_not_member",
 				"member_uid", fresh.UID, "organization_id", fresh.Organization.ID, "error", errStatus)
+		}
+		if errSleep != nil {
+			return errSleep
 		}
 		want := service.MemberDataIssues(ctx, fresh, fresh, committee, status)
 		if slices.Equal(want, fresh.DataIssues) {
@@ -265,7 +288,19 @@ func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunC
 		if err := rc.CommitteeWriterOrchestrator.PublishMemberIndex(ctx, updated); err != nil {
 			return errors.NewUnexpected("member data issues stored but not re-indexed; rerun with --reindex", err)
 		}
-		return nil
+		// A settings refresh that lands after the committee read above can skip this member, because
+		// its stored codes still matched the new settings when the refresh listed it, and then this
+		// write stores codes from the superseded settings. Re-read the settings and, if they changed,
+		// recompute against the current values.
+		current, err := service.LoadCommitteeForDataIssues(ctx, rc.CommitteeReader, committeeUID)
+		if err != nil {
+			return err
+		}
+		if service.SameDataIssueSettings(committee, current) {
+			return nil
+		}
+		committees[committeeUID] = current
+		lastErr = errors.NewServiceUnavailable("committee settings changed while the member's data issues were written; rerun for this member")
 	}
 	return lastErr
 }

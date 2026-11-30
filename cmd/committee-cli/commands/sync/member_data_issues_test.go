@@ -318,3 +318,114 @@ func (w *conflictOnceMemberWriter) UpdateMember(ctx context.Context, m *model.Co
 	}
 	return w.mockMemberWriter.UpdateMember(ctx, m, revision)
 }
+
+// votingDisablingWriter stores each written member back into the reader, and disables voting on c1
+// as the first write lands, standing in for a voting-off refresh that skipped the member because its
+// stored codes already matched the new settings.
+type votingDisablingWriter struct {
+	mockMemberWriter
+	reader *mockReader
+}
+
+func (w *votingDisablingWriter) UpdateMember(ctx context.Context, m *model.CommitteeMember, revision uint64) (*model.CommitteeMember, error) {
+	if len(w.updated) == 0 {
+		w.reader.bases["c1"] = &model.CommitteeBase{UID: "c1"}
+	}
+	stored := *m
+	w.reader.members[m.CommitteeUID] = []*model.CommitteeMember{&stored}
+	return w.mockMemberWriter.UpdateMember(ctx, m, revision)
+}
+
+func TestMemberDataIssues_RecomputesWhenSettingsChangeAfterWrite(t *testing.T) {
+	r := &mockReader{
+		bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1", EnableVoting: true}},
+		settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}},
+		members:  map[string][]*model.CommitteeMember{"c1": {dataIssuesCLIMember("no-status", "c1", dataIssuesLiveOrg, "")}},
+	}
+	mw := &votingDisablingWriter{reader: r}
+	orch := &stubCommitteeWriter{}
+	err := (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
+		CommitteeReader:             r,
+		CommitteeMemberWriter:       mw,
+		CommitteeWriterOrchestrator: orch,
+		B2BOrgResolver:              mock.NewMockB2BOrgResolver(dataIssuesLiveOrg),
+		Args:                        []string{"--dry-run=false"},
+	})
+	require.NoError(t, err)
+	require.Len(t, mw.updated, 2, "the write computed while voting was on is recomputed once voting is off")
+	assert.Equal(t, []string{model.DataIssueVotingStatusMissing}, mw.updated[0].DataIssues)
+	assert.Empty(t, mw.updated[1].DataIssues)
+	assert.Empty(t, r.members["c1"][0].DataIssues)
+	assert.Len(t, orch.indexed, 2)
+}
+
+func TestMemberDataIssues_ReindexRefusedWhileAuditing(t *testing.T) {
+	run := func(args ...string) error {
+		return (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
+			CommitteeReader:             dataIssuesReader(),
+			CommitteeMemberWriter:       &mockMemberWriter{},
+			CommitteeWriterOrchestrator: &stubCommitteeWriter{},
+			B2BOrgResolver:              mock.NewMockB2BOrgResolver(dataIssuesLiveOrg),
+			AuditEnabled:                true,
+			Args:                        args,
+		})
+	}
+	var validation errors.Validation
+	require.ErrorAs(t, run("--dry-run=false", "--reindex"), &validation)
+	require.ErrorAs(t, run("--reindex"), &validation)
+	require.NoError(t, run("--dry-run=false"), "changed members are still written; the audited store captures their projection")
+}
+
+// updatedSinceScanReader returns, from GetMember, a copy of the member updated after the scan read it.
+type updatedSinceScanReader struct{ *mockReader }
+
+func (r *updatedSinceScanReader) GetMember(ctx context.Context, uid string) (*model.CommitteeMember, uint64, error) {
+	member, revision, err := r.mockReader.GetMember(ctx, uid)
+	if err != nil {
+		return nil, 0, err
+	}
+	updated := *member
+	updated.JobTitle = "Updated Since Scan"
+	return &updated, revision + 1, nil
+}
+
+func TestMemberDataIssues_ReindexPublishesFreshMember(t *testing.T) {
+	r := &updatedSinceScanReader{mockReader: &mockReader{
+		bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1", EnableVoting: true}},
+		settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}},
+		members:  map[string][]*model.CommitteeMember{"c1": {dataIssuesCLIMember("compliant", "c1", dataIssuesLiveOrg, "Voting Rep")}},
+	}}
+	orch := &stubCommitteeWriter{}
+	err := (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
+		CommitteeReader:             r,
+		CommitteeMemberWriter:       &mockMemberWriter{},
+		CommitteeWriterOrchestrator: orch,
+		B2BOrgResolver:              mock.NewMockB2BOrgResolver(dataIssuesLiveOrg),
+		Args:                        []string{"--dry-run=false", "--reindex"},
+	})
+	require.NoError(t, err)
+	require.Len(t, orch.indexed, 1)
+	assert.Equal(t, "Updated Since Scan", orch.indexed[0].JobTitle, "the re-index carries the member as stored now, not the scan-time copy")
+}
+
+func TestMemberDataIssues_WritePathLookupIsThrottled(t *testing.T) {
+	r := &mockReader{
+		bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1", EnableVoting: true}},
+		settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}},
+		members:  map[string][]*model.CommitteeMember{"c1": {dataIssuesCLIMember("no-status", "c1", dataIssuesUnknownOrg, "")}},
+	}
+	resolver := mock.NewMockB2BOrgResolver()
+	resolver.Errors[dataIssuesUnknownOrg] = stderrors.New("member-service unavailable")
+	const pause = 20 * time.Millisecond
+	start := time.Now()
+	err := (&memberDataIssuesSubcommand{}).Run(context.Background(), commands.RunContext{
+		CommitteeReader:             r,
+		CommitteeMemberWriter:       &mockMemberWriter{},
+		CommitteeWriterOrchestrator: &stubCommitteeWriter{},
+		B2BOrgResolver:              resolver,
+		Args:                        []string{"--dry-run=false", "--sleep", pause.String()},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, resolver.Calls[dataIssuesUnknownOrg], "the scan and the write path both look the failed id up")
+	assert.GreaterOrEqual(t, time.Since(start), 2*pause, "each lookup of the failed id is followed by --sleep")
+}

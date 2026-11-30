@@ -203,6 +203,7 @@ func run() error {
 		GroupWeeklyBriefReader:      selected.briefs,
 		CommitteeBaseWriter:         selected.committees,
 		StorageMode:                 string(storageMode),
+		AuditEnabled:                auditEnabled,
 		KVStore:                     client.GetOrBindKVStore,
 		JetStream:                   client.JetStream,
 		KVExport:                    storage,

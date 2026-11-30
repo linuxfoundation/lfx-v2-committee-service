@@ -96,8 +96,11 @@ type RunContext struct {
 	PostgresStore func(ctx context.Context) (store *postgres.Store, closeStore func(), err error)
 	// StorageMode is the storage mode the CLI runs with (STORAGE_MODE), for the subcommands that only make sense in some modes.
 	StorageMode string
-	DryRun      bool
-	Args        []string // remaining args after command + subcommand, for subcommand flag parsing
+	// AuditEnabled reports COMMITTEE_AUDIT_ENABLED. The audited publisher then drops committee and
+	// member index messages, so a command that only re-indexes cannot do its job.
+	AuditEnabled bool
+	DryRun       bool
+	Args         []string // remaining args after command + subcommand, for subcommand flag parsing
 }
 
 // Stats tracks counters for a command run.
