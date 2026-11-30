@@ -24,7 +24,7 @@ import (
 //	command (subcommand1|subcommand2|...)
 func UsageCommands() []string {
 	return []string{
-		"committee-service (create-committee|get-committee-base|update-committee-base|delete-committee|get-committee-settings|update-committee-settings|readyz|livez|create-committee-member|bulk-create-committee-members|get-committee-member|list-committee-members|get-org-committee-seats|reassign-org-committee-seat|update-committee-member|delete-committee-member|get-invite|create-invite|revoke-invite|accept-invite|decline-invite|get-application|submit-application|approve-application|reject-application|withdraw-application|join-committee|leave-committee|get-committee-link|list-committee-links|create-committee-link|update-committee-link|delete-committee-link|get-committee-link-folder|list-committee-link-folders|create-committee-link-folder|update-committee-link-folder|delete-committee-link-folder|upload-committee-document|get-committee-document|download-committee-document|update-committee-document|delete-committee-document|get-current-weekly-brief|generate-weekly-brief|preview-generate-weekly-brief|update-current-weekly-brief|share-weekly-brief-to-chat)",
+		"committee-service (create-committee|get-committee-base|update-committee-base|delete-committee|get-committee-settings|update-committee-settings|record-committee-review|readyz|livez|create-committee-member|bulk-create-committee-members|get-committee-member|list-committee-members|get-org-committee-seats|reassign-org-committee-seat|update-committee-member|delete-committee-member|get-invite|create-invite|revoke-invite|accept-invite|decline-invite|get-application|submit-application|approve-application|reject-application|withdraw-application|join-committee|leave-committee|get-committee-link|list-committee-links|create-committee-link|update-committee-link|delete-committee-link|get-committee-link-folder|list-committee-link-folders|create-committee-link-folder|update-committee-link-folder|delete-committee-link-folder|upload-committee-document|get-committee-document|download-committee-document|update-committee-document|delete-committee-document|get-current-weekly-brief|generate-weekly-brief|preview-generate-weekly-brief|update-current-weekly-brief|share-weekly-brief-to-chat)",
 	}
 }
 
@@ -85,6 +85,12 @@ func ParseEndpoint(
 		committeeServiceUpdateCommitteeSettingsBearerTokenFlag = committeeServiceUpdateCommitteeSettingsFlags.String("bearer-token", "", "")
 		committeeServiceUpdateCommitteeSettingsIfMatchFlag     = committeeServiceUpdateCommitteeSettingsFlags.String("if-match", "", "")
 		committeeServiceUpdateCommitteeSettingsXSyncFlag       = committeeServiceUpdateCommitteeSettingsFlags.String("x-sync", "", "")
+
+		committeeServiceRecordCommitteeReviewFlags           = flag.NewFlagSet("record-committee-review", flag.ExitOnError)
+		committeeServiceRecordCommitteeReviewUIDFlag         = committeeServiceRecordCommitteeReviewFlags.String("uid", "REQUIRED", "Committee UID -- v2 uid, not related to v1 id directly")
+		committeeServiceRecordCommitteeReviewVersionFlag     = committeeServiceRecordCommitteeReviewFlags.String("version", "", "")
+		committeeServiceRecordCommitteeReviewBearerTokenFlag = committeeServiceRecordCommitteeReviewFlags.String("bearer-token", "", "")
+		committeeServiceRecordCommitteeReviewIfMatchFlag     = committeeServiceRecordCommitteeReviewFlags.String("if-match", "", "")
 
 		committeeServiceReadyzFlags = flag.NewFlagSet("readyz", flag.ExitOnError)
 
@@ -373,6 +379,7 @@ func ParseEndpoint(
 	committeeServiceDeleteCommitteeFlags.Usage = committeeServiceDeleteCommitteeUsage
 	committeeServiceGetCommitteeSettingsFlags.Usage = committeeServiceGetCommitteeSettingsUsage
 	committeeServiceUpdateCommitteeSettingsFlags.Usage = committeeServiceUpdateCommitteeSettingsUsage
+	committeeServiceRecordCommitteeReviewFlags.Usage = committeeServiceRecordCommitteeReviewUsage
 	committeeServiceReadyzFlags.Usage = committeeServiceReadyzUsage
 	committeeServiceLivezFlags.Usage = committeeServiceLivezUsage
 	committeeServiceCreateCommitteeMemberFlags.Usage = committeeServiceCreateCommitteeMemberUsage
@@ -467,6 +474,9 @@ func ParseEndpoint(
 
 			case "update-committee-settings":
 				epf = committeeServiceUpdateCommitteeSettingsFlags
+
+			case "record-committee-review":
+				epf = committeeServiceRecordCommitteeReviewFlags
 
 			case "readyz":
 				epf = committeeServiceReadyzFlags
@@ -637,6 +647,9 @@ func ParseEndpoint(
 			case "update-committee-settings":
 				endpoint = c.UpdateCommitteeSettings()
 				data, err = committeeservicec.BuildUpdateCommitteeSettingsPayload(*committeeServiceUpdateCommitteeSettingsBodyFlag, *committeeServiceUpdateCommitteeSettingsUIDFlag, *committeeServiceUpdateCommitteeSettingsVersionFlag, *committeeServiceUpdateCommitteeSettingsBearerTokenFlag, *committeeServiceUpdateCommitteeSettingsIfMatchFlag, *committeeServiceUpdateCommitteeSettingsXSyncFlag)
+			case "record-committee-review":
+				endpoint = c.RecordCommitteeReview()
+				data, err = committeeservicec.BuildRecordCommitteeReviewPayload(*committeeServiceRecordCommitteeReviewUIDFlag, *committeeServiceRecordCommitteeReviewVersionFlag, *committeeServiceRecordCommitteeReviewBearerTokenFlag, *committeeServiceRecordCommitteeReviewIfMatchFlag)
 			case "readyz":
 				endpoint = c.Readyz()
 			case "livez":
@@ -783,6 +796,7 @@ func committeeServiceUsage() {
 	fmt.Fprintln(os.Stderr, `    delete-committee: Delete Committee`)
 	fmt.Fprintln(os.Stderr, `    get-committee-settings: Get Committee Settings`)
 	fmt.Fprintln(os.Stderr, `    update-committee-settings: Update Committee Settings`)
+	fmt.Fprintln(os.Stderr, `    record-committee-review: Record a committee membership review by the authenticated user`)
 	fmt.Fprintln(os.Stderr, `    readyz: Check if the service is able to take inbound requests.`)
 	fmt.Fprintln(os.Stderr, `    livez: Check if the service is alive.`)
 	fmt.Fprintln(os.Stderr, `    create-committee-member: Add a new member to a committee`)
@@ -977,6 +991,30 @@ func committeeServiceUpdateCommitteeSettingsUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "committee-service update-committee-settings --body '{\n      \"auditors\": [\n         {\n            \"avatar\": \"https://example.com/avatar.png\",\n            \"email\": \"john@example.com\",\n            \"name\": \"John Doe\",\n            \"username\": \"auditor_user_id1\"\n         }\n      ],\n      \"business_email_required\": false,\n      \"chat_webhook_url\": \"2b5\",\n      \"last_reviewed_at\": \"2025-08-04T09:00:00Z\",\n      \"last_reviewed_by\": \"user_id_12345\",\n      \"member_visibility\": \"hidden\",\n      \"members_can_view_social_listening\": false,\n      \"show_meeting_attendees\": false,\n      \"writers\": [\n         {\n            \"avatar\": \"https://example.com/avatar.png\",\n            \"email\": \"alice@example.com\",\n            \"name\": \"Alice Johnson\",\n            \"username\": \"manager_user_id1\"\n         }\n      ]\n   }' --uid \"7cad5a8d-19d0-41a4-81a6-043453daf9ee\" --version \"1\" --bearer-token \"eyJhbGci...\" --if-match \"123\" --x-sync true")
+}
+
+func committeeServiceRecordCommitteeReviewUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] committee-service record-committee-review", os.Args[0])
+	fmt.Fprint(os.Stderr, " -uid STRING")
+	fmt.Fprint(os.Stderr, " -version STRING")
+	fmt.Fprint(os.Stderr, " -bearer-token STRING")
+	fmt.Fprint(os.Stderr, " -if-match STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Record a committee membership review by the authenticated user`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -uid STRING: Committee UID -- v2 uid, not related to v1 id directly`)
+	fmt.Fprintln(os.Stderr, `    -version STRING: `)
+	fmt.Fprintln(os.Stderr, `    -bearer-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -if-match STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "committee-service record-committee-review --uid \"7cad5a8d-19d0-41a4-81a6-043453daf9ee\" --version \"1\" --bearer-token \"eyJhbGci...\" --if-match \"123\"")
 }
 
 func committeeServiceReadyzUsage() {

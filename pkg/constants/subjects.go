@@ -141,6 +141,10 @@ const (
 	// CommitteeSettingsUpdatedSubject is emitted after a successful committee settings update.
 	// The payload is a CommitteeEvent wrapping CommitteeSettingsUpdateEventData (old + new image).
 	CommitteeSettingsUpdatedSubject = "lfx.committee-api.committee_settings.updated"
+	// CommitteeReviewRecordedSubject is the durable, audited review-action
+	// handoff. Unlike the general settings event, it is emitted from the
+	// transactional PostgreSQL audit outbox with a JetStream PubAck.
+	CommitteeReviewRecordedSubject = "lfx.committee-api.committee_review.recorded"
 
 	// CommitteeDocumentCreatedSubject is emitted after a file document is successfully uploaded to a committee.
 	// The payload is a CommitteeEvent wrapping *model.CommitteeDocument.

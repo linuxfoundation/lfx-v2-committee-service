@@ -652,6 +652,10 @@ app:
     # Enable only after source/indexer bootstrap and publisher policy approval.
     COMMITTEE_AUDIT_ENABLED:
       value: "false"
+    # Exact verified M2M principal allowed to import or clear historical v1
+    # review metadata with X-Sync. Empty disables imports (including local dev).
+    COMMITTEE_REVIEW_IMPORT_PRINCIPAL:
+      value: ""
     # Explicit policy duration, required when capture is enabled. Only explicitly
     # retired records are pruned; pending/PubAck-only records remain repair sources.
     COMMITTEE_AUDIT_OUTBOX_RETENTION:

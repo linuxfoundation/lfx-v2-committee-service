@@ -807,6 +807,51 @@ func BuildUpdateCommitteeSettingsPayload(committeeServiceUpdateCommitteeSettings
 	return v, nil
 }
 
+// BuildRecordCommitteeReviewPayload builds the payload for the
+// committee-service record-committee-review endpoint from CLI flags.
+func BuildRecordCommitteeReviewPayload(committeeServiceRecordCommitteeReviewUID string, committeeServiceRecordCommitteeReviewVersion string, committeeServiceRecordCommitteeReviewBearerToken string, committeeServiceRecordCommitteeReviewIfMatch string) (*committeeservice.RecordCommitteeReviewPayload, error) {
+	var err error
+	var uid string
+	{
+		uid = committeeServiceRecordCommitteeReviewUID
+		err = goa.MergeErrors(err, goa.ValidateFormat("uid", uid, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var version *string
+	{
+		if committeeServiceRecordCommitteeReviewVersion != "" {
+			version = &committeeServiceRecordCommitteeReviewVersion
+			if !(*version == "1") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1"}))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var bearerToken *string
+	{
+		if committeeServiceRecordCommitteeReviewBearerToken != "" {
+			bearerToken = &committeeServiceRecordCommitteeReviewBearerToken
+		}
+	}
+	var ifMatch *string
+	{
+		if committeeServiceRecordCommitteeReviewIfMatch != "" {
+			ifMatch = &committeeServiceRecordCommitteeReviewIfMatch
+		}
+	}
+	v := &committeeservice.RecordCommitteeReviewPayload{}
+	v.UID = &uid
+	v.Version = version
+	v.BearerToken = bearerToken
+	v.IfMatch = ifMatch
+
+	return v, nil
+}
+
 // BuildCreateCommitteeMemberPayload builds the payload for the
 // committee-service create-committee-member endpoint from CLI flags.
 func BuildCreateCommitteeMemberPayload(committeeServiceCreateCommitteeMemberBody string, committeeServiceCreateCommitteeMemberUID string, committeeServiceCreateCommitteeMemberVersion string, committeeServiceCreateCommitteeMemberBearerToken string, committeeServiceCreateCommitteeMemberXSync string, committeeServiceCreateCommitteeMemberSkipNotification string, committeeServiceCreateCommitteeMemberSkipEnrichment string) (*committeeservice.CreateCommitteeMemberPayload, error) {

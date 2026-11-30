@@ -23,6 +23,12 @@ const (
 	ReadOnlyRequestContextID
 	// AuditProjectionContextID is selected only by trusted derived-data writers.
 	AuditProjectionContextID
+	// ReviewActionContextID is set only by the authenticated review action so
+	// PostgreSQL marks its audit outbox row for a durable reverse-sync handoff.
+	ReviewActionContextID
+	// ReviewOutboxDeliveryContextID carries the source row's review-action
+	// marker inside the relay transaction; it is not request-controlled.
+	ReviewOutboxDeliveryContextID
 )
 
 type contextPrincipal string
