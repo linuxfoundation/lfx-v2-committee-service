@@ -33,6 +33,9 @@ type CommitteeMemberHandler interface {
 	// HandleCommitteeTotalMembersSync reacts to committee_member.created and committee_member.deleted
 	// stream events and updates the total_members counter on the committee record.
 	HandleCommitteeTotalMembersSync(ctx context.Context, msg StreamMessenger) error
+	// HandleCommitteeSettingsDataIssues reacts to committee_settings.updated events and refreshes
+	// the members' data issues when business_email_required changed.
+	HandleCommitteeSettingsDataIssues(ctx context.Context, msg TransportMessenger) ([]byte, error)
 }
 
 // CommitteeMailingListHandler handles events from mailing-list-api.

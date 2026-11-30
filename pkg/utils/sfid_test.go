@@ -67,3 +67,27 @@ func TestNormalizeAccountSFID_15and18Converge(t *testing.T) {
 		t.Fatalf("expected 18-char output, got %d (%q)", len(eighteen), eighteen)
 	}
 }
+
+func TestIsV1PlaceholderOrgSFID(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{"empty", "", false},
+		{"18-char placeholder", "0014100001NrJWnAAN", true},
+		{"18-char placeholder lowercased", "0014100001nrjwnaan", true},
+		{"whitespace-padded placeholder", "  0014100001NrJWnAAN ", true},
+		{"15-char placeholder", "0014100001NrJWn", true},
+		{"15-char placeholder with wrong case", "0014100001nrjwn", false},
+		{"other account", "001QP00001BMxFmYAL", false},
+		{"CDP UUID", "abc12345-6789-abcd-ef01-234567890abc", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsV1PlaceholderOrgSFID(tt.in); got != tt.want {
+				t.Fatalf("IsV1PlaceholderOrgSFID(%q) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}

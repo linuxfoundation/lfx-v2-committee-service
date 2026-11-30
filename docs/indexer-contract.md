@@ -268,7 +268,9 @@ _(none)_
 
 **Indexed on:** create, update, delete of a committee member. A bulk member create publishes one create message per added row and none for skipped or failed rows. Also `ActionDeleted` when the parent committee is deleted, only when the store removes the committee's children itself (the PostgreSQL store; see [Committee delete](#committee-delete)). Also `ActionDeleted` from `committee-cli storage prune-orphans`, which deletes the members a deleted committee left behind in the `kv` and `dual` modes: it publishes only this indexer message, without the member deleted event and without a `member_remove`.
 
-Bulk member recovery resumes the original member inputs/UID and missing storage indexes, refreshing only the service-derived committee name/category and project UID/slug under the commit revision guard before electing one create publication attempt. A retirement-only cleanup error does not suppress the confirmed winner's publication outcome. Pending operations are not completed memberships, and completed retries do not replay publication. This preserves the best-effort delivery semantics above: a crash between storage completion and publication is not repaired by an automatic notification/event replay. See [recoverable bulk storage](nats-storage.md#recoverable-bulk-member-creation).
+Also `ActionUpdated` when the member's [data issues](#data-issues) change without a member write: when the committee's `enable_voting` or `business_email_required` setting changes, and (once it ships in a follow-up change) from `committee-cli sync member-data-issues`. These re-index the stored member as-is and publish only this indexer message, without a member event and without a `member_put`.
+
+Bulk member recovery resumes the original member inputs/UID and missing storage indexes, refreshing only the service-derived committee name/category, project UID/slug and `data_issues` under the commit revision guard before electing one create publication attempt. A retirement-only cleanup error does not suppress the confirmed winner's publication outcome. Pending operations are not completed memberships, and completed retries do not replay publication. This preserves the best-effort delivery semantics above: a crash between storage completion and publication is not repaired by an automatic notification/event replay. See [recoverable bulk storage](nats-storage.md#recoverable-bulk-member-creation).
 
 ### Data Schema
 
@@ -297,7 +299,8 @@ Bulk member recovery resumes the original member inputs/UID and missing storage 
 | `organization.id` | string (optional) | Member's organization ID |
 | `organization.name` | string | Member's organization name |
 | `organization.website` | string (optional) | Member's organization website |
-| `invite` | object (optional) | Pending invite-service metadata (`uid`, `email`, optional `expires_at`) stored when a member without an LFID is invited via the invite service |
+| `avatar` | string (optional) | Member's avatar URL |
+| `data_issues` | array of string (optional) | The member's [data issues](#data-issues); omitted when there are none |
 | `created_at` | timestamp | Creation time (RFC3339) |
 | `updated_at` | timestamp | Last update time (RFC3339) |
 
@@ -317,8 +320,21 @@ Bulk member recovery resumes the original member inputs/UID and missing storage 
 | `organization_website:{value}` | `organization_website:linuxfoundation.org` | Find members by organization website |
 | `project_uid:{value}` | `project_uid:cbef1ed5-17dc-4a50-84e2-6cddd70f6878` | Find members by project UID |
 | `project_slug:{value}` | `project_slug:test-project` | Find members by project slug |
+| `data_issue:{code}` | `data_issue:organization_missing` | Find members with a data issue; one tag per code |
 
 > Tags for `username`, `email`, `voting_status`, `organization_id`, `organization_name`, `organization_website`, `project_uid`, and `project_slug` are only emitted when the value is non-empty.
+
+### Data Issues
+
+`data_issues` lists problems with a member's stored data. They never block a write by themselves: a create, and an update that changes the organization or voting fields, are still validated as before, but an update that leaves those fields alone, and every internal write, is accepted even when the member already has issues.
+
+| Code | Meaning |
+|---|---|
+| `organization_missing` | The committee requires an organization (`enable_voting` or `business_email_required` is on) and the member has no `organization.id`. A name and website without an id still counts. |
+| `organization_not_member` | `organization.id` is set but does not resolve to a live B2B organization (member-service `b2b_org` lookup), on any committee. Ids that are not SFID-shaped and the v1 placeholder account `0014100001NrJWnAAN` always count. |
+| `voting_status_missing` | The committee has voting enabled and `voting.status` is empty or `None`. |
+
+The codes are computed on every member write and stored with the member, and the API returns the stored value. They are recomputed for the committee's members when `enable_voting` or `business_email_required` changes. Each refresh pass computes against one read of both settings and re-reads them after its member writes; if either changed meanwhile, it starts over against the current values, so a concurrent change to the other setting does not leave codes computed from superseded settings. It makes at most three passes: if either setting changes again during the third, the refresh fails without another pass, and members it already wrote can keep codes computed from superseded settings, as with any failed refresh below. A member create or update likewise re-reads both settings after its write; if either changed since it read them, it recomputes the stored member's settings-dependent codes against the current values and writes them under the member's revision as a projection, not a second audited mutation, because the refresh may have listed the member before the write landed. It then publishes and returns the stored codes, including when the refresh already stored them. The settings-change refresh is best-effort: it runs once from the service's own event, logs each member it fails to refresh, and is not retried, so a member it fails to refresh keeps stale `data_issues` until the member is next written, which recomputes them. When the `b2b_org` lookup is unavailable, a write keeps the stored `organization_not_member` result for the same id. Members not written since the field was introduced carry no `data_issues` until they are next written. A `committee-cli sync member-data-issues` command that recomputes every member, repairs a failed refresh and backfills existing members ships in a follow-up change.
 
 ### Access Control (IndexingConfig)
 

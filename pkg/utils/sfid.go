@@ -55,3 +55,23 @@ func NormalizeAccountSFID(id string) string {
 	}
 	return s + suffix.String()
 }
+
+// v1PlaceholderOrgSFID is the Account id v1 assigns to members with no real
+// organization. It is SFID-shaped, so the shape pre-filter does not reject it,
+// and it is rejected explicitly rather than trusting the b2b_org lookup to.
+const v1PlaceholderOrgSFID = "0014100001NrJWnAAN"
+
+// IsV1PlaceholderOrgSFID reports whether id is the v1 placeholder organization
+// Account id, in its 15- or 18-character form. It is never a real member
+// organization.
+func IsV1PlaceholderOrgSFID(id string) bool {
+	normalized := NormalizeAccountSFID(id)
+	if normalized == "" {
+		return false
+	}
+	if len(strings.TrimSpace(id)) == 15 {
+		// 15-character ids are case-sensitive; the checksum suffix encodes case.
+		return normalized == v1PlaceholderOrgSFID
+	}
+	return strings.EqualFold(normalized, v1PlaceholderOrgSFID)
+}

@@ -791,7 +791,7 @@ func committeeServiceUsage() {
 	fmt.Fprintln(os.Stderr, `    list-committee-members: List all members of a committee`)
 	fmt.Fprintln(os.Stderr, `    get-org-committee-seats: List a B2B organization's committee seats across the membership project family (Org Lens Board & Committee tab)`)
 	fmt.Fprintln(os.Stderr, `    reassign-org-committee-seat: Reassign a Membership-Entitlement committee seat to a new holder (Org Lens Board & Committee tab)`)
-	fmt.Fprintln(os.Stderr, `    update-committee-member: Replace an existing committee member (requires complete resource)`)
+	fmt.Fprintln(os.Stderr, `    update-committee-member: Replace an existing committee member (requires complete resource). The committee's organization requirement and its rejection of voting status "None" are enforced only when the update changes the member's organization or voting status, so an edit to other fields succeeds for a member whose existing data no longer meets them; such problems are reported in the member's read-only data_issues.`)
 	fmt.Fprintln(os.Stderr, `    delete-committee-member: Remove a member from a committee`)
 	fmt.Fprintln(os.Stderr, `    get-invite: Get a single invite by UID`)
 	fmt.Fprintln(os.Stderr, `    create-invite: Create an invite for a committee`)
@@ -1186,7 +1186,7 @@ func committeeServiceUpdateCommitteeMemberUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Replace an existing committee member (requires complete resource)`)
+	fmt.Fprintln(os.Stderr, `Replace an existing committee member (requires complete resource). The committee's organization requirement and its rejection of voting status "None" are enforced only when the update changes the member's organization or voting status, so an edit to other fields succeeds for a member whose existing data no longer meets them; such problems are reported in the member's read-only data_issues.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)

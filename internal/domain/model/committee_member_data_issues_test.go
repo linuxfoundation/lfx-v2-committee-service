@@ -1,0 +1,266 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+package model
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func dataIssuesCommittee(enableVoting, businessEmailRequired bool) *Committee {
+	return &Committee{
+		CommitteeBase:     CommitteeBase{UID: "committee-1", EnableVoting: enableVoting},
+		CommitteeSettings: &CommitteeSettings{BusinessEmailRequired: businessEmailRequired},
+	}
+}
+
+func dataIssuesMember(orgID, orgName, orgWebsite, votingStatus string) *CommitteeMember {
+	return &CommitteeMember{CommitteeMemberBase: CommitteeMemberBase{
+		UID:          "member-1",
+		Email:        "first.last@example.com",
+		FirstName:    "First",
+		LastName:     "Last",
+		Voting:       CommitteeMemberVotingInfo{Status: votingStatus},
+		Organization: CommitteeMemberOrganization{ID: orgID, Name: orgName, Website: orgWebsite},
+	}}
+}
+
+func TestCommitteeMember_ComputeDataIssues(t *testing.T) {
+	const orgID = "001B000000IqhSLIAZ"
+	tests := []struct {
+		name         string
+		committee    *Committee
+		member       *CommitteeMember
+		orgNotMember bool
+		want         []string
+	}{
+		{
+			name:      "no requirements and a clean member has no issues",
+			committee: dataIssuesCommittee(false, false),
+			member:    dataIssuesMember("", "", "", ""),
+		},
+		{
+			name:      "voting committee with org id and status has no issues",
+			committee: dataIssuesCommittee(true, false),
+			member:    dataIssuesMember(orgID, "Example", "", "Voting Rep"),
+		},
+		{
+			name:      "voting committee without org id or status",
+			committee: dataIssuesCommittee(true, false),
+			member:    dataIssuesMember("", "", "", ""),
+			want:      []string{DataIssueOrganizationMissing, DataIssueVotingStatusMissing},
+		},
+		{
+			name:      "name and website without an id still counts as organization_missing",
+			committee: dataIssuesCommittee(false, true),
+			member:    dataIssuesMember("", "Example", "https://example.com", ""),
+			want:      []string{DataIssueOrganizationMissing},
+		},
+		{
+			name:      "business email required alone does not need a voting status",
+			committee: dataIssuesCommittee(false, true),
+			member:    dataIssuesMember(orgID, "", "", ""),
+		},
+		{
+			name:      "None voting status is missing on a voting committee",
+			committee: dataIssuesCommittee(true, false),
+			member:    dataIssuesMember(orgID, "", "", "none"),
+			want:      []string{DataIssueVotingStatusMissing},
+		},
+		{
+			name:      "None voting status is fine on a non-voting committee",
+			committee: dataIssuesCommittee(false, false),
+			member:    dataIssuesMember("", "", "", "None"),
+		},
+		{
+			name:         "organization_not_member applies on any committee",
+			committee:    dataIssuesCommittee(false, false),
+			member:       dataIssuesMember(orgID, "", "", ""),
+			orgNotMember: true,
+			want:         []string{DataIssueOrganizationNotMember},
+		},
+		{
+			name:         "organization_not_member needs an id",
+			committee:    dataIssuesCommittee(false, false),
+			member:       dataIssuesMember("", "", "", ""),
+			orgNotMember: true,
+		},
+		{
+			name:         "codes come in a fixed order",
+			committee:    dataIssuesCommittee(true, true),
+			member:       dataIssuesMember(orgID, "", "", ""),
+			orgNotMember: true,
+			want:         []string{DataIssueOrganizationNotMember, DataIssueVotingStatusMissing},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.member.ComputeDataIssues(tt.committee, tt.orgNotMember))
+		})
+	}
+}
+
+func TestCommitteeMember_RefreshSettingsDataIssues(t *testing.T) {
+	tests := []struct {
+		name        string
+		committee   *Committee
+		stored      []string
+		member      *CommitteeMember
+		want        []string
+		wantChanged bool
+	}{
+		{
+			name:        "voting turned on adds the settings-dependent codes",
+			committee:   dataIssuesCommittee(true, false),
+			member:      dataIssuesMember("", "", "", ""),
+			want:        []string{DataIssueOrganizationMissing, DataIssueVotingStatusMissing},
+			wantChanged: true,
+		},
+		{
+			name:        "voting turned off removes them",
+			committee:   dataIssuesCommittee(false, false),
+			stored:      []string{DataIssueOrganizationMissing, DataIssueVotingStatusMissing},
+			member:      dataIssuesMember("", "", "", ""),
+			wantChanged: true,
+		},
+		{
+			name:      "stored organization_not_member is kept",
+			committee: dataIssuesCommittee(false, false),
+			stored:    []string{DataIssueOrganizationNotMember},
+			member:    dataIssuesMember("001B000000IqhSLIAZ", "", "", ""),
+			want:      []string{DataIssueOrganizationNotMember},
+		},
+		{
+			name:      "unchanged codes report no change",
+			committee: dataIssuesCommittee(false, true),
+			stored:    []string{DataIssueOrganizationMissing},
+			member:    dataIssuesMember("", "", "", ""),
+			want:      []string{DataIssueOrganizationMissing},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.member.DataIssues = tt.stored
+			assert.Equal(t, tt.wantChanged, tt.member.RefreshSettingsDataIssues(tt.committee))
+			assert.Equal(t, tt.want, tt.member.DataIssues)
+		})
+	}
+}
+
+func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *testing.T) {
+	const orgRequiredError = "organization id or organization name and domain are required when business email is required or voting is enabled"
+	const noneError = `voting_status "None" is not allowed on voting-enabled committees`
+
+	withJobTitle := func(m *CommitteeMember, title string) *CommitteeMember {
+		c := *m
+		c.JobTitle = title
+		return &c
+	}
+	nonCompliant := dataIssuesMember("", "", "", "")
+
+	tests := []struct {
+		name      string
+		committee *Committee
+		incoming  *CommitteeMember
+		existing  *CommitteeMember
+		opts      MemberValidationOptions
+		wantErr   string
+	}{
+		{
+			name:      "unrelated edit on a member without organization succeeds",
+			committee: dataIssuesCommittee(true, true),
+			incoming:  withJobTitle(nonCompliant, "Engineer"),
+			existing:  nonCompliant,
+		},
+		{
+			name:      "changing the organization runs the organization rule",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  dataIssuesMember("", "Example", "", "Voting Rep"),
+			existing:  dataIssuesMember("", "", "", "Voting Rep"),
+			wantErr:   orgRequiredError,
+		},
+		{
+			name:      "changing the voting status runs the voting rule",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  dataIssuesMember("001B000000IqhSLIAZ", "", "", "None"),
+			existing:  dataIssuesMember("001B000000IqhSLIAZ", "", "", "Voting Rep"),
+			wantErr:   noneError,
+		},
+		{
+			name:      "changing the voting status also runs the organization rule",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  dataIssuesMember("", "", "", "Voting Rep"),
+			existing:  dataIssuesMember("", "", "", "Observer"),
+			wantErr:   orgRequiredError,
+		},
+		{
+			name:      "internal writes skip the rules even when the fields change",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  dataIssuesMember("", "", "", "None"),
+			existing:  dataIssuesMember("001B000000IqhSLIAZ", "", "", "Voting Rep"),
+			opts:      MemberValidationOptions{SkipSettingsRules: true},
+		},
+		{
+			name:      "whitespace alone is not a change",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  dataIssuesMember(" ", "", "", " None "),
+			existing:  dataIssuesMember("", "", "", "None"),
+		},
+		{
+			name:      "email is still required when the settings rules are skipped",
+			committee: dataIssuesCommittee(false, false),
+			incoming:  &CommitteeMember{},
+			existing:  &CommitteeMember{},
+			wantErr:   "email is required",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.incoming.ValidateUpdateWithOptions(tt.committee, tt.existing, tt.opts)
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, tt.wantErr, err.Error())
+		})
+	}
+}
+
+func TestCommitteeMember_ValidateCreateWithExistingStatus(t *testing.T) {
+	committee := dataIssuesCommittee(true, false)
+	member := dataIssuesMember("001B000000IqhSLIAZ", "", "", "None")
+
+	err := member.ValidateCreate(committee)
+	require.Error(t, err, "a plain create on a voting committee rejects None")
+
+	assert.NoError(t, member.ValidateCreateWithExistingStatus(committee, "None"),
+		"a reassignment carrying None over from the replaced seat is exempt, as an update would be")
+
+	noOrg := dataIssuesMember("", "", "", "Voting Rep")
+	assert.Error(t, noOrg.ValidateCreateWithExistingStatus(committee, "None"),
+		"the organization rule still applies to a reassignment")
+}
+
+func TestCommitteeMember_Tags_DataIssues(t *testing.T) {
+	member := dataIssuesMember("", "", "", "")
+	member.DataIssues = []string{DataIssueOrganizationMissing, DataIssueVotingStatusMissing}
+	tags := member.Tags()
+	assert.Contains(t, tags, "data_issue:organization_missing")
+	assert.Contains(t, tags, "data_issue:voting_status_missing")
+
+	member.DataIssues = nil
+	for _, tag := range member.Tags() {
+		assert.NotContains(t, tag, "data_issue:")
+	}
+}
+
+func TestInternalMemberWriteContext(t *testing.T) {
+	ctx := context.Background()
+	assert.False(t, IsInternalMemberWrite(ctx))
+	assert.True(t, IsInternalMemberWrite(WithInternalMemberWrite(ctx)))
+}

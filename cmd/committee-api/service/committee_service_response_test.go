@@ -1484,6 +1484,27 @@ func TestConvertMemberDomainToFullResponse_LinkedInProfile(t *testing.T) {
 				UpdatedAt:       stringPtr("2024-01-02T12:00:00Z"),
 			},
 		},
+		{
+			name: "member with stored data issues",
+			member: &model.CommitteeMember{
+				CommitteeMemberBase: model.CommitteeMemberBase{
+					UID:          "member-789",
+					Email:        "first.last@example.com",
+					AppointedBy:  "chair",
+					Status:       "active",
+					CommitteeUID: "committee-789",
+					DataIssues:   []string{model.DataIssueOrganizationMissing, model.DataIssueVotingStatusMissing},
+				},
+			},
+			expected: &committeeservice.CommitteeMemberFullWithReadonlyAttributes{
+				UID:          stringPtr("member-789"),
+				CommitteeUID: stringPtr("committee-789"),
+				Email:        stringPtr("first.last@example.com"),
+				AppointedBy:  "chair",
+				Status:       "active",
+				DataIssues:   []string{"organization_missing", "voting_status_missing"},
+			},
+		},
 	}
 
 	for _, tt := range tests {

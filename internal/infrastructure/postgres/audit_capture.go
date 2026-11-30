@@ -207,6 +207,7 @@ func validDerivedAuditChange(kind model.ResourceType, before, after any) bool {
 		current.CommitteeName, current.CommitteeCategory = old.CommitteeName, old.CommitteeCategory
 		current.ProjectUID, current.ProjectSlug = old.ProjectUID, old.ProjectSlug
 		current.Organization.Name, current.Organization.Website = old.Organization.Name, old.Organization.Website
+		current.DataIssues = old.DataIssues
 		current.UpdatedAt = old.UpdatedAt
 		return reflect.DeepEqual(old, current)
 	default:

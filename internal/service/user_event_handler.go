@@ -83,7 +83,7 @@ func (h *userEventHandler) HandleUserDeleted(ctx context.Context, msg port.Trans
 }
 
 func (h *userEventHandler) scrubUsernameFromMembers(ctx context.Context, username, deletedEmail string) {
-	ctx = model.WithCommitteeProjection(ctx)
+	ctx = withOrgResolutionMemo(model.WithInternalMemberWrite(model.WithCommitteeProjection(ctx)))
 	if h.committeeReader == nil || h.committeeWriterOrchestrator == nil {
 		slog.WarnContext(ctx, "committee reader/writer not configured — skipping member username scrub")
 		return
@@ -377,7 +377,7 @@ func (h *userEventHandler) reconcileUsernamesForEmail(ctx context.Context, email
 // that are already promoted or whose email no longer matches (index lag), and passes
 // skipEnrichment=true so UpdateMember does not re-run the auth lookup.
 func (h *userEventHandler) promoteEmailOnlyMemberUsername(writeCtx context.Context, committeeUID, memberUID, username, email string) error {
-	writeCtx = model.WithCommitteeProjection(writeCtx)
+	writeCtx = model.WithInternalMemberWrite(model.WithCommitteeProjection(writeCtx))
 	const maxRetries = 3
 	normalizedEmail := strings.ToLower(strings.TrimSpace(email))
 

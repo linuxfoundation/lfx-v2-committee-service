@@ -93,6 +93,9 @@ func (s *memberCDPOrgIDSubcommand) Run(ctx context.Context, rc commands.RunConte
 
 	rc.DryRun = *dryRun
 	ctx = context.WithValue(ctx, constants.AuthorizationContextID, "Bearer lfx-v2-committee-service")
+	// The repair rewrites a legacy organization id the member already had (or clears it); the
+	// settings-dependent rules must not block it on a committee that requires an organization.
+	ctx = model.WithInternalMemberWrite(ctx)
 
 	var resolver b2bOrgSFIDResolver
 	if s.resolver != nil {

@@ -71,6 +71,7 @@ func (h *committeeMemberHandler) HandleCommitteeListMembers(ctx context.Context,
 func (h *committeeMemberHandler) HandleCommitteeUpdated(ctx context.Context, msg port.TransportMessenger) ([]byte, error) {
 	ctx = model.WithCommitteeSystemActor(ctx)
 	ctx = model.WithCommitteeProjection(ctx)
+	ctx = model.WithInternalMemberWrite(ctx)
 	if h.committeeWriterOrchestrator == nil {
 		return nil, errors.NewValidation("committee writer orchestrator is required for handling committee_updated events")
 	}
@@ -91,8 +92,10 @@ func (h *committeeMemberHandler) HandleCommitteeUpdated(ctx context.Context, msg
 		return nil, nil
 	}
 
-	if !data.RequiresMemberSync() {
-		slog.DebugContext(ctx, "no denormalized fields changed — skipping member sync",
+	requiresMemberSync := data.RequiresMemberSync()
+	votingChanged := data.EnableVotingChanged()
+	if !requiresMemberSync && !votingChanged {
+		slog.DebugContext(ctx, "no denormalized fields or voting setting changed — skipping member sync",
 			"committee_uid", data.CommitteeUID)
 		return nil, nil
 	}
@@ -104,12 +107,38 @@ func (h *committeeMemberHandler) HandleCommitteeUpdated(ctx context.Context, msg
 
 	ctx = context.WithValue(ctx, constants.AuthorizationContextID, "Bearer lfx-v2-committee-service")
 
+	var syncErrors []error
+	if requiresMemberSync {
+		syncErrors = h.syncDenormalizedMemberFields(ctx, data)
+	}
+
+	// enable_voting decides two data issues. The denormalized sync above already recomputed them for
+	// the members it rewrote; this refreshes the rest without rewriting anything they own.
+	if votingChanged {
+		slog.InfoContext(ctx, "enable_voting changed — refreshing member data issues",
+			"committee_uid", data.CommitteeUID)
+		if err := h.refreshMemberDataIssues(ctx, data.CommitteeUID); err != nil {
+			syncErrors = append(syncErrors, err)
+		}
+	}
+
+	if len(syncErrors) > 0 {
+		return nil, stderrors.Join(syncErrors...)
+	}
+
+	return nil, nil
+}
+
+// syncDenormalizedMemberFields rewrites the committee fields denormalized onto each member after a
+// rename, category change or project move, and returns the failures.
+func (h *committeeMemberHandler) syncDenormalizedMemberFields(ctx context.Context, data model.CommitteeUpdateEventData) []error {
+	ctx = withOrgResolutionMemo(ctx)
 	slog.InfoContext(ctx, "denormalized fields changed — syncing members",
 		"committee_uid", data.CommitteeUID)
 
 	members, err := h.committeeReader.ListMembersByCommittee(ctx, data.CommitteeUID)
 	if err != nil {
-		return nil, err
+		return []error{err}
 	}
 
 	var syncErrors []error
@@ -146,10 +175,46 @@ func (h *committeeMemberHandler) HandleCommitteeUpdated(ctx context.Context, msg
 		"members_processed", len(members),
 		"failures", len(syncErrors))
 
-	if len(syncErrors) > 0 {
-		return nil, stderrors.Join(syncErrors...)
+	return syncErrors
+}
+
+// HandleCommitteeSettingsDataIssues reacts to committee_settings.updated events: when
+// business_email_required changed, it refreshes the committee's member data issues.
+func (h *committeeMemberHandler) HandleCommitteeSettingsDataIssues(ctx context.Context, msg port.TransportMessenger) ([]byte, error) {
+	ctx = model.WithCommitteeSystemActor(ctx)
+	ctx = model.WithCommitteeProjection(ctx)
+
+	var event model.CommitteeEvent
+	if err := json.Unmarshal(msg.Data(), &event); err != nil {
+		slog.WarnContext(ctx, "failed to unmarshal committee_settings.updated event", "error", err)
+		return nil, nil
+	}
+	raw, err := json.Marshal(event.Data)
+	if err != nil {
+		slog.WarnContext(ctx, "committee_settings.updated event has unexpected data shape", "error", err)
+		return nil, nil
+	}
+	var data model.CommitteeSettingsUpdateEventData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		slog.WarnContext(ctx, "cannot decode CommitteeSettingsUpdateEventData from event", "error", err)
+		return nil, nil
 	}
 
+	if !data.BusinessEmailRequiredChanged() {
+		return nil, nil
+	}
+	if data.CommitteeUID == "" {
+		slog.WarnContext(ctx, "committee_settings.updated event missing committee_uid — discarding")
+		return nil, nil
+	}
+
+	ctx = context.WithValue(ctx, constants.AuthorizationContextID, "Bearer lfx-v2-committee-service")
+
+	slog.InfoContext(ctx, "business_email_required changed — refreshing member data issues",
+		"committee_uid", data.CommitteeUID)
+	if err := h.refreshMemberDataIssues(ctx, data.CommitteeUID); err != nil {
+		return nil, err
+	}
 	return nil, nil
 }
 

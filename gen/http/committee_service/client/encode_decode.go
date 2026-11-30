@@ -8423,6 +8423,12 @@ func unmarshalCommitteeMemberFullWithReadonlyAttributesResponseBodyToCommitteese
 			Website: v.Organization.Website,
 		}
 	}
+	if v.DataIssues != nil {
+		res.DataIssues = make([]string, len(v.DataIssues))
+		for i, val := range v.DataIssues {
+			res.DataIssues[i] = val
+		}
+	}
 
 	return res
 }
@@ -8508,6 +8514,12 @@ func unmarshalCommitteeMemberFullWithReadonlyAttributesResponseToCommitteeservic
 			ID:      v.Organization.ID,
 			Name:    v.Organization.Name,
 			Website: v.Organization.Website,
+		}
+	}
+	if v.DataIssues != nil {
+		res.DataIssues = make([]string, len(v.DataIssues))
+		for i, val := range v.DataIssues {
+			res.DataIssues[i] = val
 		}
 	}
 

@@ -183,8 +183,9 @@ member reads, revision reads, lists, strict scans, exports and backfills.
 
 Retries resume the reservation owner's pending member inputs and complete the same
 secondary indexes without replacing them with retry-supplied fields. Only the current
-server-derived committee name/category and project UID/slug are refreshed during the
-revision-guarded transition to `committed`, which elects one normal publication attempt.
+server-derived committee name/category, project UID/slug and `data_issues` (recomputed
+against the committee's current settings) are refreshed during the revision-guarded
+transition to `committed`, which elects one normal publication attempt.
 Dependency errors before completion retain pending state and report a retryable failure.
 A preparation-retirement failure after a confirmed winning commit is logged and retried
 by later discovery; it does not discard that winner's publication outcome. Existing

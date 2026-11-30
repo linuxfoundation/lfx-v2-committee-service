@@ -31,6 +31,7 @@ func testMemberCDPOrgIDCmd(resolver b2bOrgSFIDResolver, memberUIDs []string) *me
 
 type stubCommitteeWriter struct {
 	updated []*model.CommitteeMember
+	indexed []*model.CommitteeMember
 }
 
 func (s *stubCommitteeWriter) Create(_ context.Context, _ *model.Committee, _ bool) (*model.Committee, error) {
@@ -55,6 +56,10 @@ func (s *stubCommitteeWriter) DeleteMember(_ context.Context, _, _ string, _ uin
 }
 func (s *stubCommitteeWriter) ReassignMember(_ context.Context, _ string, _ uint64, _ *model.CommitteeMember, _ bool) (*model.CommitteeMember, error) {
 	return nil, nil
+}
+func (s *stubCommitteeWriter) PublishMemberIndex(_ context.Context, member *model.CommitteeMember) error {
+	s.indexed = append(s.indexed, member)
+	return nil
 }
 func (s *stubCommitteeWriter) CreateMembers(_ context.Context, _ string, _ []*model.CommitteeMember, _ service.BulkMemberCreateOptions) ([]*model.BulkMemberResult, error) {
 	return nil, nil

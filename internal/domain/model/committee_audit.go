@@ -169,7 +169,8 @@ func SnapshotCommitteeSettings(settings CommitteeSettings, projectUID string) (C
 	return snapshot, err
 }
 
-// SnapshotCommitteeMember copies only the resource-owned member fields.
+// SnapshotCommitteeMember copies only the resource-owned member fields. DataIssues is left out: it is
+// derived from the member and the committee's settings, not an edit anyone made.
 func SnapshotCommitteeMember(member CommitteeMember) (CommitteeMemberAuditSnapshot, error) {
 	var snapshot CommitteeMemberAuditSnapshot
 	err := copyAuditSnapshot(member, &snapshot)

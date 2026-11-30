@@ -709,6 +709,15 @@ type CreateCommitteeMemberResponseBody struct {
 		// Organization website URL
 		Website *string `form:"website" json:"website" xml:"website"`
 	} `form:"organization,omitempty" json:"organization,omitempty" xml:"organization,omitempty"`
+	// Read-only. Problems with the member's stored data, computed on every member
+	// write and when the committee's enable_voting or business_email_required
+	// changes: organization_missing (the committee requires an organization and
+	// the member has no organization id), organization_not_member (the
+	// organization id does not resolve to a B2B organization),
+	// voting_status_missing (the committee has voting enabled and the voting
+	// status is empty or None). Omitted when there are none, and for members not
+	// written since this field was introduced until the backfill has run.
+	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// The timestamp when the resource was last updated (read-only)
@@ -843,6 +852,15 @@ type UpdateCommitteeMemberResponseBody struct {
 		// Organization website URL
 		Website *string `form:"website" json:"website" xml:"website"`
 	} `form:"organization,omitempty" json:"organization,omitempty" xml:"organization,omitempty"`
+	// Read-only. Problems with the member's stored data, computed on every member
+	// write and when the committee's enable_voting or business_email_required
+	// changes: organization_missing (the committee requires an organization and
+	// the member has no organization id), organization_not_member (the
+	// organization id does not resolve to a B2B organization),
+	// voting_status_missing (the committee has voting enabled and the voting
+	// status is empty or None). Omitted when there are none, and for members not
+	// written since this field was introduced until the backfill has run.
+	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// The timestamp when the resource was last updated (read-only)
@@ -973,6 +991,15 @@ type AcceptInviteResponseBody struct {
 		// Organization website URL
 		Website *string `form:"website" json:"website" xml:"website"`
 	} `form:"organization,omitempty" json:"organization,omitempty" xml:"organization,omitempty"`
+	// Read-only. Problems with the member's stored data, computed on every member
+	// write and when the committee's enable_voting or business_email_required
+	// changes: organization_missing (the committee requires an organization and
+	// the member has no organization id), organization_not_member (the
+	// organization id does not resolve to a B2B organization),
+	// voting_status_missing (the committee has voting enabled and the voting
+	// status is empty or None). Omitted when there are none, and for members not
+	// written since this field was introduced until the backfill has run.
+	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// The timestamp when the resource was last updated (read-only)
@@ -1124,6 +1151,15 @@ type ApproveApplicationResponseBody struct {
 		// Organization website URL
 		Website *string `form:"website" json:"website" xml:"website"`
 	} `form:"organization,omitempty" json:"organization,omitempty" xml:"organization,omitempty"`
+	// Read-only. Problems with the member's stored data, computed on every member
+	// write and when the committee's enable_voting or business_email_required
+	// changes: organization_missing (the committee requires an organization and
+	// the member has no organization id), organization_not_member (the
+	// organization id does not resolve to a B2B organization),
+	// voting_status_missing (the committee has voting enabled and the voting
+	// status is empty or None). Omitted when there are none, and for members not
+	// written since this field was introduced until the backfill has run.
+	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// The timestamp when the resource was last updated (read-only)
@@ -1240,6 +1276,15 @@ type JoinCommitteeResponseBody struct {
 		// Organization website URL
 		Website *string `form:"website" json:"website" xml:"website"`
 	} `form:"organization,omitempty" json:"organization,omitempty" xml:"organization,omitempty"`
+	// Read-only. Problems with the member's stored data, computed on every member
+	// write and when the committee's enable_voting or business_email_required
+	// changes: organization_missing (the committee requires an organization and
+	// the member has no organization id), organization_not_member (the
+	// organization id does not resolve to a B2B organization),
+	// voting_status_missing (the committee has voting enabled and the voting
+	// status is empty or None). Omitted when there are none, and for members not
+	// written since this field was introduced until the backfill has run.
+	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// The timestamp when the resource was last updated (read-only)
@@ -3471,6 +3516,15 @@ type CommitteeMemberFullWithReadonlyAttributesResponseBody struct {
 		// Organization website URL
 		Website *string `form:"website" json:"website" xml:"website"`
 	} `form:"organization,omitempty" json:"organization,omitempty" xml:"organization,omitempty"`
+	// Read-only. Problems with the member's stored data, computed on every member
+	// write and when the committee's enable_voting or business_email_required
+	// changes: organization_missing (the committee requires an organization and
+	// the member has no organization id), organization_not_member (the
+	// organization id does not resolve to a B2B organization),
+	// voting_status_missing (the committee has voting enabled and the voting
+	// status is empty or None). Omitted when there are none, and for members not
+	// written since this field was introduced until the backfill has run.
+	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// The timestamp when the resource was last updated (read-only)
@@ -3531,6 +3585,15 @@ type CommitteeMemberFullWithReadonlyAttributesResponse struct {
 		// Organization website URL
 		Website *string `form:"website" json:"website" xml:"website"`
 	} `form:"organization,omitempty" json:"organization,omitempty" xml:"organization,omitempty"`
+	// Read-only. Problems with the member's stored data, computed on every member
+	// write and when the committee's enable_voting or business_email_required
+	// changes: organization_missing (the committee requires an organization and
+	// the member has no organization id), organization_not_member (the
+	// organization id does not resolve to a B2B organization),
+	// voting_status_missing (the committee has voting enabled and the voting
+	// status is empty or None). Omitted when there are none, and for members not
+	// written since this field was introduced until the backfill has run.
+	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 	// The timestamp when the resource was last updated (read-only)
@@ -4442,6 +4505,12 @@ func NewCreateCommitteeMemberResponseBody(res *committeeservice.CommitteeMemberF
 			Website: res.Organization.Website,
 		}
 	}
+	if res.DataIssues != nil {
+		body.DataIssues = make([]string, len(res.DataIssues))
+		for i, val := range res.DataIssues {
+			body.DataIssues[i] = val
+		}
+	}
 	return body
 }
 
@@ -4549,6 +4618,12 @@ func NewGetCommitteeMemberResponseBody(res *committeeservice.GetCommitteeMemberR
 			ID:      res.Member.Organization.ID,
 			Name:    res.Member.Organization.Name,
 			Website: res.Member.Organization.Website,
+		}
+	}
+	if res.Member.DataIssues != nil {
+		body.DataIssues = make([]string, len(res.Member.DataIssues))
+		for i, val := range res.Member.DataIssues {
+			body.DataIssues[i] = val
 		}
 	}
 	return body
@@ -4694,6 +4769,12 @@ func NewUpdateCommitteeMemberResponseBody(res *committeeservice.CommitteeMemberF
 			ID:      res.Organization.ID,
 			Name:    res.Organization.Name,
 			Website: res.Organization.Website,
+		}
+	}
+	if res.DataIssues != nil {
+		body.DataIssues = make([]string, len(res.DataIssues))
+		for i, val := range res.DataIssues {
+			body.DataIssues[i] = val
 		}
 	}
 	return body
@@ -4862,6 +4943,12 @@ func NewAcceptInviteResponseBody(res *committeeservice.CommitteeMemberFullWithRe
 			ID:      res.Organization.ID,
 			Name:    res.Organization.Name,
 			Website: res.Organization.Website,
+		}
+	}
+	if res.DataIssues != nil {
+		body.DataIssues = make([]string, len(res.DataIssues))
+		for i, val := range res.DataIssues {
+			body.DataIssues[i] = val
 		}
 	}
 	return body
@@ -5064,6 +5151,12 @@ func NewApproveApplicationResponseBody(res *committeeservice.CommitteeMemberFull
 			Website: res.Organization.Website,
 		}
 	}
+	if res.DataIssues != nil {
+		body.DataIssues = make([]string, len(res.DataIssues))
+		for i, val := range res.DataIssues {
+			body.DataIssues[i] = val
+		}
+	}
 	return body
 }
 
@@ -5222,6 +5315,12 @@ func NewJoinCommitteeResponseBody(res *committeeservice.CommitteeMemberFullWithR
 			ID:      res.Organization.ID,
 			Name:    res.Organization.Name,
 			Website: res.Organization.Website,
+		}
+	}
+	if res.DataIssues != nil {
+		body.DataIssues = make([]string, len(res.DataIssues))
+		for i, val := range res.DataIssues {
+			body.DataIssues[i] = val
 		}
 	}
 	return body

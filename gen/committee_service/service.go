@@ -49,7 +49,12 @@ type Service interface {
 	// Reassign a Membership-Entitlement committee seat to a new holder (Org Lens
 	// Board & Committee tab)
 	ReassignOrgCommitteeSeat(context.Context, *ReassignOrgCommitteeSeatPayload) (res *OrgCommitteeSeat, err error)
-	// Replace an existing committee member (requires complete resource)
+	// Replace an existing committee member (requires complete resource). The
+	// committee's organization requirement and its rejection of voting status
+	// "None" are enforced only when the update changes the member's organization
+	// or voting status, so an edit to other fields succeeds for a member whose
+	// existing data no longer meets them; such problems are reported in the
+	// member's read-only data_issues.
 	UpdateCommitteeMember(context.Context, *UpdateCommitteeMemberPayload) (res *CommitteeMemberFullWithReadonlyAttributes, err error)
 	// Remove a member from a committee
 	DeleteCommitteeMember(context.Context, *DeleteCommitteeMemberPayload) (err error)
@@ -692,6 +697,15 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 		// Organization website URL
 		Website *string
 	}
+	// Read-only. Problems with the member's stored data, computed on every member
+	// write and when the committee's enable_voting or business_email_required
+	// changes: organization_missing (the committee requires an organization and
+	// the member has no organization id), organization_not_member (the
+	// organization id does not resolve to a B2B organization),
+	// voting_status_missing (the committee has voting enabled and the voting
+	// status is empty or None). Omitted when there are none, and for members not
+	// written since this field was introduced until the backfill has run.
+	DataIssues []string
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string
 	// The timestamp when the resource was last updated (read-only)

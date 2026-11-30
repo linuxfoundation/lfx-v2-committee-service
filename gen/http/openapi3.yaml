@@ -861,6 +861,8 @@ paths:
                                 committee_name: Technical Steering Committee
                                 committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                 created_at: "2023-01-15T10:30:00Z"
+                                data_issues:
+                                    - organization_missing
                                 email: user@example.com
                                 first_name: John
                                 job_title: Chief Technology Officer
@@ -1781,7 +1783,33 @@ paths:
                                         avatar: https://example.com/avatar.png
                                         name: First Last
                                         username: first-last
+                                    - committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                      created_at: "2023-01-15T10:30:00Z"
+                                      created_by:
+                                        avatar: https://example.com/avatar.png
+                                        name: First Last
+                                        username: first-last
+                                      name: Meeting Notes
+                                      uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
+                                      updated_at: "2023-06-20T14:45:30Z"
+                                      updated_by:
+                                        avatar: https://example.com/avatar.png
+                                        name: First Last
+                                        username: first-last
                             example:
+                                - committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                  created_at: "2023-01-15T10:30:00Z"
+                                  created_by:
+                                    avatar: https://example.com/avatar.png
+                                    name: First Last
+                                    username: first-last
+                                  name: Meeting Notes
+                                  uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
+                                  updated_at: "2023-06-20T14:45:30Z"
+                                  updated_by:
+                                    avatar: https://example.com/avatar.png
+                                    name: First Last
+                                    username: first-last
                                 - committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                   created_at: "2023-01-15T10:30:00Z"
                                   created_by:
@@ -2643,6 +2671,8 @@ paths:
                                 committee_name: Technical Steering Committee
                                 committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                 created_at: "2023-01-15T10:30:00Z"
+                                data_issues:
+                                    - organization_missing
                                 email: user@example.com
                                 first_name: John
                                 job_title: Chief Technology Officer
@@ -2895,6 +2925,8 @@ paths:
                                 committee_name: Technical Steering Committee
                                 committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                 created_at: "2023-01-15T10:30:00Z"
+                                data_issues:
+                                    - organization_missing
                                 email: user@example.com
                                 first_name: John
                                 job_title: Chief Technology Officer
@@ -3087,9 +3119,9 @@ paths:
                   schema:
                     type: string
                     description: Filter links to those inside a specific folder; omit to return all links
-                    example: 04b471b4-c018-46a1-b243-0b48595130c4
+                    example: 1b292e20-0891-4bac-83e2-ab47fd30f9a9
                     format: uuid
-                  example: 220c33ef-31f2-422d-a8bb-97cabc9d740a
+                  example: 4dd58d70-9332-406f-9420-e64554d1954e
             responses:
                 "200":
                     description: OK response.
@@ -3149,6 +3181,38 @@ paths:
                                         username: first-last
                                       url: https://confluence.example.com/architecture-decisions
                             example:
+                                - committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                  created_at: "2023-01-15T10:30:00Z"
+                                  created_by:
+                                    avatar: https://example.com/avatar.png
+                                    name: First Last
+                                    username: first-last
+                                  description: Confluence wiki — architecture decisions log
+                                  folder_uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
+                                  name: Technical Architecture Decision Records
+                                  uid: c1d2e3f4-a5b6-7890-cdef-123456789012
+                                  updated_at: "2023-06-20T14:45:30Z"
+                                  updated_by:
+                                    avatar: https://example.com/avatar.png
+                                    name: First Last
+                                    username: first-last
+                                  url: https://confluence.example.com/architecture-decisions
+                                - committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                  created_at: "2023-01-15T10:30:00Z"
+                                  created_by:
+                                    avatar: https://example.com/avatar.png
+                                    name: First Last
+                                    username: first-last
+                                  description: Confluence wiki — architecture decisions log
+                                  folder_uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
+                                  name: Technical Architecture Decision Records
+                                  uid: c1d2e3f4-a5b6-7890-cdef-123456789012
+                                  updated_at: "2023-06-20T14:45:30Z"
+                                  updated_by:
+                                    avatar: https://example.com/avatar.png
+                                    name: First Last
+                                    username: first-last
+                                  url: https://confluence.example.com/architecture-decisions
                                 - committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                   created_at: "2023-01-15T10:30:00Z"
                                   created_by:
@@ -3692,6 +3756,8 @@ paths:
                                       committee_name: Technical Steering Committee
                                       committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                       created_at: "2023-01-15T10:30:00Z"
+                                      data_issues:
+                                        - organization_missing
                                       email: user@example.com
                                       first_name: John
                                       job_title: Chief Technology Officer
@@ -3718,32 +3784,8 @@ paths:
                                       committee_name: Technical Steering Committee
                                       committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                       created_at: "2023-01-15T10:30:00Z"
-                                      email: user@example.com
-                                      first_name: John
-                                      job_title: Chief Technology Officer
-                                      last_name: Doe
-                                      linkedin_profile: https://www.linkedin.com/in/johndoe
-                                      organization:
-                                        id: org-123456
-                                        name: The Linux Foundation
-                                        website: https://linuxfoundation.org
-                                      role:
-                                        end_date: "2024-12-31"
-                                        name: Chair
-                                        start_date: "2023-01-01"
-                                      status: Active
-                                      uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
-                                      updated_at: "2023-06-20T14:45:30Z"
-                                      username: user123
-                                      voting:
-                                        end_date: "2024-12-31"
-                                        start_date: "2023-01-01"
-                                        status: Voting Rep
-                                    - appointed_by: Community
-                                      committee_category: Board
-                                      committee_name: Technical Steering Committee
-                                      committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
-                                      created_at: "2023-01-15T10:30:00Z"
+                                      data_issues:
+                                        - organization_missing
                                       email: user@example.com
                                       first_name: John
                                       job_title: Chief Technology Officer
@@ -3771,6 +3813,8 @@ paths:
                                   committee_name: Technical Steering Committee
                                   committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                   created_at: "2023-01-15T10:30:00Z"
+                                  data_issues:
+                                    - organization_missing
                                   email: user@example.com
                                   first_name: John
                                   job_title: Chief Technology Officer
@@ -3797,58 +3841,8 @@ paths:
                                   committee_name: Technical Steering Committee
                                   committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                   created_at: "2023-01-15T10:30:00Z"
-                                  email: user@example.com
-                                  first_name: John
-                                  job_title: Chief Technology Officer
-                                  last_name: Doe
-                                  linkedin_profile: https://www.linkedin.com/in/johndoe
-                                  organization:
-                                    id: org-123456
-                                    name: The Linux Foundation
-                                    website: https://linuxfoundation.org
-                                  role:
-                                    end_date: "2024-12-31"
-                                    name: Chair
-                                    start_date: "2023-01-01"
-                                  status: Active
-                                  uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
-                                  updated_at: "2023-06-20T14:45:30Z"
-                                  username: user123
-                                  voting:
-                                    end_date: "2024-12-31"
-                                    start_date: "2023-01-01"
-                                    status: Voting Rep
-                                - appointed_by: Community
-                                  committee_category: Board
-                                  committee_name: Technical Steering Committee
-                                  committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
-                                  created_at: "2023-01-15T10:30:00Z"
-                                  email: user@example.com
-                                  first_name: John
-                                  job_title: Chief Technology Officer
-                                  last_name: Doe
-                                  linkedin_profile: https://www.linkedin.com/in/johndoe
-                                  organization:
-                                    id: org-123456
-                                    name: The Linux Foundation
-                                    website: https://linuxfoundation.org
-                                  role:
-                                    end_date: "2024-12-31"
-                                    name: Chair
-                                    start_date: "2023-01-01"
-                                  status: Active
-                                  uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
-                                  updated_at: "2023-06-20T14:45:30Z"
-                                  username: user123
-                                  voting:
-                                    end_date: "2024-12-31"
-                                    start_date: "2023-01-01"
-                                    status: Voting Rep
-                                - appointed_by: Community
-                                  committee_category: Board
-                                  committee_name: Technical Steering Committee
-                                  committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
-                                  created_at: "2023-01-15T10:30:00Z"
+                                  data_issues:
+                                    - organization_missing
                                   email: user@example.com
                                   first_name: John
                                   job_title: Chief Technology Officer
@@ -4003,6 +3997,8 @@ paths:
                                 committee_name: Technical Steering Committee
                                 committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                 created_at: "2023-01-15T10:30:00Z"
+                                data_issues:
+                                    - organization_missing
                                 email: user@example.com
                                 first_name: John
                                 job_title: Chief Technology Officer
@@ -4240,6 +4236,8 @@ paths:
                                 committee_name: Technical Steering Committee
                                 committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                 created_at: "2023-01-15T10:30:00Z"
+                                data_issues:
+                                    - organization_missing
                                 email: user@example.com
                                 first_name: John
                                 job_title: Chief Technology Officer
@@ -4299,7 +4297,7 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-member committee-service
-            description: Replace an existing committee member (requires complete resource)
+            description: Replace an existing committee member (requires complete resource). The committee's organization requirement and its rejection of voting status "None" are enforced only when the update changes the member's organization or voting status, so an edit to other fields succeeds for a member whose existing data no longer meets them; such problems are reported in the member's read-only data_issues.
             operationId: committee-service#update-committee-member
             parameters:
                 - name: v
@@ -4403,6 +4401,8 @@ paths:
                                 committee_name: Technical Steering Committee
                                 committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                 created_at: "2023-01-15T10:30:00Z"
+                                data_issues:
+                                    - organization_missing
                                 email: user@example.com
                                 first_name: John
                                 job_title: Chief Technology Officer
@@ -5415,7 +5415,7 @@ paths:
                     type: array
                     items:
                         type: string
-                        example: Qui dolorum tempore voluptatibus ea dolorem aut.
+                        example: Iure accusantium eos.
                     description: Resolved project-family UIDs (foundation root + descendants) the BFF scopes seats to
                     example:
                         - 7cad5a8d-19d0-41a4-81a6-043453daf9ee
@@ -5731,50 +5731,30 @@ components:
                             end_date: "2024-12-31"
                             start_date: "2023-01-01"
                             status: Voting Rep
+                        - appointed_by: Community
+                          email: first.last@example.com
+                          first_name: First
+                          job_title: Chief Technology Officer
+                          last_name: Last
+                          linkedin_profile: https://www.linkedin.com/in/first-last
+                          organization:
+                            id: org-123456
+                            name: The Linux Foundation
+                            website: https://linuxfoundation.org
+                          role:
+                            end_date: "2024-12-31"
+                            name: Chair
+                            start_date: "2023-01-01"
+                          status: Active
+                          username: first-last
+                          voting:
+                            end_date: "2024-12-31"
+                            start_date: "2023-01-01"
+                            status: Voting Rep
                     minItems: 1
                     maxItems: 100
             example:
                 members:
-                    - appointed_by: Community
-                      email: first.last@example.com
-                      first_name: First
-                      job_title: Chief Technology Officer
-                      last_name: Last
-                      linkedin_profile: https://www.linkedin.com/in/first-last
-                      organization:
-                        id: org-123456
-                        name: The Linux Foundation
-                        website: https://linuxfoundation.org
-                      role:
-                        end_date: "2024-12-31"
-                        name: Chair
-                        start_date: "2023-01-01"
-                      status: Active
-                      username: first-last
-                      voting:
-                        end_date: "2024-12-31"
-                        start_date: "2023-01-01"
-                        status: Voting Rep
-                    - appointed_by: Community
-                      email: first.last@example.com
-                      first_name: First
-                      job_title: Chief Technology Officer
-                      last_name: Last
-                      linkedin_profile: https://www.linkedin.com/in/first-last
-                      organization:
-                        id: org-123456
-                        name: The Linux Foundation
-                        website: https://linuxfoundation.org
-                      role:
-                        end_date: "2024-12-31"
-                        name: Chair
-                        start_date: "2023-01-01"
-                      status: Active
-                      username: first-last
-                      voting:
-                        end_date: "2024-12-31"
-                        start_date: "2023-01-01"
-                        status: Voting Rep
                     - appointed_by: Community
                       email: first.last@example.com
                       first_name: First
@@ -5973,7 +5953,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: b5f
+                        example: k0u
                         maxLength: 500
                     description: The deliverables of the committee, as a list of bullet points
                     example:
@@ -6065,7 +6045,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: 81k
+                        example: vzn
                         maxLength: 500
                     description: The scope of the committee, as a list of bullet points
                     example:
@@ -6167,7 +6147,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: 0um
+                        example: w0z
                         maxLength: 500
                     description: The deliverables of the committee, as a list of bullet points
                     example:
@@ -6269,7 +6249,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: znw
+                        example: cbh
                         maxLength: 500
                     description: The scope of the committee, as a list of bullet points
                     example:
@@ -6496,7 +6476,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: 6qv
+                        example: q8n
                         maxLength: 500
                     description: The deliverables of the committee, as a list of bullet points
                     example:
@@ -6610,7 +6590,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: j0y
+                        example: ajr
                         maxLength: 500
                     description: The scope of the committee, as a list of bullet points
                     example:
@@ -6758,7 +6738,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: 8ne
+                        example: t25
                         maxLength: 500
                     description: The deliverables of the committee, as a list of bullet points
                     example:
@@ -6877,7 +6857,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: jrg
+                        example: lfc
                         maxLength: 500
                     description: The scope of the committee, as a list of bullet points
                     example:
@@ -7413,13 +7393,6 @@ components:
                           reason: already_member
                           retryable: false
                           status: skipped
-                        - email: first.last@example.com
-                          index: 0
-                          member_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
-                          message: member already exists in the committee
-                          reason: already_member
-                          retryable: false
-                          status: skipped
                 skipped:
                     type: integer
                     description: Number of rows skipped
@@ -7912,6 +7885,18 @@ components:
                     description: The timestamp when the resource was created (read-only)
                     example: "2023-01-15T10:30:00Z"
                     format: date-time
+                data_issues:
+                    type: array
+                    items:
+                        type: string
+                        example: organization_missing
+                        enum:
+                            - organization_missing
+                            - organization_not_member
+                            - voting_status_missing
+                    description: 'Read-only. Problems with the member''s stored data, computed on every member write and when the committee''s enable_voting or business_email_required changes: organization_missing (the committee requires an organization and the member has no organization id), organization_not_member (the organization id does not resolve to a B2B organization), voting_status_missing (the committee has voting enabled and the voting status is empty or None). Omitted when there are none, and for members not written since this field was introduced until the backfill has run.'
+                    example:
+                        - organization_missing
                 email:
                     type: string
                     description: Primary email address
@@ -8055,6 +8040,8 @@ components:
                 committee_name: Technical Steering Committee
                 committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                 created_at: "2023-01-15T10:30:00Z"
+                data_issues:
+                    - organization_missing
                 email: user@example.com
                 first_name: John
                 job_title: Chief Technology Officer
@@ -8271,12 +8258,12 @@ components:
                 description:
                     type: string
                     description: Optional description
-                    example: inx
+                    example: ngm
                     maxLength: 2000
                 folder_uid:
                     type: string
                     description: Optional folder UID to place this link in
-                    example: 8a01b486-fd14-4c47-95e4-7534b8b141d8
+                    example: 0001d01d-f66a-42d4-b992-347193a8c7d8
                     format: uuid
                 name:
                     type: string
@@ -8291,8 +8278,8 @@ components:
                     pattern: ^https?://[^\s/$.?#][^\s]*$
                     maxLength: 2048
             example:
-                description: 3ax
-                folder_uid: 17333052-ec27-4d2e-a694-54336666892f
+                description: p3g
+                folder_uid: 47d3abfa-c663-4cd5-b216-6feeeda63029
                 name: Technical Architecture Decision Records
                 url: https://confluence.example.com/architecture-decisions
             required:
@@ -8363,14 +8350,14 @@ components:
                 chat_webhook_url:
                     type: string
                     description: 'Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. Write-only: never returned from GET. Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. Send an empty string to clear a previously stored value; omit the field (or send null) to preserve the existing value.'
-                    example: mce
+                    example: p9t
                     pattern: ^$|^https://hooks\.slack\.com/[^\s]*$
                     maxLength: 500
                 deliverables:
                     type: array
                     items:
                         type: string
-                        example: a6z
+                        example: 2k5
                         maxLength: 500
                     description: The deliverables of the committee, as a list of bullet points
                     example:
@@ -8484,7 +8471,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: vvf
+                        example: l2p
                         maxLength: 500
                     description: The scope of the committee, as a list of bullet points
                     example:
@@ -8530,7 +8517,7 @@ components:
                 charter:
                     url: https://example.org/governance/charter.pdf
                 chat_channel: https://slack.example.org/channels/tsc
-                chat_webhook_url: 5ik
+                chat_webhook_url: 5et
                 deliverables:
                     - Quarterly technical roadmap
                     - Annual governance review
@@ -8798,15 +8785,11 @@ components:
                         $ref: '#/components/schemas/GroupWeeklyBriefSourceRef'
                     description: Sources considered by the generator
                     example:
-                        - excerpt: 8au
+                        - excerpt: ovv
                           id: https://meet.example.org/abc123
                           kind: meeting
                           title: 2026-05-12 weekly sync
-                        - excerpt: 8au
-                          id: https://meet.example.org/abc123
-                          kind: meeting
-                          title: 2026-05-12 weekly sync
-                        - excerpt: 8au
+                        - excerpt: ovv
                           id: https://meet.example.org/abc123
                           kind: meeting
                           title: 2026-05-12 weekly sync
@@ -8855,7 +8838,7 @@ components:
                 excerpt:
                     type: string
                     description: Excerpt consumed by the generator
-                    example: w0z
+                    example: d5s
                     maxLength: 5000
                 id:
                     type: string
@@ -8871,7 +8854,7 @@ components:
                     example: 2026-05-12 weekly sync
             description: Reference to a source document considered by the weekly-brief generator.
             example:
-                excerpt: lfc
+                excerpt: xbw
                 id: https://meet.example.org/abc123
                 kind: meeting
                 title: 2026-05-12 weekly sync
@@ -8973,7 +8956,7 @@ components:
                 brief_text:
                     type: string
                     description: Brief body markdown text
-                    example: t25
+                    example: tj8
                     maxLength: 20000
                 committee_uid:
                     type: string
@@ -9028,11 +9011,19 @@ components:
                         $ref: '#/components/schemas/GroupWeeklyBriefSourceRef'
                     description: Sources considered by the generator
                     example:
-                        - excerpt: 8au
+                        - excerpt: ovv
                           id: https://meet.example.org/abc123
                           kind: meeting
                           title: 2026-05-12 weekly sync
-                        - excerpt: 8au
+                        - excerpt: ovv
+                          id: https://meet.example.org/abc123
+                          kind: meeting
+                          title: 2026-05-12 weekly sync
+                        - excerpt: ovv
+                          id: https://meet.example.org/abc123
+                          kind: meeting
+                          title: 2026-05-12 weekly sync
+                        - excerpt: ovv
                           id: https://meet.example.org/abc123
                           kind: meeting
                           title: 2026-05-12 weekly sync
@@ -9152,11 +9143,11 @@ components:
                 message:
                     type: string
                     description: Human-readable description
-                    example: Possimus est autem.
+                    example: Non corporis ut illum molestiae repellat.
             description: Returned when share-to-chat is attempted but no chat webhook URL is configured for the committee.
             example:
                 code: no_chat_webhook
-                message: Dolor incidunt laudantium laborum assumenda qui voluptatem.
+                message: Voluptas voluptatum sint voluptas.
             required:
                 - code
                 - message
@@ -9341,6 +9332,42 @@ components:
                         $ref: '#/components/schemas/OrgCommitteeSeat'
                     description: The committee seats in this page
                     example:
+                        - appointed_by: Community
+                          avatar: https://example.com/avatar.png
+                          committee_category: Board
+                          committee_name: Technical Steering Committee
+                          committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                          email: user@example.com
+                          first_name: John
+                          is_org_editable: true
+                          job_title: Chief Technology Officer
+                          last_name: Doe
+                          organization_id: 001B000000IqhSLIAZ
+                          project_slug: example-foundation
+                          project_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                          reason: This seat is foundation-controlled.
+                          role_name: Chair
+                          uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
+                          username: user123
+                          voting_status: Voting Rep
+                        - appointed_by: Community
+                          avatar: https://example.com/avatar.png
+                          committee_category: Board
+                          committee_name: Technical Steering Committee
+                          committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                          email: user@example.com
+                          first_name: John
+                          is_org_editable: true
+                          job_title: Chief Technology Officer
+                          last_name: Doe
+                          organization_id: 001B000000IqhSLIAZ
+                          project_slug: example-foundation
+                          project_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                          reason: This seat is foundation-controlled.
+                          role_name: Chair
+                          uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
+                          username: user123
+                          voting_status: Voting Rep
                         - appointed_by: Community
                           avatar: https://example.com/avatar.png
                           committee_category: Board
@@ -9627,7 +9654,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: 2k5
+                        example: inx
                         maxLength: 500
                     description: The deliverables of the committee, as a list of bullet points
                     example:
@@ -9719,7 +9746,7 @@ components:
                     type: array
                     items:
                         type: string
-                        example: l2p
+                        example: tjd
                         maxLength: 500
                     description: The scope of the committee, as a list of bullet points
                     example:
@@ -9781,7 +9808,7 @@ components:
                 description:
                     type: string
                     description: Optional description; omit to clear it
-                    example: 44u
+                    example: 0u4
                     maxLength: 2000
                 folder_uid:
                     type: string
@@ -9794,7 +9821,7 @@ components:
                     example: Architecture Decision Record
                     maxLength: 500
             example:
-                description: mmj
+                description: swe
                 folder_uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
                 name: Architecture Decision Record
             required:
@@ -9820,7 +9847,7 @@ components:
                 chat_webhook_url:
                     type: string
                     description: 'Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. Write-only: never returned from GET. Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. Send an empty string to clear a previously stored value; omit the field (or send null) to preserve the existing value.'
-                    example: p9t
+                    example: jpx
                     pattern: ^$|^https://hooks\.slack\.com/[^\s]*$
                     maxLength: 500
                 last_reviewed_at:
@@ -9867,7 +9894,7 @@ components:
                       name: John Doe
                       username: auditor_user_id1
                 business_email_required: false
-                chat_webhook_url: 5et
+                chat_webhook_url: lvn
                 last_reviewed_at: "2025-08-04T09:00:00Z"
                 last_reviewed_by: user_id_12345
                 member_visibility: hidden
@@ -9912,52 +9939,68 @@ components:
                 content_type:
                     type: string
                     description: MIME type of the uploaded file
-                    example: Eius exercitationem est possimus voluptates.
+                    example: Soluta quia dolore id animi aut.
                 description:
                     type: string
                     description: Optional description
-                    example: 0j3
+                    example: b09
                     maxLength: 2000
                 file:
                     type: string
                     description: File content
                     example:
-                        - 73
-                        - 112
-                        - 115
+                        - 76
                         - 97
-                        - 32
-                        - 118
-                        - 111
-                        - 108
                         - 117
-                        - 112
+                        - 100
+                        - 97
+                        - 110
                         - 116
+                        - 105
+                        - 117
+                        - 109
+                        - 32
+                        - 104
+                        - 105
+                        - 99
+                        - 32
+                        - 109
+                        - 105
+                        - 110
+                        - 117
+                        - 115
+                        - 32
+                        - 114
                         - 97
                         - 116
+                        - 105
+                        - 111
+                        - 110
                         - 101
                         - 32
-                        - 113
-                        - 117
-                        - 105
-                        - 97
-                        - 32
-                        - 113
-                        - 117
-                        - 105
-                        - 32
+                        - 109
+                        - 111
                         - 108
+                        - 101
+                        - 115
+                        - 116
+                        - 105
                         - 97
-                        - 98
+                        - 101
+                        - 32
+                        - 100
+                        - 111
+                        - 108
                         - 111
                         - 114
                         - 101
+                        - 109
                         - 46
                     format: binary
                 file_name:
                     type: string
                     description: Original file name (from the uploaded file part)
-                    example: Omnis quia tempore ex.
+                    example: Labore maxime perferendis eum ad repellendus.
                 folder_uid:
                     type: string
                     description: Optional folder UID to place this document in
@@ -9969,50 +10012,25 @@ components:
                     example: Architecture Decision Record
                     maxLength: 500
             example:
-                content_type: Aut sunt laudantium hic minus ratione molestiae.
-                description: fuo
+                content_type: Facilis laboriosam debitis qui dolorum tempore.
+                description: xki
                 file:
-                    - 79
-                    - 109
-                    - 110
-                    - 105
-                    - 115
-                    - 32
-                    - 109
-                    - 111
-                    - 100
-                    - 105
-                    - 32
-                    - 101
+                    - 69
                     - 97
                     - 32
                     - 100
-                    - 105
-                    - 103
-                    - 110
-                    - 105
-                    - 115
-                    - 115
-                    - 105
-                    - 109
                     - 111
-                    - 115
-                    - 32
-                    - 115
-                    - 101
-                    - 113
-                    - 117
-                    - 105
-                    - 32
-                    - 97
-                    - 112
-                    - 101
+                    - 108
+                    - 111
                     - 114
-                    - 105
-                    - 97
+                    - 101
                     - 109
+                    - 32
+                    - 97
+                    - 117
+                    - 116
                     - 46
-                file_name: Eos soluta quia dolore id.
+                file_name: Aperiam ex vero repellat eos et error.
                 folder_uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
                 name: Architecture Decision Record
             required:

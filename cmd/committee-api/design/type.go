@@ -697,6 +697,7 @@ var CommitteeMemberFullWithReadonlyAttributes = dsl.Type("committee-member-full-
 	CommitteeNameMemberAttribute()
 	CommitteeCategoryMemberAttribute()
 	CommitteeMemberBaseAttributes()
+	MemberDataIssuesAttribute()
 	CreatedAtAttribute()
 	UpdatedAtAttribute()
 })
@@ -957,6 +958,20 @@ func CommitteeCategoryMemberAttribute() {
 	dsl.Attribute("committee_category", dsl.String, "The category of the committee this member belongs to", func() {
 		dsl.MaxLength(100)
 		dsl.Example("Board")
+	})
+}
+
+// MemberDataIssuesAttribute is the DSL attribute for a member's read-only data issues.
+func MemberDataIssuesAttribute() {
+	dsl.Attribute("data_issues", dsl.ArrayOf(dsl.String), "Read-only. Problems with the member's stored data, computed on every member write and when the committee's enable_voting or business_email_required changes: "+
+		"organization_missing (the committee requires an organization and the member has no organization id), "+
+		"organization_not_member (the organization id does not resolve to a B2B organization), "+
+		"voting_status_missing (the committee has voting enabled and the voting status is empty or None). "+
+		"Omitted when there are none, and for members not written since this field was introduced until the backfill has run.", func() {
+		dsl.Elem(func() {
+			dsl.Enum("organization_missing", "organization_not_member", "voting_status_missing")
+		})
+		dsl.Example([]string{"organization_missing"})
 	})
 }
 

@@ -213,6 +213,11 @@ func (m *mockCommitteeWriterOrchestrator) CreateMembers(ctx context.Context, com
 	return m.createMembersResults, nil
 }
 
+// PublishMemberIndex is unused by the API handlers.
+func (m *mockCommitteeWriterOrchestrator) PublishMemberIndex(_ context.Context, _ *model.CommitteeMember) error {
+	return nil
+}
+
 // ReassignMember mirrors the real orchestrator: create the new holder, delete the old, and roll back
 // the created member (an extra delete) if the delete fails, so reassign tests can assert the calls.
 func (m *mockCommitteeWriterOrchestrator) ReassignMember(ctx context.Context, oldMemberUID string, oldRevision uint64, newMember *model.CommitteeMember, sync bool) (*model.CommitteeMember, error) {

@@ -766,7 +766,7 @@ func (h *committeeNotificationHandler) enrichInvitedCommitteeMember(ctx context.
 			member.LastName = e.lastName
 		}
 
-		updated, writeErr := h.committeeWriterOrchestrator.UpdateMember(model.WithCommitteeProjection(e.writeCtx), member, revision, false, true)
+		updated, writeErr := h.committeeWriterOrchestrator.UpdateMember(model.WithInternalMemberWrite(model.WithCommitteeProjection(e.writeCtx)), member, revision, false, true)
 		if writeErr != nil {
 			var conflictErr errors.Conflict
 			if stderrors.As(writeErr, &conflictErr) && attempt < maxRetries-1 {

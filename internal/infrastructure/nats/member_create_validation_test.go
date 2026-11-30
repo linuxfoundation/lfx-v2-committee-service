@@ -162,7 +162,7 @@ func (r *currentRecoveryUser) UsernameByEmail(context.Context, string) (string, 
 }
 
 func TestBulkMemberRecoveryCurrentValidation(t *testing.T) {
-	for _, scenario := range []string{"identity changed", "identity absent", "skip-enrichment identity changed", "voting enabled", "organization required", "irrelevant replacement fields", "parent metadata changed", "parent metadata changed without reservation"} {
+	for _, scenario := range []string{"identity changed", "identity absent", "skip-enrichment identity changed", "voting enabled", "organization required", "irrelevant replacement fields", "parent metadata changed", "parent metadata changed without reservation", "data issues recomputed"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := context.Background()
 			client := newKVClient(t)
@@ -197,6 +197,10 @@ func TestBulkMemberRecoveryCurrentValidation(t *testing.T) {
 			if scenario == "irrelevant replacement fields" {
 				original.Voting.Status = "Voting Rep"
 			}
+			if scenario == "data issues recomputed" {
+				original.Organization = model.CommitteeMemberOrganization{Name: "Example Organization", Website: "https://example.com"}
+				original.Voting.Status = ""
+			}
 			first, err := writer.CreateMembers(ctx, base.UID, []*model.CommitteeMember{original}, service.BulkMemberCreateOptions{})
 			require.NoError(t, err)
 			require.Equal(t, model.BulkReasonTemporary, first[0].Reason)
@@ -212,7 +216,7 @@ func TestBulkMemberRecoveryCurrentValidation(t *testing.T) {
 				users.username = "first-last-new"
 			case "identity absent":
 				users.username = ""
-			case "voting enabled", "irrelevant replacement fields":
+			case "voting enabled", "irrelevant replacement fields", "data issues recomputed":
 				base.EnableVoting = true
 				storeBase()
 			case "parent metadata changed", "parent metadata changed without reservation":
@@ -245,6 +249,17 @@ func TestBulkMemberRecoveryCurrentValidation(t *testing.T) {
 				require.Equal(t, base.Name, created.CommitteeName)
 				require.Equal(t, base.ProjectSlug, created.ProjectSlug)
 				require.Len(t, publisher.IndexerMessages, 1)
+				return
+			}
+			if scenario == "data issues recomputed" {
+				// The pending snapshot was computed while voting was off; the resumed create must
+				// store and index the issues computed against the current settings.
+				require.Equal(t, model.BulkMemberAdded, second[0].Status)
+				want := []string{model.DataIssueOrganizationMissing, model.DataIssueVotingStatusMissing}
+				stored, _, err := s.GetMember(ctx, second[0].MemberUID)
+				require.NoError(t, err)
+				require.Equal(t, want, stored.DataIssues)
+				require.Equal(t, want, second[0].Member.DataIssues)
 				return
 			}
 			if scenario == "irrelevant replacement fields" {
