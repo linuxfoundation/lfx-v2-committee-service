@@ -2383,13 +2383,19 @@ func TestCommitteeWriterOrchestrator_UpdateSettings_PublishingErrors(t *testing.
 
 func TestCommitteeWriterOrchestrator_UpdateSettings_WritersAuditorsPreservation(t *testing.T) {
 	tests := []struct {
-		name             string
-		existingWriters  []model.CommitteeUser
-		existingAuditors []model.CommitteeUser
-		updateWriters    []model.CommitteeUser // nil = omitted, []CommitteeUser{} = explicit clear
-		updateAuditors   []model.CommitteeUser
-		wantWriters      []model.CommitteeUser
-		wantAuditors     []model.CommitteeUser
+		name               string
+		existingWriters    []model.CommitteeUser
+		existingAuditors   []model.CommitteeUser
+		updateWriters      []model.CommitteeUser // nil = omitted, []CommitteeUser{} = explicit clear
+		updateAuditors     []model.CommitteeUser
+		wantWriters        []model.CommitteeUser
+		wantAuditors       []model.CommitteeUser
+		existingReviewedAt *string
+		existingReviewedBy *string
+		updateReviewedAt   *string
+		updateReviewedBy   *string
+		wantReviewedAt     *string
+		wantReviewedBy     *string
 	}{
 		{
 			name:             "omitting writers/auditors preserves existing values",
@@ -2418,6 +2424,36 @@ func TestCommitteeWriterOrchestrator_UpdateSettings_WritersAuditorsPreservation(
 			wantWriters:      []model.CommitteeUser{{Username: "new-writer"}},
 			wantAuditors:     []model.CommitteeUser{{Username: "new-auditor"}},
 		},
+		{
+			name:               "omitting review fields preserves last attestation",
+			existingReviewedAt: stringPtr("2026-01-01T00:00:00Z"),
+			existingReviewedBy: stringPtr("old-reviewer"),
+			wantReviewedAt:     stringPtr("2026-01-01T00:00:00Z"),
+			wantReviewedBy:     stringPtr("old-reviewer"),
+		},
+		{
+			name:               "review fields can be replaced",
+			existingReviewedAt: stringPtr("2026-01-01T00:00:00Z"),
+			existingReviewedBy: stringPtr("old-reviewer"),
+			updateReviewedAt:   stringPtr("2026-02-01T00:00:00Z"),
+			updateReviewedBy:   stringPtr("new-reviewer"),
+			wantReviewedAt:     stringPtr("2026-02-01T00:00:00Z"),
+			wantReviewedBy:     stringPtr("new-reviewer"),
+		},
+		{
+			name:               "updating reviewer preserves review time",
+			existingReviewedAt: stringPtr("2026-01-01T00:00:00Z"),
+			existingReviewedBy: stringPtr("old-reviewer"),
+			updateReviewedBy:   stringPtr("new-reviewer"),
+			wantReviewedAt:     stringPtr("2026-01-01T00:00:00Z"),
+			wantReviewedBy:     stringPtr("new-reviewer"),
+		},
+		{
+			name:               "trusted clear marker clears both review fields",
+			existingReviewedAt: stringPtr("2026-01-01T00:00:00Z"),
+			existingReviewedBy: stringPtr("old-reviewer"),
+			updateReviewedBy:   stringPtr(""),
+		},
 	}
 
 	for _, tc := range tests {
@@ -2438,6 +2474,8 @@ func TestCommitteeWriterOrchestrator_UpdateSettings_WritersAuditorsPreservation(
 					BusinessEmailRequired: false,
 					Writers:               tc.existingWriters,
 					Auditors:              tc.existingAuditors,
+					LastReviewedAt:        tc.existingReviewedAt,
+					LastReviewedBy:        tc.existingReviewedBy,
 					CreatedAt:             time.Now().Add(-24 * time.Hour),
 					UpdatedAt:             time.Now().Add(-1 * time.Hour),
 				},
@@ -2456,6 +2494,8 @@ func TestCommitteeWriterOrchestrator_UpdateSettings_WritersAuditorsPreservation(
 				BusinessEmailRequired: true,
 				Writers:               tc.updateWriters,
 				Auditors:              tc.updateAuditors,
+				LastReviewedAt:        tc.updateReviewedAt,
+				LastReviewedBy:        tc.updateReviewedBy,
 			}
 
 			result, err := orchestrator.UpdateSettings(context.Background(), updateSettings, uint64(1), false)
@@ -2464,6 +2504,8 @@ func TestCommitteeWriterOrchestrator_UpdateSettings_WritersAuditorsPreservation(
 			assert.NotNil(t, result)
 			assert.Equal(t, tc.wantWriters, result.Writers)
 			assert.Equal(t, tc.wantAuditors, result.Auditors)
+			assert.Equal(t, tc.wantReviewedAt, result.LastReviewedAt)
+			assert.Equal(t, tc.wantReviewedBy, result.LastReviewedBy)
 		})
 	}
 }

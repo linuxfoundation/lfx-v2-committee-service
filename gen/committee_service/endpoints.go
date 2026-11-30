@@ -24,6 +24,7 @@ type Endpoints struct {
 	DeleteCommittee            goa.Endpoint
 	GetCommitteeSettings       goa.Endpoint
 	UpdateCommitteeSettings    goa.Endpoint
+	RecordCommitteeReview      goa.Endpoint
 	Readyz                     goa.Endpoint
 	Livez                      goa.Endpoint
 	CreateCommitteeMember      goa.Endpoint
@@ -87,6 +88,7 @@ func NewEndpoints(s Service) *Endpoints {
 		DeleteCommittee:            NewDeleteCommitteeEndpoint(s, a.JWTAuth),
 		GetCommitteeSettings:       NewGetCommitteeSettingsEndpoint(s, a.JWTAuth),
 		UpdateCommitteeSettings:    NewUpdateCommitteeSettingsEndpoint(s, a.JWTAuth),
+		RecordCommitteeReview:      NewRecordCommitteeReviewEndpoint(s, a.JWTAuth),
 		Readyz:                     NewReadyzEndpoint(s),
 		Livez:                      NewLivezEndpoint(s),
 		CreateCommitteeMember:      NewCreateCommitteeMemberEndpoint(s, a.JWTAuth),
@@ -141,6 +143,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.DeleteCommittee = m(e.DeleteCommittee)
 	e.GetCommitteeSettings = m(e.GetCommitteeSettings)
 	e.UpdateCommitteeSettings = m(e.UpdateCommitteeSettings)
+	e.RecordCommitteeReview = m(e.RecordCommitteeReview)
 	e.Readyz = m(e.Readyz)
 	e.Livez = m(e.Livez)
 	e.CreateCommitteeMember = m(e.CreateCommitteeMember)
@@ -320,6 +323,29 @@ func NewUpdateCommitteeSettingsEndpoint(s Service, authJWTFn security.AuthJWTFun
 			return nil, err
 		}
 		return s.UpdateCommitteeSettings(ctx, p)
+	}
+}
+
+// NewRecordCommitteeReviewEndpoint returns an endpoint function that calls the
+// method "record-committee-review" of service "committee-service".
+func NewRecordCommitteeReviewEndpoint(s Service, authJWTFn security.AuthJWTFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*RecordCommitteeReviewPayload)
+		var err error
+		sc := security.JWTScheme{
+			Name:           "jwt",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var token string
+		if p.BearerToken != nil {
+			token = *p.BearerToken
+		}
+		ctx, err = authJWTFn(ctx, token, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.RecordCommitteeReview(ctx, p)
 	}
 }
 

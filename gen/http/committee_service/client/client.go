@@ -44,6 +44,10 @@ type Client struct {
 	// update-committee-settings endpoint.
 	UpdateCommitteeSettingsDoer goahttp.Doer
 
+	// RecordCommitteeReview Doer is the HTTP client used to make requests to the
+	// record-committee-review endpoint.
+	RecordCommitteeReviewDoer goahttp.Doer
+
 	// Readyz Doer is the HTTP client used to make requests to the readyz endpoint.
 	ReadyzDoer goahttp.Doer
 
@@ -242,6 +246,7 @@ func NewClient(
 		DeleteCommitteeDoer:            doer,
 		GetCommitteeSettingsDoer:       doer,
 		UpdateCommitteeSettingsDoer:    doer,
+		RecordCommitteeReviewDoer:      doer,
 		ReadyzDoer:                     doer,
 		LivezDoer:                      doer,
 		CreateCommitteeMemberDoer:      doer,
@@ -431,6 +436,30 @@ func (c *Client) UpdateCommitteeSettings() goa.Endpoint {
 		resp, err := c.UpdateCommitteeSettingsDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("committee-service", "update-committee-settings", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// RecordCommitteeReview returns an endpoint that makes HTTP requests to the
+// committee-service service record-committee-review server.
+func (c *Client) RecordCommitteeReview() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeRecordCommitteeReviewRequest(c.encoder)
+		decodeResponse = DecodeRecordCommitteeReviewResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildRecordCommitteeReviewRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.RecordCommitteeReviewDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("committee-service", "record-committee-review", err)
 		}
 		return decodeResponse(resp)
 	}

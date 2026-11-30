@@ -102,6 +102,9 @@ func (s *committeeServicesrvc) JWTAuth(ctx context.Context, token string, scheme
 
 // Create Committee
 func (s *committeeServicesrvc) CreateCommittee(ctx context.Context, p *committeeservice.CreateCommitteePayload) (res *committeeservice.CommitteeFullWithReadonlyAttributes, err error) {
+	if p.LastReviewedAt != nil || p.LastReviewedBy != nil {
+		return nil, wrapError(ctx, errors.NewValidation("record a committee review after creation"))
+	}
 
 	slog.DebugContext(ctx, "committeeService.create-committee",
 		"project_uid", p.ProjectUID,
@@ -279,6 +282,12 @@ func (s *committeeServicesrvc) UpdateCommitteeSettings(ctx context.Context, p *c
 	if errGet != nil {
 		return nil, wrapError(ctx, errGet)
 	}
+	if p.LastReviewedBy != nil && *p.LastReviewedBy == "" || reviewFieldsChanged(p.LastReviewedAt, p.LastReviewedBy, existingSettings) {
+		p.LastReviewedAt, p.LastReviewedBy, err = s.resolveReviewWrite(ctx, p.BearerToken, p.XSync, false, p.LastReviewedAt, p.LastReviewedBy)
+		if err != nil {
+			return nil, wrapError(ctx, err)
+		}
+	}
 
 	// Convert payload to domain model, seeding each user from the existing record.
 	settings := s.convertPayloadToUpdateSettings(p, existingSettings)
@@ -293,6 +302,35 @@ func (s *committeeServicesrvc) UpdateCommitteeSettings(ctx context.Context, p *c
 	result := s.convertSettingsToResponse(updatedSettings)
 
 	return result, nil
+}
+
+// RecordCommitteeReview stamps a review by the authenticated human. Callers
+// cannot choose a reviewer or backdate it; historical import remains a
+// separately guarded settings PUT for the v1 sync helper.
+func (s *committeeServicesrvc) RecordCommitteeReview(ctx context.Context, p *committeeservice.RecordCommitteeReviewPayload) (*committeeservice.CommitteeSettingsWithReadonlyAttributes, error) {
+	if p.UID == nil {
+		return nil, wrapError(ctx, errors.NewValidation("committee uid is required"))
+	}
+	revision, err := etagValidator(p.IfMatch)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+	at, by, err := s.resolveReviewWrite(ctx, p.BearerToken, false, true, nil, nil)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+	current, _, err := s.committeeReaderOrchestrator.GetSettings(ctx, *p.UID)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+	updated := *current
+	updated.UID = *p.UID
+	updated.LastReviewedAt, updated.LastReviewedBy = at, by
+	result, err := s.committeeWriterOrchestrator.UpdateSettings(ctx, &updated, revision, false)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+	return s.convertSettingsToResponse(result), nil
 }
 
 // CreateCommitteeMember adds a new member to a committee

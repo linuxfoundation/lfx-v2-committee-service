@@ -42,6 +42,11 @@ func UpdateCommitteeSettingsCommitteeServicePath(uid string) string {
 	return fmt.Sprintf("/committees/%v/settings", uid)
 }
 
+// RecordCommitteeReviewCommitteeServicePath returns the URL path to the committee-service service record-committee-review HTTP endpoint.
+func RecordCommitteeReviewCommitteeServicePath(uid string) string {
+	return fmt.Sprintf("/committees/%v/review", uid)
+}
+
 // ReadyzCommitteeServicePath returns the URL path to the committee-service service readyz HTTP endpoint.
 func ReadyzCommitteeServicePath() string {
 	return "/readyz"

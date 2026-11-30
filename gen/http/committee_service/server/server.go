@@ -30,6 +30,7 @@ type Server struct {
 	DeleteCommittee            http.Handler
 	GetCommitteeSettings       http.Handler
 	UpdateCommitteeSettings    http.Handler
+	RecordCommitteeReview      http.Handler
 	Readyz                     http.Handler
 	Livez                      http.Handler
 	CreateCommitteeMember      http.Handler
@@ -137,6 +138,7 @@ func New(
 			{"DeleteCommittee", "DELETE", "/committees/{uid}"},
 			{"GetCommitteeSettings", "GET", "/committees/{uid}/settings"},
 			{"UpdateCommitteeSettings", "PUT", "/committees/{uid}/settings"},
+			{"RecordCommitteeReview", "POST", "/committees/{uid}/review"},
 			{"Readyz", "GET", "/readyz"},
 			{"Livez", "GET", "/livez"},
 			{"CreateCommitteeMember", "POST", "/committees/{uid}/members"},
@@ -190,6 +192,7 @@ func New(
 		DeleteCommittee:            NewDeleteCommitteeHandler(e.DeleteCommittee, mux, decoder, encoder, errhandler, formatter),
 		GetCommitteeSettings:       NewGetCommitteeSettingsHandler(e.GetCommitteeSettings, mux, decoder, encoder, errhandler, formatter),
 		UpdateCommitteeSettings:    NewUpdateCommitteeSettingsHandler(e.UpdateCommitteeSettings, mux, decoder, encoder, errhandler, formatter),
+		RecordCommitteeReview:      NewRecordCommitteeReviewHandler(e.RecordCommitteeReview, mux, decoder, encoder, errhandler, formatter),
 		Readyz:                     NewReadyzHandler(e.Readyz, mux, decoder, encoder, errhandler, formatter),
 		Livez:                      NewLivezHandler(e.Livez, mux, decoder, encoder, errhandler, formatter),
 		CreateCommitteeMember:      NewCreateCommitteeMemberHandler(e.CreateCommitteeMember, mux, decoder, encoder, errhandler, formatter),
@@ -250,6 +253,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.DeleteCommittee = m(s.DeleteCommittee)
 	s.GetCommitteeSettings = m(s.GetCommitteeSettings)
 	s.UpdateCommitteeSettings = m(s.UpdateCommitteeSettings)
+	s.RecordCommitteeReview = m(s.RecordCommitteeReview)
 	s.Readyz = m(s.Readyz)
 	s.Livez = m(s.Livez)
 	s.CreateCommitteeMember = m(s.CreateCommitteeMember)
@@ -305,6 +309,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountDeleteCommitteeHandler(mux, h.DeleteCommittee)
 	MountGetCommitteeSettingsHandler(mux, h.GetCommitteeSettings)
 	MountUpdateCommitteeSettingsHandler(mux, h.UpdateCommitteeSettings)
+	MountRecordCommitteeReviewHandler(mux, h.RecordCommitteeReview)
 	MountReadyzHandler(mux, h.Readyz)
 	MountLivezHandler(mux, h.Livez)
 	MountCreateCommitteeMemberHandler(mux, h.CreateCommitteeMember)
@@ -659,6 +664,60 @@ func NewUpdateCommitteeSettingsHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "update-committee-settings")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "committee-service")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountRecordCommitteeReviewHandler configures the mux to serve the
+// "committee-service" service "record-committee-review" endpoint.
+func MountRecordCommitteeReviewHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/committees/{uid}/review", f)
+}
+
+// NewRecordCommitteeReviewHandler creates a HTTP handler which loads the HTTP
+// request and calls the "committee-service" service "record-committee-review"
+// endpoint.
+func NewRecordCommitteeReviewHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeRecordCommitteeReviewRequest(mux, decoder)
+		encodeResponse = EncodeRecordCommitteeReviewResponse(encoder)
+		encodeError    = EncodeRecordCommitteeReviewError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "record-committee-review")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "committee-service")
 		payload, err := decodeRequest(r)
 		if err != nil {

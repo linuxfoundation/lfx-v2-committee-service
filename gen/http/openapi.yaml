@@ -2770,6 +2770,82 @@ paths:
                 - http
             security:
                 - jwt_header_Authorization: []
+    /committees/{uid}/review:
+        post:
+            tags:
+                - committee-service
+            summary: record-committee-review committee-service
+            description: Record a committee membership review by the authenticated user
+            operationId: committee-service#record-committee-review
+            parameters:
+                - name: v
+                  in: query
+                  description: Version of the API
+                  required: false
+                  type: string
+                  enum:
+                    - "1"
+                - name: uid
+                  in: path
+                  description: Committee UID -- v2 uid, not related to v1 id directly
+                  required: true
+                  type: string
+                  format: uuid
+                - name: Authorization
+                  in: header
+                  description: JWT token issued by Heimdall
+                  required: false
+                  type: string
+                - name: If-Match
+                  in: header
+                  description: If-Match header value for conditional requests
+                  required: false
+                  type: string
+            responses:
+                "200":
+                    description: OK response.
+                    schema:
+                        $ref: '#/definitions/CommitteeSettingsWithReadonlyAttributes'
+                "400":
+                    description: Bad Request response.
+                    schema:
+                        $ref: '#/definitions/BadRequestError'
+                        required:
+                            - message
+                "403":
+                    description: Forbidden response.
+                    schema:
+                        $ref: '#/definitions/ForbiddenError'
+                        required:
+                            - message
+                "404":
+                    description: Not Found response.
+                    schema:
+                        $ref: '#/definitions/NotFoundError'
+                        required:
+                            - message
+                "409":
+                    description: Conflict response.
+                    schema:
+                        $ref: '#/definitions/ConflictError'
+                        required:
+                            - message
+                "500":
+                    description: Internal Server Error response.
+                    schema:
+                        $ref: '#/definitions/InternalServerError'
+                        required:
+                            - message
+                "503":
+                    description: Service Unavailable response.
+                    schema:
+                        $ref: '#/definitions/ServiceUnavailableError'
+                        required:
+                            - message
+            schemes:
+                - http
+            security:
+                - jwt_header_Authorization: []
     /committees/{uid}/settings:
         get:
             tags:
@@ -2879,6 +2955,12 @@ paths:
                     description: Bad Request response.
                     schema:
                         $ref: '#/definitions/BadRequestError'
+                        required:
+                            - message
+                "403":
+                    description: Forbidden response.
+                    schema:
+                        $ref: '#/definitions/ForbiddenError'
                         required:
                             - message
                 "404":
@@ -4089,7 +4171,7 @@ definitions:
                 format: date-time
             last_reviewed_by:
                 type: string
-                description: The user ID who last reviewed this committee
+                description: The LF username of the user who last reviewed this committee
                 example: user_id_12345
             mailing_list:
                 type: string
@@ -5453,7 +5535,7 @@ definitions:
                 format: date-time
             last_reviewed_by:
                 type: string
-                description: The user ID who last reviewed this committee
+                description: The LF username of the user who last reviewed this committee
                 example: user_id_12345
             mailing_list:
                 type: string
@@ -6258,7 +6340,7 @@ definitions:
                 format: date-time
             last_reviewed_by:
                 type: string
-                description: The user ID who last reviewed this committee
+                description: The LF username of the user who last reviewed this committee
                 example: user_id_12345
             member_visibility:
                 type: string
@@ -6472,7 +6554,7 @@ definitions:
                 format: date-time
             last_reviewed_by:
                 type: string
-                description: The user ID who last reviewed this committee
+                description: The LF username of the user who last reviewed this committee
                 example: user_id_12345
             member_visibility:
                 type: string
@@ -6647,7 +6729,7 @@ definitions:
                 type: string
                 description: Error message
                 example: You do not have permission to perform this action.
-        description: Forbidden
+        description: Review imports require a trusted service identity
         example:
             message: You do not have permission to perform this action.
         required:

@@ -70,7 +70,7 @@ type CreateCommitteeRequestBody struct {
 	BusinessEmailRequired bool `form:"business_email_required" json:"business_email_required" xml:"business_email_required"`
 	// The timestamp when the committee was last reviewed in RFC3339 format
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The user ID who last reviewed this committee
+	// The LF username of the user who last reviewed this committee
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
 	// same committee
@@ -153,7 +153,7 @@ type UpdateCommitteeSettingsRequestBody struct {
 	BusinessEmailRequired bool `form:"business_email_required" json:"business_email_required" xml:"business_email_required"`
 	// The timestamp when the committee was last reviewed in RFC3339 format
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The user ID who last reviewed this committee
+	// The LF username of the user who last reviewed this committee
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
 	// same committee
@@ -527,7 +527,7 @@ type CreateCommitteeResponseBody struct {
 	BusinessEmailRequired *bool `form:"business_email_required,omitempty" json:"business_email_required,omitempty" xml:"business_email_required,omitempty"`
 	// The timestamp when the committee was last reviewed in RFC3339 format
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The user ID who last reviewed this committee
+	// The LF username of the user who last reviewed this committee
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
 	// same committee
@@ -630,7 +630,41 @@ type UpdateCommitteeSettingsResponseBody struct {
 	BusinessEmailRequired *bool `form:"business_email_required,omitempty" json:"business_email_required,omitempty" xml:"business_email_required,omitempty"`
 	// The timestamp when the committee was last reviewed in RFC3339 format
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The user ID who last reviewed this committee
+	// The LF username of the user who last reviewed this committee
+	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
+	// Dertermines the visibility level of members profiles to other members of the
+	// same committee
+	MemberVisibility *string `form:"member_visibility,omitempty" json:"member_visibility,omitempty" xml:"member_visibility,omitempty"`
+	// Determines the default show_meeting_attendees setting on meetings this
+	// committee is connected to
+	ShowMeetingAttendees *bool `form:"show_meeting_attendees,omitempty" json:"show_meeting_attendees,omitempty" xml:"show_meeting_attendees,omitempty"`
+	// When true, members of this committee can view Social Listening for the
+	// committee's foundation
+	MembersCanViewSocialListening *bool `form:"members_can_view_social_listening,omitempty" json:"members_can_view_social_listening,omitempty" xml:"members_can_view_social_listening,omitempty"`
+	// Users who can edit/modify this committee
+	Writers []*CommitteeUserResponseBody `form:"writers,omitempty" json:"writers,omitempty" xml:"writers,omitempty"`
+	// Users who can audit this committee
+	Auditors []*CommitteeUserResponseBody `form:"auditors,omitempty" json:"auditors,omitempty" xml:"auditors,omitempty"`
+	// Whether the committee has a Slack webhook configured for sharing the weekly
+	// brief. True when chat_webhook_url is set to a non-empty value; false
+	// otherwise. The raw URL is never returned.
+	HasChatWebhook *bool `form:"has_chat_webhook,omitempty" json:"has_chat_webhook,omitempty" xml:"has_chat_webhook,omitempty"`
+	// The timestamp when the resource was created (read-only)
+	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	// The timestamp when the resource was last updated (read-only)
+	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+}
+
+// RecordCommitteeReviewResponseBody is the type of the "committee-service"
+// service "record-committee-review" endpoint HTTP response body.
+type RecordCommitteeReviewResponseBody struct {
+	// Committee UID -- v2 uid, not related to v1 id directly
+	UID *string `form:"uid,omitempty" json:"uid,omitempty" xml:"uid,omitempty"`
+	// Whether business email is required for committee members
+	BusinessEmailRequired *bool `form:"business_email_required,omitempty" json:"business_email_required,omitempty" xml:"business_email_required,omitempty"`
+	// The timestamp when the committee was last reviewed in RFC3339 format
+	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
+	// The LF username of the user who last reviewed this committee
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
 	// same committee
@@ -1678,6 +1712,14 @@ type UpdateCommitteeSettingsConflictResponseBody struct {
 	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
 }
 
+// UpdateCommitteeSettingsForbiddenResponseBody is the type of the
+// "committee-service" service "update-committee-settings" endpoint HTTP
+// response body for the "Forbidden" error.
+type UpdateCommitteeSettingsForbiddenResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
 // UpdateCommitteeSettingsInternalServerErrorResponseBody is the type of the
 // "committee-service" service "update-committee-settings" endpoint HTTP
 // response body for the "InternalServerError" error.
@@ -1698,6 +1740,54 @@ type UpdateCommitteeSettingsNotFoundResponseBody struct {
 // "committee-service" service "update-committee-settings" endpoint HTTP
 // response body for the "ServiceUnavailable" error.
 type UpdateCommitteeSettingsServiceUnavailableResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// RecordCommitteeReviewBadRequestResponseBody is the type of the
+// "committee-service" service "record-committee-review" endpoint HTTP response
+// body for the "BadRequest" error.
+type RecordCommitteeReviewBadRequestResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// RecordCommitteeReviewConflictResponseBody is the type of the
+// "committee-service" service "record-committee-review" endpoint HTTP response
+// body for the "Conflict" error.
+type RecordCommitteeReviewConflictResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// RecordCommitteeReviewForbiddenResponseBody is the type of the
+// "committee-service" service "record-committee-review" endpoint HTTP response
+// body for the "Forbidden" error.
+type RecordCommitteeReviewForbiddenResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// RecordCommitteeReviewInternalServerErrorResponseBody is the type of the
+// "committee-service" service "record-committee-review" endpoint HTTP response
+// body for the "InternalServerError" error.
+type RecordCommitteeReviewInternalServerErrorResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// RecordCommitteeReviewNotFoundResponseBody is the type of the
+// "committee-service" service "record-committee-review" endpoint HTTP response
+// body for the "NotFound" error.
+type RecordCommitteeReviewNotFoundResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// RecordCommitteeReviewServiceUnavailableResponseBody is the type of the
+// "committee-service" service "record-committee-review" endpoint HTTP response
+// body for the "ServiceUnavailable" error.
+type RecordCommitteeReviewServiceUnavailableResponseBody struct {
 	// Error message
 	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
 }
@@ -3418,7 +3508,7 @@ type CommitteeSettingsWithReadonlyAttributesResponseBody struct {
 	BusinessEmailRequired *bool `form:"business_email_required,omitempty" json:"business_email_required,omitempty" xml:"business_email_required,omitempty"`
 	// The timestamp when the committee was last reviewed in RFC3339 format
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The user ID who last reviewed this committee
+	// The LF username of the user who last reviewed this committee
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
 	// same committee
@@ -5274,6 +5364,16 @@ func NewUpdateCommitteeSettingsConflict(body *UpdateCommitteeSettingsConflictRes
 	return v
 }
 
+// NewUpdateCommitteeSettingsForbidden builds a committee-service service
+// update-committee-settings endpoint Forbidden error.
+func NewUpdateCommitteeSettingsForbidden(body *UpdateCommitteeSettingsForbiddenResponseBody) *committeeservice.ForbiddenError {
+	v := &committeeservice.ForbiddenError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
 // NewUpdateCommitteeSettingsInternalServerError builds a committee-service
 // service update-committee-settings endpoint InternalServerError error.
 func NewUpdateCommitteeSettingsInternalServerError(body *UpdateCommitteeSettingsInternalServerErrorResponseBody) *committeeservice.InternalServerError {
@@ -5297,6 +5397,123 @@ func NewUpdateCommitteeSettingsNotFound(body *UpdateCommitteeSettingsNotFoundRes
 // NewUpdateCommitteeSettingsServiceUnavailable builds a committee-service
 // service update-committee-settings endpoint ServiceUnavailable error.
 func NewUpdateCommitteeSettingsServiceUnavailable(body *UpdateCommitteeSettingsServiceUnavailableResponseBody) *committeeservice.ServiceUnavailableError {
+	v := &committeeservice.ServiceUnavailableError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewRecordCommitteeReviewCommitteeSettingsWithReadonlyAttributesOK builds a
+// "committee-service" service "record-committee-review" endpoint result from a
+// HTTP "OK" response.
+func NewRecordCommitteeReviewCommitteeSettingsWithReadonlyAttributesOK(body *RecordCommitteeReviewResponseBody) *committeeservice.CommitteeSettingsWithReadonlyAttributes {
+	v := &committeeservice.CommitteeSettingsWithReadonlyAttributes{
+		UID:            body.UID,
+		LastReviewedAt: body.LastReviewedAt,
+		LastReviewedBy: body.LastReviewedBy,
+		CreatedAt:      body.CreatedAt,
+		UpdatedAt:      body.UpdatedAt,
+	}
+	if body.BusinessEmailRequired != nil {
+		v.BusinessEmailRequired = *body.BusinessEmailRequired
+	}
+	if body.MemberVisibility != nil {
+		v.MemberVisibility = *body.MemberVisibility
+	}
+	if body.ShowMeetingAttendees != nil {
+		v.ShowMeetingAttendees = *body.ShowMeetingAttendees
+	}
+	if body.MembersCanViewSocialListening != nil {
+		v.MembersCanViewSocialListening = *body.MembersCanViewSocialListening
+	}
+	if body.HasChatWebhook != nil {
+		v.HasChatWebhook = *body.HasChatWebhook
+	}
+	if body.BusinessEmailRequired == nil {
+		v.BusinessEmailRequired = false
+	}
+	if body.MemberVisibility == nil {
+		v.MemberVisibility = "hidden"
+	}
+	if body.ShowMeetingAttendees == nil {
+		v.ShowMeetingAttendees = false
+	}
+	if body.MembersCanViewSocialListening == nil {
+		v.MembersCanViewSocialListening = false
+	}
+	if body.Writers != nil {
+		v.Writers = make([]*committeeservice.CommitteeUser, len(body.Writers))
+		for i, val := range body.Writers {
+			v.Writers[i] = unmarshalCommitteeUserResponseBodyToCommitteeserviceCommitteeUser(val)
+		}
+	}
+	if body.Auditors != nil {
+		v.Auditors = make([]*committeeservice.CommitteeUser, len(body.Auditors))
+		for i, val := range body.Auditors {
+			v.Auditors[i] = unmarshalCommitteeUserResponseBodyToCommitteeserviceCommitteeUser(val)
+		}
+	}
+	if body.HasChatWebhook == nil {
+		v.HasChatWebhook = false
+	}
+
+	return v
+}
+
+// NewRecordCommitteeReviewBadRequest builds a committee-service service
+// record-committee-review endpoint BadRequest error.
+func NewRecordCommitteeReviewBadRequest(body *RecordCommitteeReviewBadRequestResponseBody) *committeeservice.BadRequestError {
+	v := &committeeservice.BadRequestError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewRecordCommitteeReviewConflict builds a committee-service service
+// record-committee-review endpoint Conflict error.
+func NewRecordCommitteeReviewConflict(body *RecordCommitteeReviewConflictResponseBody) *committeeservice.ConflictError {
+	v := &committeeservice.ConflictError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewRecordCommitteeReviewForbidden builds a committee-service service
+// record-committee-review endpoint Forbidden error.
+func NewRecordCommitteeReviewForbidden(body *RecordCommitteeReviewForbiddenResponseBody) *committeeservice.ForbiddenError {
+	v := &committeeservice.ForbiddenError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewRecordCommitteeReviewInternalServerError builds a committee-service
+// service record-committee-review endpoint InternalServerError error.
+func NewRecordCommitteeReviewInternalServerError(body *RecordCommitteeReviewInternalServerErrorResponseBody) *committeeservice.InternalServerError {
+	v := &committeeservice.InternalServerError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewRecordCommitteeReviewNotFound builds a committee-service service
+// record-committee-review endpoint NotFound error.
+func NewRecordCommitteeReviewNotFound(body *RecordCommitteeReviewNotFoundResponseBody) *committeeservice.NotFoundError {
+	v := &committeeservice.NotFoundError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewRecordCommitteeReviewServiceUnavailable builds a committee-service
+// service record-committee-review endpoint ServiceUnavailable error.
+func NewRecordCommitteeReviewServiceUnavailable(body *RecordCommitteeReviewServiceUnavailableResponseBody) *committeeservice.ServiceUnavailableError {
 	v := &committeeservice.ServiceUnavailableError{
 		Message: *body.Message,
 	}
@@ -8839,6 +9056,43 @@ func ValidateUpdateCommitteeSettingsResponseBody(body *UpdateCommitteeSettingsRe
 	return
 }
 
+// ValidateRecordCommitteeReviewResponseBody runs the validations defined on
+// Record-Committee-ReviewResponseBody
+func ValidateRecordCommitteeReviewResponseBody(body *RecordCommitteeReviewResponseBody) (err error) {
+	if body.UID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.uid", *body.UID, goa.FormatUUID))
+	}
+	if body.LastReviewedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_reviewed_at", *body.LastReviewedAt, goa.FormatDateTime))
+	}
+	if body.MemberVisibility != nil {
+		if !(*body.MemberVisibility == "hidden" || *body.MemberVisibility == "basic_profile") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.member_visibility", *body.MemberVisibility, []any{"hidden", "basic_profile"}))
+		}
+	}
+	for _, e := range body.Writers {
+		if e != nil {
+			if err2 := ValidateCommitteeUserResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	for _, e := range body.Auditors {
+		if e != nil {
+			if err2 := ValidateCommitteeUserResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
 // ValidateCreateCommitteeMemberResponseBody runs the validations defined on
 // Create-Committee-MemberResponseBody
 func ValidateCreateCommitteeMemberResponseBody(body *CreateCommitteeMemberResponseBody) (err error) {
@@ -10629,6 +10883,15 @@ func ValidateUpdateCommitteeSettingsConflictResponseBody(body *UpdateCommitteeSe
 	return
 }
 
+// ValidateUpdateCommitteeSettingsForbiddenResponseBody runs the validations
+// defined on update-committee-settings_Forbidden_response_body
+func ValidateUpdateCommitteeSettingsForbiddenResponseBody(body *UpdateCommitteeSettingsForbiddenResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
 // ValidateUpdateCommitteeSettingsInternalServerErrorResponseBody runs the
 // validations defined on
 // update-committee-settings_InternalServerError_response_body
@@ -10652,6 +10915,62 @@ func ValidateUpdateCommitteeSettingsNotFoundResponseBody(body *UpdateCommitteeSe
 // validations defined on
 // update-committee-settings_ServiceUnavailable_response_body
 func ValidateUpdateCommitteeSettingsServiceUnavailableResponseBody(body *UpdateCommitteeSettingsServiceUnavailableResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateRecordCommitteeReviewBadRequestResponseBody runs the validations
+// defined on record-committee-review_BadRequest_response_body
+func ValidateRecordCommitteeReviewBadRequestResponseBody(body *RecordCommitteeReviewBadRequestResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateRecordCommitteeReviewConflictResponseBody runs the validations
+// defined on record-committee-review_Conflict_response_body
+func ValidateRecordCommitteeReviewConflictResponseBody(body *RecordCommitteeReviewConflictResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateRecordCommitteeReviewForbiddenResponseBody runs the validations
+// defined on record-committee-review_Forbidden_response_body
+func ValidateRecordCommitteeReviewForbiddenResponseBody(body *RecordCommitteeReviewForbiddenResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateRecordCommitteeReviewInternalServerErrorResponseBody runs the
+// validations defined on
+// record-committee-review_InternalServerError_response_body
+func ValidateRecordCommitteeReviewInternalServerErrorResponseBody(body *RecordCommitteeReviewInternalServerErrorResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateRecordCommitteeReviewNotFoundResponseBody runs the validations
+// defined on record-committee-review_NotFound_response_body
+func ValidateRecordCommitteeReviewNotFoundResponseBody(body *RecordCommitteeReviewNotFoundResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateRecordCommitteeReviewServiceUnavailableResponseBody runs the
+// validations defined on
+// record-committee-review_ServiceUnavailable_response_body
+func ValidateRecordCommitteeReviewServiceUnavailableResponseBody(body *RecordCommitteeReviewServiceUnavailableResponseBody) (err error) {
 	if body.Message == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
 	}
