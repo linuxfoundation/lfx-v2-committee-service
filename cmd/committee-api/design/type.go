@@ -466,7 +466,7 @@ func LastReviewedAtAttribute() {
 
 // LastReviewedByAttribute is the DSL attribute for last review user.
 func LastReviewedByAttribute() {
-	dsl.Attribute("last_reviewed_by", dsl.String, "The user ID who last reviewed this committee", func() {
+	dsl.Attribute("last_reviewed_by", dsl.String, "The LF username of the user who last reviewed this committee", func() {
 		dsl.Example("user_id_12345")
 	})
 }
