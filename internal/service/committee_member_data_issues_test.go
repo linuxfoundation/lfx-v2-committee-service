@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -336,9 +337,14 @@ func TestCommitteeWriterOrchestrator_UpdateMember_SharesOrgMemoAcrossFanOut(t *t
 
 // settingsChangingWriter runs onWrite once, just before the first member write reaches storage, to
 // stand in for a settings change that lands between a member write's settings read and its write.
+// afterWrite, when set, runs once just after that first write, to stand in for the settings refresh
+// storing the member's codes before the write re-reads the settings. projections records, for each
+// member update, whether its context was marked as a committee projection.
 type settingsChangingWriter struct {
 	port.CommitteeWriter
-	onWrite func()
+	onWrite     func()
+	afterWrite  func()
+	projections []bool
 }
 
 func (w *settingsChangingWriter) fire() {
@@ -349,14 +355,28 @@ func (w *settingsChangingWriter) fire() {
 	}
 }
 
+func (w *settingsChangingWriter) fireAfter() {
+	if w.afterWrite != nil {
+		afterWrite := w.afterWrite
+		w.afterWrite = nil
+		afterWrite()
+	}
+}
+
 func (w *settingsChangingWriter) CreateMember(ctx context.Context, member *model.CommitteeMember) error {
 	w.fire()
-	return w.CommitteeWriter.CreateMember(ctx, member)
+	err := w.CommitteeWriter.CreateMember(ctx, member)
+	w.fireAfter()
+	return err
 }
 
 func (w *settingsChangingWriter) UpdateMember(ctx context.Context, member *model.CommitteeMember, revision uint64) (*model.CommitteeMember, error) {
 	w.fire()
-	return w.CommitteeWriter.UpdateMember(ctx, member, revision)
+	projection, _ := ctx.Value(constants.AuditProjectionContextID).(bool)
+	w.projections = append(w.projections, projection)
+	updated, err := w.CommitteeWriter.UpdateMember(ctx, member, revision)
+	w.fireAfter()
+	return updated, err
 }
 
 // TestCommitteeWriterOrchestrator_MemberWrite_ReconcilesSettingsChange covers voting being enabled
@@ -366,7 +386,7 @@ func (w *settingsChangingWriter) UpdateMember(ctx context.Context, member *model
 func TestCommitteeWriterOrchestrator_MemberWrite_ReconcilesSettingsChange(t *testing.T) {
 	want := []string{model.DataIssueOrganizationMissing}
 
-	setup := func(t *testing.T) (*committeeWriterOrchestrator, *mock.MockRepository) {
+	setup := func(t *testing.T) (*committeeWriterOrchestrator, *mock.MockRepository, *settingsChangingWriter) {
 		t.Helper()
 		repo := mock.NewMockRepository()
 		repo.ClearAll()
@@ -389,17 +409,21 @@ func TestCommitteeWriterOrchestrator_MemberWrite_ReconcilesSettingsChange(t *tes
 			b2bOrgResolver:     mock.NewMockB2BOrgResolver(liveOrgSFID),
 			userReader:         &writerTestUserReader{usernames: map[string]string{"first.last@example.com": "first-last"}},
 		}
-		return orchestrator, repo
+		return orchestrator, repo, writer
 	}
-
-	t.Run("update", func(t *testing.T) {
-		orchestrator, repo := setup(t)
+	addMember := func(t *testing.T, repo *mock.MockRepository) {
+		t.Helper()
 		repo.AddCommitteeMember(dataIssuesCommitteeUID, &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
 			UID: "member-data-issues", CommitteeUID: dataIssuesCommitteeUID,
 			Email: "first.last@example.com", Username: "first-last", FirstName: "First", LastName: "Last",
 			Organization: model.CommitteeMemberOrganization{ID: liveOrgSFID},
 			Voting:       model.CommitteeMemberVotingInfo{Status: "Voting Rep"},
 		}})
+	}
+
+	t.Run("update", func(t *testing.T) {
+		orchestrator, repo, writer := setup(t)
+		addMember(t, repo)
 		stored, revision, err := repo.GetMember(context.Background(), "member-data-issues")
 		require.NoError(t, err)
 		update := *stored
@@ -411,10 +435,34 @@ func TestCommitteeWriterOrchestrator_MemberWrite_ReconcilesSettingsChange(t *tes
 		reread, _, err := repo.GetMember(context.Background(), "member-data-issues")
 		require.NoError(t, err)
 		assert.Equal(t, want, reread.DataIssues)
+		assert.Equal(t, []bool{false, true}, writer.projections, "only the derived rewrite is a projection")
+	})
+
+	// The settings refresh stores the member's current codes after the write lands but before the
+	// write re-reads the settings, so the reconcile has nothing to store but must still return them.
+	t.Run("update after the refresh stored the codes", func(t *testing.T) {
+		orchestrator, repo, writer := setup(t)
+		addMember(t, repo)
+		writer.afterWrite = func() {
+			refreshed, revision, err := repo.GetMember(context.Background(), "member-data-issues")
+			require.NoError(t, err)
+			refreshed.DataIssues = slices.Clone(want)
+			_, err = mock.NewMockCommitteeWriter(repo).UpdateMember(context.Background(), refreshed, revision)
+			require.NoError(t, err)
+		}
+		stored, revision, err := repo.GetMember(context.Background(), "member-data-issues")
+		require.NoError(t, err)
+		update := *stored
+		update.Organization = model.CommitteeMemberOrganization{}
+
+		result, err := orchestrator.UpdateMember(context.Background(), &update, revision, false, true)
+		require.NoError(t, err)
+		assert.Equal(t, want, result.DataIssues)
+		assert.Equal(t, []bool{false}, writer.projections, "nothing left to store")
 	})
 
 	t.Run("create", func(t *testing.T) {
-		orchestrator, repo := setup(t)
+		orchestrator, repo, _ := setup(t)
 		created, err := orchestrator.CreateMember(context.Background(), &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
 			CommitteeUID: dataIssuesCommitteeUID,
 			Email:        "first.last@example.com", FirstName: "First", LastName: "Last",

@@ -153,8 +153,11 @@ func (uc *committeeWriterOrchestrator) PublishMemberIndex(ctx context.Context, m
 // write landed and skipped it, so neither stored codes for the current settings. After the write,
 // this re-reads the committee and, when either setting differs from snapshot, recomputes the stored
 // member's settings-dependent codes and stores them under the member's revision, retrying on a
-// revision conflict. It updates member.DataIssues to what it stored so the caller publishes the
-// reconciled codes. A failure is logged and leaves member as written: the write has committed.
+// revision conflict. That write changes only derived data, so it is marked as a committee projection
+// and is not audited as a second mutation. It sets member.DataIssues to the stored codes, both when
+// it wrote them and when the settings refresh already had, so the caller publishes the reconciled
+// codes rather than the ones it computed. A failure is logged and leaves member as written: the
+// write has committed.
 func (uc *committeeWriterOrchestrator) reconcileMemberDataIssues(ctx context.Context, snapshot *model.Committee, member *model.CommitteeMember) {
 	for attempt := 0; ; attempt++ {
 		current, err := LoadCommitteeForDataIssues(ctx, uc.committeeReader, member.CommitteeUID)
@@ -178,9 +181,10 @@ func (uc *committeeWriterOrchestrator) reconcileMemberDataIssues(ctx context.Con
 			return
 		}
 		if !stored.RefreshSettingsDataIssues(current) {
+			member.DataIssues = slices.Clone(stored.DataIssues)
 			return
 		}
-		updated, err := uc.committeeWriter.UpdateMember(ctx, stored, revision)
+		updated, err := uc.committeeWriter.UpdateMember(model.WithCommitteeProjection(ctx), stored, revision)
 		if err != nil {
 			var conflict errs.Conflict
 			if stderrors.As(err, &conflict) {
