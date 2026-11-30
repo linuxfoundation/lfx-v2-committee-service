@@ -374,7 +374,7 @@ Repairs committee members that store a **CDP organization UUID** in `organizatio
 
 Use `--committee-uid` or `--member-uid` to scope via indexed NATS reads instead of the OpenSearch discovery query.
 
-The repair is an internal write: it is not rejected by the committee's organization or voting rules, so clearing an unresolved id on a committee that requires an organization succeeds and leaves the member with an `organization_missing` [data issue](../../docs/indexer-contract.md#data-issues).
+The repair is an internal write: it is not rejected by the committee's organization or voting rules, so clearing an unresolved id on a committee that requires an organization succeeds; the member then has an `organization_missing` [data issue](../../docs/indexer-contract.md#data-issues) unless it still has both an organization name and website.
 
 Tracked in [LFXV2-2647](https://linuxfoundation.atlassian.net/browse/LFXV2-2647).
 

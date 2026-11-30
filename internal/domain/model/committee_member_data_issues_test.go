@@ -55,10 +55,49 @@ func TestCommitteeMember_ComputeDataIssues(t *testing.T) {
 			want:      []string{DataIssueOrganizationMissing, DataIssueVotingStatusMissing},
 		},
 		{
-			name:      "name and website without an id still counts as organization_missing",
+			name:      "name and website without an id count as organization information",
 			committee: dataIssuesCommittee(false, true),
 			member:    dataIssuesMember("", "Example", "https://example.com", ""),
+		},
+		{
+			name:      "name and website without an id satisfy a voting committee's organization requirement",
+			committee: dataIssuesCommittee(true, false),
+			member:    dataIssuesMember("", "Example", "https://example.com", "Voting Rep"),
+		},
+		{
+			name:      "name without a website is organization_missing",
+			committee: dataIssuesCommittee(false, true),
+			member:    dataIssuesMember("", "Example", "", ""),
 			want:      []string{DataIssueOrganizationMissing},
+		},
+		{
+			name:      "website without a name is organization_missing",
+			committee: dataIssuesCommittee(false, true),
+			member:    dataIssuesMember("", "", "https://example.com", ""),
+			want:      []string{DataIssueOrganizationMissing},
+		},
+		{
+			name:      "whitespace-only name and website are organization_missing",
+			committee: dataIssuesCommittee(false, true),
+			member:    dataIssuesMember("", "  ", "\t", ""),
+			want:      []string{DataIssueOrganizationMissing},
+		},
+		{
+			name:      "whitespace-only website with a name is organization_missing",
+			committee: dataIssuesCommittee(false, true),
+			member:    dataIssuesMember("", "Example", "   ", ""),
+			want:      []string{DataIssueOrganizationMissing},
+		},
+		{
+			name:      "whitespace-only id is organization_missing",
+			committee: dataIssuesCommittee(false, true),
+			member:    dataIssuesMember("   ", "", "", ""),
+			want:      []string{DataIssueOrganizationMissing},
+		},
+		{
+			name:      "organization information is not required when the committee has no requirement",
+			committee: dataIssuesCommittee(false, false),
+			member:    dataIssuesMember("", "Example", "", ""),
 		},
 		{
 			name:      "business email required alone does not need a voting status",

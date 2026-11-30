@@ -330,7 +330,7 @@ Bulk member recovery resumes the original member inputs/UID and missing storage 
 
 | Code | Meaning |
 |---|---|
-| `organization_missing` | The committee requires an organization (`enable_voting` or `business_email_required` is on) and the member has no `organization.id`. A name and website without an id still counts. |
+| `organization_missing` | The committee requires an organization (`enable_voting` or `business_email_required` is on) and the member has no usable organization information: neither a non-empty `organization.id` nor both a non-empty `organization.name` and `organization.website`. Values are trimmed, so whitespace-only values count as empty. This is the same test that member create and update validation applies, so a name and website without an id do not count. |
 | `organization_not_member` | `organization.id` is set but does not resolve to a live B2B organization (member-service `b2b_org` lookup), on any committee. Ids that are not SFID-shaped and the v1 placeholder account `0014100001NrJWnAAN` always count. |
 | `voting_status_missing` | The committee has voting enabled and `voting.status` is empty or `None`. |
 
