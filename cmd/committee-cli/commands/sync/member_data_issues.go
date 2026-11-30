@@ -99,10 +99,10 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 	stats.DryRun = rc.DryRun
 	checker := service.NewB2BOrgChecker(rc.B2BOrgResolver)
 	committees := map[string]*model.Committee{}
-	// decidedAgainst records, per committee, each settings snapshot that a member was left unwritten
-	// against: members skipped as current, every member of a dry run, and members store found already
-	// current on its fresh read. Nothing re-reads the settings after those decisions, so a settings
-	// change during the run is caught after the scan.
+	// decidedAgainst records, per committee, each settings snapshot that a member was decided against:
+	// members skipped as current, every member of a dry run, members store found already current on
+	// its fresh read, and members store wrote (as of its post-write check). Nothing re-reads the
+	// settings after those decisions, so a settings change during the run is caught after the scan.
 	decidedAgainst := map[string][]*model.Committee{}
 	lookedUp := map[string]bool{}
 
@@ -256,10 +256,11 @@ func settingsChangedDuringRun(ctx context.Context, rc commands.RunContext, decid
 	return changed
 }
 
-// recordSnapshot adds committee to the snapshots decided against for committeeUID, unless it is
-// already the latest one recorded.
+// recordSnapshot adds committee to the snapshots decided against for committeeUID, unless the latest
+// one recorded has the same settings. store reloads the committee on every call, so comparing
+// pointers would keep one snapshot per member it handles.
 func recordSnapshot(decidedAgainst map[string][]*model.Committee, committeeUID string, committee *model.Committee) {
-	if seen := decidedAgainst[committeeUID]; len(seen) == 0 || seen[len(seen)-1] != committee {
+	if seen := decidedAgainst[committeeUID]; len(seen) == 0 || !service.SameDataIssueSettings(seen[len(seen)-1], committee) {
 		decidedAgainst[committeeUID] = append(seen, committee)
 	}
 }
@@ -290,8 +291,9 @@ func (s *memberDataIssuesSubcommand) committee(ctx context.Context, rc commands.
 // makes that free unless the id changed meanwhile or its earlier lookup failed, in which case --sleep
 // throttles it again. After a write it re-reads the committee and starts
 // over when enable_voting or business_email_required changed meanwhile. A member already current is
-// left unwritten (with reindex, it is re-indexed), and the committee it was found current against is
-// recorded in decidedAgainst, so Run's post-scan check reports a settings change after that read.
+// left unwritten (with reindex, it is re-indexed). The committee a member was found current against,
+// or written against once the post-write check confirms it, is recorded in decidedAgainst, so Run's
+// post-scan check reports a settings change after that read.
 func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunContext, lookup orgLookup,
 	committees map[string]*model.Committee, decidedAgainst map[string][]*model.Committee,
 	memberUID, committeeUID string, reindex bool) error {
@@ -349,6 +351,7 @@ func (s *memberDataIssuesSubcommand) store(ctx context.Context, rc commands.RunC
 			return err
 		}
 		if service.SameDataIssueSettings(committee, current) {
+			recordSnapshot(decidedAgainst, committeeUID, committee)
 			return nil
 		}
 		committees[committeeUID] = current

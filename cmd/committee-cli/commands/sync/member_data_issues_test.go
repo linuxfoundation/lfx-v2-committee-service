@@ -502,3 +502,37 @@ func TestMemberDataIssues_SettingsChangeAfterStoreFindsMemberCurrentFailsTheRun(
 		})
 	}
 }
+
+func TestMemberDataIssues_SettingsChangeAfterWriteCheckFailsTheRun(t *testing.T) {
+	// The scan, store's fresh read and its post-write check all read voting on, so the member is
+	// written with voting_status_missing. Voting is disabled before the post-scan check.
+	r := &votingSequenceReader{
+		mockReader: &mockReader{
+			bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1"}},
+			settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}},
+			members:  map[string][]*model.CommitteeMember{"c1": {dataIssuesCLIMember("no-status", "c1", dataIssuesLiveOrg, "")}},
+		},
+		votingByRead: []bool{true, true, true, false},
+	}
+	mw := &mockMemberWriter{}
+	_, err := runMemberDataIssues(t, r, mw, "--dry-run=false", "--member-uid", "no-status")
+	var unavailable errors.ServiceUnavailable
+	require.ErrorAs(t, err, &unavailable, "the member written against voting-on settings is not reported current")
+	assert.Contains(t, err.Error(), "--committee-uid for: c1")
+	require.Len(t, mw.updated, 1)
+	assert.Equal(t, []string{model.DataIssueVotingStatusMissing}, mw.updated[0].DataIssues)
+}
+
+func TestRecordSnapshot_KeepsOnePerSettingsChange(t *testing.T) {
+	committee := func(voting bool) *model.Committee {
+		return &model.Committee{CommitteeBase: model.CommitteeBase{UID: "c1", EnableVoting: voting}}
+	}
+	decidedAgainst := map[string][]*model.Committee{}
+	for _, voting := range []bool{true, true, true, false, false, true} {
+		recordSnapshot(decidedAgainst, "c1", committee(voting))
+	}
+	require.Len(t, decidedAgainst["c1"], 3, "fresh reads with the same settings add no snapshot")
+	assert.True(t, decidedAgainst["c1"][0].EnableVoting)
+	assert.False(t, decidedAgainst["c1"][1].EnableVoting)
+	assert.True(t, decidedAgainst["c1"][2].EnableVoting)
+}
