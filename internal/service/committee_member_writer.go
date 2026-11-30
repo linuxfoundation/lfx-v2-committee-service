@@ -330,6 +330,8 @@ func (uc *committeeWriterOrchestrator) createMemberIn(ctx context.Context, membe
 		return nil, errCreate
 	}
 
+	uc.reconcileMemberDataIssues(ctx, fullCommittee, member)
+
 	slog.DebugContext(ctx, "committee member created successfully",
 		"committee_uid", member.CommitteeUID,
 		"member_uid", member.UID,
@@ -624,6 +626,7 @@ func (uc *committeeWriterOrchestrator) UpdateMember(ctx context.Context, member 
 
 	// Use the returned member from storage (which may have been modified)
 	member = updatedMember
+	uc.reconcileMemberDataIssues(ctx, fullCommittee, member)
 
 	slog.DebugContext(ctx, "committee member updated successfully",
 		"member_uid", member.UID,

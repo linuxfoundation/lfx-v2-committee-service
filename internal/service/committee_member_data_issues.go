@@ -8,6 +8,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
@@ -144,6 +145,56 @@ func (uc *committeeWriterOrchestrator) PublishMemberIndex(ctx context.Context, m
 		return errs.NewUnexpected("failed to build member indexer message", err)
 	}
 	return uc.committeePublisher.Indexer(ctx, constants.IndexCommitteeMemberSubject, built, false)
+}
+
+// reconcileMemberDataIssues closes the race between a member write and a change to enable_voting or
+// business_email_required. The write computed member's data issues against snapshot, read before the
+// write. If a setting changed in between, the settings refresh may have listed the member before the
+// write landed and skipped it, so neither stored codes for the current settings. After the write,
+// this re-reads the committee and, when either setting differs from snapshot, recomputes the stored
+// member's settings-dependent codes and stores them under the member's revision, retrying on a
+// revision conflict. It updates member.DataIssues to what it stored so the caller publishes the
+// reconciled codes. A failure is logged and leaves member as written: the write has committed.
+func (uc *committeeWriterOrchestrator) reconcileMemberDataIssues(ctx context.Context, snapshot *model.Committee, member *model.CommitteeMember) {
+	for attempt := 0; ; attempt++ {
+		current, err := LoadCommitteeForDataIssues(ctx, uc.committeeReader, member.CommitteeUID)
+		if err != nil {
+			slog.WarnContext(ctx, "failed to re-read committee settings after member write; data issues may be stale",
+				"error", err, "member_uid", member.UID, "committee_uid", member.CommitteeUID)
+			return
+		}
+		if sameDataIssueSettings(snapshot, current) {
+			return
+		}
+		if attempt == maxDataIssueRefreshAttempts {
+			slog.WarnContext(ctx, "member data issues not reconciled after repeated conflicts or settings changes",
+				"member_uid", member.UID, "committee_uid", member.CommitteeUID)
+			return
+		}
+		stored, revision, err := uc.committeeReader.GetMember(ctx, member.UID)
+		if err != nil {
+			slog.WarnContext(ctx, "failed to re-read member after a settings change; data issues may be stale",
+				"error", err, "member_uid", member.UID, "committee_uid", member.CommitteeUID)
+			return
+		}
+		if !stored.RefreshSettingsDataIssues(current) {
+			return
+		}
+		updated, err := uc.committeeWriter.UpdateMember(ctx, stored, revision)
+		if err != nil {
+			var conflict errs.Conflict
+			if stderrors.As(err, &conflict) {
+				continue
+			}
+			slog.WarnContext(ctx, "failed to store member data issues after a settings change",
+				"error", err, "member_uid", member.UID, "committee_uid", member.CommitteeUID)
+			return
+		}
+		slog.InfoContext(ctx, "committee settings changed during member write; data issues recomputed",
+			"member_uid", member.UID, "committee_uid", member.CommitteeUID)
+		member.DataIssues = slices.Clone(updated.DataIssues)
+		snapshot = current
+	}
 }
 
 // committeeSettingsReader is the part of a committee reader that LoadCommitteeForDataIssues needs.

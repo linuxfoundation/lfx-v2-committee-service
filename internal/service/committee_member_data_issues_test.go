@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/infrastructure/mock"
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
 	errs "github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
@@ -331,4 +332,99 @@ func TestCommitteeWriterOrchestrator_UpdateMember_SharesOrgMemoAcrossFanOut(t *t
 	_, err := orchestrator.UpdateMember(context.Background(), memberWriter.members["member-data-issues"], 1, false, true)
 	require.NoError(t, err)
 	assert.Equal(t, 2, resolver.CallCount(liveOrgSFID), "a plain update still checks the id")
+}
+
+// settingsChangingWriter runs onWrite once, just before the first member write reaches storage, to
+// stand in for a settings change that lands between a member write's settings read and its write.
+type settingsChangingWriter struct {
+	port.CommitteeWriter
+	onWrite func()
+}
+
+func (w *settingsChangingWriter) fire() {
+	if w.onWrite != nil {
+		onWrite := w.onWrite
+		w.onWrite = nil
+		onWrite()
+	}
+}
+
+func (w *settingsChangingWriter) CreateMember(ctx context.Context, member *model.CommitteeMember) error {
+	w.fire()
+	return w.CommitteeWriter.CreateMember(ctx, member)
+}
+
+func (w *settingsChangingWriter) UpdateMember(ctx context.Context, member *model.CommitteeMember, revision uint64) (*model.CommitteeMember, error) {
+	w.fire()
+	return w.CommitteeWriter.UpdateMember(ctx, member, revision)
+}
+
+// TestCommitteeWriterOrchestrator_MemberWrite_ReconcilesSettingsChange covers voting being enabled
+// after a member write read the settings but before it stored the member. The voting-on refresh can
+// list the member before the write lands and skip it, so the write itself must recompute the codes
+// against the current settings.
+func TestCommitteeWriterOrchestrator_MemberWrite_ReconcilesSettingsChange(t *testing.T) {
+	want := []string{model.DataIssueOrganizationMissing}
+
+	setup := func(t *testing.T) (*committeeWriterOrchestrator, *mock.MockRepository) {
+		t.Helper()
+		repo := mock.NewMockRepository()
+		repo.ClearAll()
+		committee := func(enableVoting bool) *model.Committee {
+			return &model.Committee{
+				CommitteeBase:     model.CommitteeBase{UID: dataIssuesCommitteeUID, Name: "Committee", Category: "Board", EnableVoting: enableVoting},
+				CommitteeSettings: &model.CommitteeSettings{UID: dataIssuesCommitteeUID},
+			}
+		}
+		repo.AddCommittee(committee(false))
+		writer := &settingsChangingWriter{
+			CommitteeWriter: mock.NewMockCommitteeWriter(repo),
+			onWrite:         func() { repo.AddCommittee(committee(true)) },
+		}
+		orchestrator := &committeeWriterOrchestrator{
+			committeeReader:    mock.NewMockCommitteeReader(repo),
+			committeeWriter:    writer,
+			committeePublisher: mock.NewMockCommitteePublisher(),
+			projectRetriever:   mock.NewMockProjectRetriever(repo),
+			b2bOrgResolver:     mock.NewMockB2BOrgResolver(liveOrgSFID),
+			userReader:         &writerTestUserReader{usernames: map[string]string{"first.last@example.com": "first-last"}},
+		}
+		return orchestrator, repo
+	}
+
+	t.Run("update", func(t *testing.T) {
+		orchestrator, repo := setup(t)
+		repo.AddCommitteeMember(dataIssuesCommitteeUID, &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+			UID: "member-data-issues", CommitteeUID: dataIssuesCommitteeUID,
+			Email: "first.last@example.com", Username: "first-last", FirstName: "First", LastName: "Last",
+			Organization: model.CommitteeMemberOrganization{ID: liveOrgSFID},
+			Voting:       model.CommitteeMemberVotingInfo{Status: "Voting Rep"},
+		}})
+		stored, revision, err := repo.GetMember(context.Background(), "member-data-issues")
+		require.NoError(t, err)
+		update := *stored
+		update.Organization = model.CommitteeMemberOrganization{}
+
+		result, err := orchestrator.UpdateMember(context.Background(), &update, revision, false, true)
+		require.NoError(t, err)
+		assert.Equal(t, want, result.DataIssues)
+		reread, _, err := repo.GetMember(context.Background(), "member-data-issues")
+		require.NoError(t, err)
+		assert.Equal(t, want, reread.DataIssues)
+	})
+
+	t.Run("create", func(t *testing.T) {
+		orchestrator, repo := setup(t)
+		created, err := orchestrator.CreateMember(context.Background(), &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+			CommitteeUID: dataIssuesCommitteeUID,
+			Email:        "first.last@example.com", FirstName: "First", LastName: "Last",
+			Organization: model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"},
+			Voting:       model.CommitteeMemberVotingInfo{Status: "Voting Rep"},
+		}}, false, true)
+		require.NoError(t, err)
+		assert.Equal(t, want, created.DataIssues)
+		reread, _, err := repo.GetMember(context.Background(), created.UID)
+		require.NoError(t, err)
+		assert.Equal(t, want, reread.DataIssues)
+	})
 }
