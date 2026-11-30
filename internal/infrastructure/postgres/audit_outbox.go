@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
 	errs "github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
 	indexertypes "github.com/linuxfoundation/lfx-v2-indexer-service/pkg/types"
 )
@@ -88,16 +89,18 @@ func (s *Store) insertAuditEvent(ctx context.Context, record port.CommitteeAudit
 		}
 	}
 	query := `INSERT INTO committee_audit_outbox
-		(event_id, object_type, object_id, resource_revision, payload, origin)
-		VALUES ($1, $2, $3, $4, $5, $6)`
+		(event_id, object_type, object_id, resource_revision, payload, origin, review_action)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`
 	if envelope.Audit.Origin == indexertypes.AuditOriginBackfill {
 		// Retrying a frozen bootstrap operation retains its delivery status;
 		// changed immutable bytes under that identity are a conflict.
 		query += ` ON CONFLICT (event_id) DO UPDATE SET event_id = EXCLUDED.event_id
 			WHERE committee_audit_outbox.payload = EXCLUDED.payload`
 	}
+	reviewAction, _ := ctx.Value(constants.ReviewActionContextID).(bool)
+	reviewAction = reviewAction && record.ObjectType == model.ResourceCommitteeSettings && origin == indexertypes.AuditOriginMutation
 	tag, err := s.db().Exec(ctx, query, envelope.Audit.EventID, string(record.ObjectType),
-		envelope.IndexingConfig.ObjectID, int64(envelope.Audit.ResourceRevision), payload, string(envelope.Audit.Origin))
+		envelope.IndexingConfig.ObjectID, int64(envelope.Audit.ResourceRevision), payload, string(envelope.Audit.Origin), reviewAction)
 	if _, conflict := uniqueViolation(err); conflict {
 		return errs.NewConflict("committee audit event identity or revision already exists")
 	}
@@ -124,11 +127,12 @@ func (s *Store) DeliverNextAuditEvent(ctx context.Context, deliver func(context.
 	var deliveryErr error
 	err := s.withTx(ctx, func(tx pgx.Tx) error {
 		var eventID, objectType string
+		var reviewAction bool
 		var payload []byte
-		err := tx.QueryRow(ctx, `SELECT event_id, object_type, payload FROM committee_audit_outbox
+		err := tx.QueryRow(ctx, `SELECT event_id, object_type, payload, review_action FROM committee_audit_outbox
 			WHERE broker_delivered_at IS NULL AND next_attempt_at <= clock_timestamp()
 			ORDER BY next_attempt_at, captured_at, event_id
-			FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&eventID, &objectType, &payload)
+			FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&eventID, &objectType, &payload, &reviewAction)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -149,6 +153,7 @@ func (s *Store) DeliverNextAuditEvent(ctx context.Context, deliver func(context.
 				}
 			}
 			deliveryCtx, cancel := context.WithTimeout(ctx, budget)
+			deliveryCtx = context.WithValue(deliveryCtx, constants.ReviewOutboxDeliveryContextID, reviewAction)
 			deliveryErr = deliver(deliveryCtx, model.ResourceType(objectType), message)
 			cancel()
 		}

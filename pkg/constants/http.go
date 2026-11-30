@@ -26,6 +26,12 @@ const (
 	// InternalMemberWriteContextID marks a member update made by the service itself, not a caller.
 	// It must never be populated from request headers or payloads.
 	InternalMemberWriteContextID
+	// ReviewActionContextID is set only by the authenticated review action so
+	// PostgreSQL marks its audit outbox row for a durable reverse-sync handoff.
+	ReviewActionContextID
+	// ReviewOutboxDeliveryContextID carries the source row's review-action
+	// marker inside the relay transaction; it is not request-controlled.
+	ReviewOutboxDeliveryContextID
 )
 
 type contextPrincipal string

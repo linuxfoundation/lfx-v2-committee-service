@@ -907,6 +907,7 @@ func EncodeUpdateCommitteeSettingsRequest(encoder func(*http.Request) goahttp.En
 // DecodeUpdateCommitteeSettingsResponse may return the following errors:
 //   - "BadRequest" (type *committeeservice.BadRequestError): http.StatusBadRequest
 //   - "Conflict" (type *committeeservice.ConflictError): http.StatusConflict
+//   - "Forbidden" (type *committeeservice.ForbiddenError): http.StatusForbidden
 //   - "InternalServerError" (type *committeeservice.InternalServerError): http.StatusInternalServerError
 //   - "NotFound" (type *committeeservice.NotFoundError): http.StatusNotFound
 //   - "ServiceUnavailable" (type *committeeservice.ServiceUnavailableError): http.StatusServiceUnavailable
@@ -969,6 +970,20 @@ func DecodeUpdateCommitteeSettingsResponse(decoder func(*http.Response) goahttp.
 				return nil, goahttp.ErrValidationError("committee-service", "update-committee-settings", err)
 			}
 			return nil, NewUpdateCommitteeSettingsConflict(&body)
+		case http.StatusForbidden:
+			var (
+				body UpdateCommitteeSettingsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "update-committee-settings", err)
+			}
+			err = ValidateUpdateCommitteeSettingsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "update-committee-settings", err)
+			}
+			return nil, NewUpdateCommitteeSettingsForbidden(&body)
 		case http.StatusInternalServerError:
 			var (
 				body UpdateCommitteeSettingsInternalServerErrorResponseBody
@@ -1014,6 +1029,195 @@ func DecodeUpdateCommitteeSettingsResponse(decoder func(*http.Response) goahttp.
 		default:
 			body, _ := io.ReadAll(resp.Body)
 			return nil, goahttp.ErrInvalidResponse("committee-service", "update-committee-settings", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildRecordCommitteeReviewRequest instantiates a HTTP request object with
+// method and path set to call the "committee-service" service
+// "record-committee-review" endpoint
+func (c *Client) BuildRecordCommitteeReviewRequest(ctx context.Context, v any) (*http.Request, error) {
+	var (
+		uid string
+	)
+	{
+		p, ok := v.(*committeeservice.RecordCommitteeReviewPayload)
+		if !ok {
+			return nil, goahttp.ErrInvalidType("committee-service", "record-committee-review", "*committeeservice.RecordCommitteeReviewPayload", v)
+		}
+		if p.UID != nil {
+			uid = *p.UID
+		}
+	}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: RecordCommitteeReviewCommitteeServicePath(uid)}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("committee-service", "record-committee-review", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeRecordCommitteeReviewRequest returns an encoder for requests sent to
+// the committee-service record-committee-review server.
+func EncodeRecordCommitteeReviewRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*committeeservice.RecordCommitteeReviewPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("committee-service", "record-committee-review", "*committeeservice.RecordCommitteeReviewPayload", v)
+		}
+		if p.BearerToken != nil {
+			head := *p.BearerToken
+			if !strings.Contains(head, " ") {
+				req.Header.Set("Authorization", "Bearer "+head)
+			} else {
+				req.Header.Set("Authorization", head)
+			}
+		}
+		{
+			head := p.IfMatch
+			req.Header.Set("If-Match", head)
+		}
+		values := req.URL.Query()
+		if p.Version != nil {
+			values.Add("v", *p.Version)
+		}
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeRecordCommitteeReviewResponse returns a decoder for responses returned
+// by the committee-service record-committee-review endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeRecordCommitteeReviewResponse may return the following errors:
+//   - "BadRequest" (type *committeeservice.BadRequestError): http.StatusBadRequest
+//   - "Conflict" (type *committeeservice.ConflictError): http.StatusConflict
+//   - "Forbidden" (type *committeeservice.ForbiddenError): http.StatusForbidden
+//   - "InternalServerError" (type *committeeservice.InternalServerError): http.StatusInternalServerError
+//   - "NotFound" (type *committeeservice.NotFoundError): http.StatusNotFound
+//   - "ServiceUnavailable" (type *committeeservice.ServiceUnavailableError): http.StatusServiceUnavailable
+//   - error: internal error
+func DecodeRecordCommitteeReviewResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body RecordCommitteeReviewResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "record-committee-review", err)
+			}
+			err = ValidateRecordCommitteeReviewResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "record-committee-review", err)
+			}
+			res := NewRecordCommitteeReviewCommitteeSettingsWithReadonlyAttributesOK(&body)
+			return res, nil
+		case http.StatusBadRequest:
+			var (
+				body RecordCommitteeReviewBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "record-committee-review", err)
+			}
+			err = ValidateRecordCommitteeReviewBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "record-committee-review", err)
+			}
+			return nil, NewRecordCommitteeReviewBadRequest(&body)
+		case http.StatusConflict:
+			var (
+				body RecordCommitteeReviewConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "record-committee-review", err)
+			}
+			err = ValidateRecordCommitteeReviewConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "record-committee-review", err)
+			}
+			return nil, NewRecordCommitteeReviewConflict(&body)
+		case http.StatusForbidden:
+			var (
+				body RecordCommitteeReviewForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "record-committee-review", err)
+			}
+			err = ValidateRecordCommitteeReviewForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "record-committee-review", err)
+			}
+			return nil, NewRecordCommitteeReviewForbidden(&body)
+		case http.StatusInternalServerError:
+			var (
+				body RecordCommitteeReviewInternalServerErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "record-committee-review", err)
+			}
+			err = ValidateRecordCommitteeReviewInternalServerErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "record-committee-review", err)
+			}
+			return nil, NewRecordCommitteeReviewInternalServerError(&body)
+		case http.StatusNotFound:
+			var (
+				body RecordCommitteeReviewNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "record-committee-review", err)
+			}
+			err = ValidateRecordCommitteeReviewNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "record-committee-review", err)
+			}
+			return nil, NewRecordCommitteeReviewNotFound(&body)
+		case http.StatusServiceUnavailable:
+			var (
+				body RecordCommitteeReviewServiceUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "record-committee-review", err)
+			}
+			err = ValidateRecordCommitteeReviewServiceUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "record-committee-review", err)
+			}
+			return nil, NewRecordCommitteeReviewServiceUnavailable(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("committee-service", "record-committee-review", resp.StatusCode, string(body))
 		}
 	}
 }

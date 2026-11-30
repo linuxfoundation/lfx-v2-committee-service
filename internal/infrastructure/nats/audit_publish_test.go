@@ -99,3 +99,23 @@ func TestNATSClient_PublishCommitteeAuditEvent(t *testing.T) {
 		assert.NotContains(t, err.Error(), "secret-token")
 	})
 }
+
+func TestNATSClient_PublishCommitteeReviewRecorded(t *testing.T) {
+	ctx := context.Background()
+	js := startJetStreamTestServer(t)
+	stream, err := js.CreateStream(ctx, jetstream.StreamConfig{Name: "review-publish-test", Subjects: []string{constants.CommitteeReviewRecordedSubject}})
+	require.NoError(t, err)
+	client := &NATSClient{conn: js.Conn()}
+	event := &model.CommitteeReviewRecordedEvent{EventID: "review-event-1", EventType: "committee_settings.updated"}
+	event.Data.CommitteeUID = "committee-1"
+	event.Data.UpdatedBy = "first-last"
+	require.NoError(t, client.PublishCommitteeReviewRecorded(ctx, event))
+	stored, err := stream.GetMsg(ctx, 1)
+	require.NoError(t, err, "review handoff must be durably readable after PubAck")
+	var got model.CommitteeReviewRecordedEvent
+	require.NoError(t, json.Unmarshal(stored.Data, &got))
+	assert.Equal(t, event.EventID, got.EventID)
+	assert.Equal(t, event.Data.UpdatedBy, got.Data.UpdatedBy)
+	require.NoError(t, js.DeleteStream(ctx, "review-publish-test"))
+	require.Error(t, client.PublishCommitteeReviewRecorded(ctx, event), "without the stream the outbox must retry")
+}

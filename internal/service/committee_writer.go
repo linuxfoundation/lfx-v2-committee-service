@@ -822,6 +822,19 @@ func (uc *committeeWriterOrchestrator) UpdateSettings(ctx context.Context, setti
 	settings.UID = existingSettings.UID
 	settings.CreatedAt = existingSettings.CreatedAt
 	settings.UpdatedAt = time.Now().UTC()
+	// An omitted review field must not erase the last attestation during an
+	// unrelated settings update. Each field is independently optional.
+	if settings.LastReviewedBy != nil && *settings.LastReviewedBy == "" && settings.LastReviewedAt == nil {
+		// The API accepts this clear marker only from the verified v1 importer.
+		settings.LastReviewedBy = nil
+	} else {
+		if settings.LastReviewedAt == nil {
+			settings.LastReviewedAt = existingSettings.LastReviewedAt
+		}
+		if settings.LastReviewedBy == nil {
+			settings.LastReviewedBy = existingSettings.LastReviewedBy
+		}
+	}
 
 	// Preserve writers/auditors from existing settings when the caller omits
 	// them (nil = field not sent). An explicit empty slice (non-nil, len 0)

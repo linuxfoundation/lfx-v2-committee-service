@@ -22,7 +22,21 @@ This service contains the following API endpoints:
 
 - `/committees/{uid}/settings`
   - `GET`: retrieve committee settings by committee UID (includes sensitive data like writers, auditors, business email requirements)
-  - `PUT`: update committee settings
+  - `PUT`: update committee settings; ordinary callers cannot change review metadata
+
+  Review metadata is not accepted on committee creation. On settings PUT, omitted
+  or unchanged `last_reviewed_at`/`last_reviewed_by` preserve the existing pair.
+  Changed values from an ordinary settings caller are rejected. An X-Sync request
+  from the exact `COMMITTEE_REVIEW_IMPORT_PRINCIPAL` M2M principal may import a
+  historical pair, including LF usernames with spaces. That principal is empty
+  by default, disabling imports. The trusted importer alone may clear a pair
+  by sending an empty `last_reviewed_by` and omitting `last_reviewed_at`.
+
+- `POST /committees/{uid}/review`: record a new committee review with `If-Match`.
+  The service stamps the verified human token principal (LF username) and
+  current server time; callers cannot impersonate another reviewer or backdate
+  the review. Impersonated users and M2M tokens cannot use this action. It
+  retains the review pair in the same committee settings resource.
 
 - `/committees/{uid}/members`
   - `POST`: add a new member to a committee (requires email and other member details)

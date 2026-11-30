@@ -23,6 +23,7 @@ type Client struct {
 	DeleteCommitteeEndpoint            goa.Endpoint
 	GetCommitteeSettingsEndpoint       goa.Endpoint
 	UpdateCommitteeSettingsEndpoint    goa.Endpoint
+	RecordCommitteeReviewEndpoint      goa.Endpoint
 	ReadyzEndpoint                     goa.Endpoint
 	LivezEndpoint                      goa.Endpoint
 	CreateCommitteeMemberEndpoint      goa.Endpoint
@@ -69,7 +70,7 @@ type Client struct {
 
 // NewClient initializes a "committee-service" service client given the
 // endpoints.
-func NewClient(createCommittee, getCommitteeBase, updateCommitteeBase, deleteCommittee, getCommitteeSettings, updateCommitteeSettings, readyz, livez, createCommitteeMember, bulkCreateCommitteeMembers, getCommitteeMember, listCommitteeMembers, getOrgCommitteeSeats, reassignOrgCommitteeSeat, updateCommitteeMember, deleteCommitteeMember, getInvite, createInvite, revokeInvite, acceptInvite, declineInvite, getApplication, submitApplication, approveApplication, rejectApplication, withdrawApplication, joinCommittee, leaveCommittee, getCommitteeLink, listCommitteeLinks, createCommitteeLink, updateCommitteeLink, deleteCommitteeLink, getCommitteeLinkFolder, listCommitteeLinkFolders, createCommitteeLinkFolder, updateCommitteeLinkFolder, deleteCommitteeLinkFolder, uploadCommitteeDocument, getCommitteeDocument, downloadCommitteeDocument, updateCommitteeDocument, deleteCommitteeDocument, getCurrentWeeklyBrief, generateWeeklyBrief, previewGenerateWeeklyBrief, updateCurrentWeeklyBrief, shareWeeklyBriefToChat goa.Endpoint) *Client {
+func NewClient(createCommittee, getCommitteeBase, updateCommitteeBase, deleteCommittee, getCommitteeSettings, updateCommitteeSettings, recordCommitteeReview, readyz, livez, createCommitteeMember, bulkCreateCommitteeMembers, getCommitteeMember, listCommitteeMembers, getOrgCommitteeSeats, reassignOrgCommitteeSeat, updateCommitteeMember, deleteCommitteeMember, getInvite, createInvite, revokeInvite, acceptInvite, declineInvite, getApplication, submitApplication, approveApplication, rejectApplication, withdrawApplication, joinCommittee, leaveCommittee, getCommitteeLink, listCommitteeLinks, createCommitteeLink, updateCommitteeLink, deleteCommitteeLink, getCommitteeLinkFolder, listCommitteeLinkFolders, createCommitteeLinkFolder, updateCommitteeLinkFolder, deleteCommitteeLinkFolder, uploadCommitteeDocument, getCommitteeDocument, downloadCommitteeDocument, updateCommitteeDocument, deleteCommitteeDocument, getCurrentWeeklyBrief, generateWeeklyBrief, previewGenerateWeeklyBrief, updateCurrentWeeklyBrief, shareWeeklyBriefToChat goa.Endpoint) *Client {
 	return &Client{
 		CreateCommitteeEndpoint:            createCommittee,
 		GetCommitteeBaseEndpoint:           getCommitteeBase,
@@ -77,6 +78,7 @@ func NewClient(createCommittee, getCommitteeBase, updateCommitteeBase, deleteCom
 		DeleteCommitteeEndpoint:            deleteCommittee,
 		GetCommitteeSettingsEndpoint:       getCommitteeSettings,
 		UpdateCommitteeSettingsEndpoint:    updateCommitteeSettings,
+		RecordCommitteeReviewEndpoint:      recordCommitteeReview,
 		ReadyzEndpoint:                     readyz,
 		LivezEndpoint:                      livez,
 		CreateCommitteeMemberEndpoint:      createCommitteeMember,
@@ -210,12 +212,32 @@ func (c *Client) GetCommitteeSettings(ctx context.Context, p *GetCommitteeSettin
 //   - "BadRequest" (type *BadRequestError): Bad request
 //   - "NotFound" (type *NotFoundError): Resource not found
 //   - "Conflict" (type *ConflictError): Conflict
+//   - "Forbidden" (type *ForbiddenError): Review imports require a trusted service identity
 //   - "InternalServerError" (type *InternalServerError): Internal server error
 //   - "ServiceUnavailable" (type *ServiceUnavailableError): Service unavailable
 //   - error: internal error
 func (c *Client) UpdateCommitteeSettings(ctx context.Context, p *UpdateCommitteeSettingsPayload) (res *CommitteeSettingsWithReadonlyAttributes, err error) {
 	var ires any
 	ires, err = c.UpdateCommitteeSettingsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*CommitteeSettingsWithReadonlyAttributes), nil
+}
+
+// RecordCommitteeReview calls the "record-committee-review" endpoint of the
+// "committee-service" service.
+// RecordCommitteeReview may return the following errors:
+//   - "BadRequest" (type *BadRequestError): Bad request
+//   - "NotFound" (type *NotFoundError): Resource not found
+//   - "Conflict" (type *ConflictError): Conflict
+//   - "Forbidden" (type *ForbiddenError): A verified human reviewer is required
+//   - "InternalServerError" (type *InternalServerError): Internal server error
+//   - "ServiceUnavailable" (type *ServiceUnavailableError): Service unavailable
+//   - error: internal error
+func (c *Client) RecordCommitteeReview(ctx context.Context, p *RecordCommitteeReviewPayload) (res *CommitteeSettingsWithReadonlyAttributes, err error) {
+	var ires any
+	ires, err = c.RecordCommitteeReviewEndpoint(ctx, p)
 	if err != nil {
 		return
 	}

@@ -157,6 +157,9 @@ Rules for adding a migration:
 - Keep it **additive** (new tables, columns, indexes). The previous release keeps running against the
   shared database while a new one migrates it, so a migration must not break the old code.
 - Give it a `-- +goose Down` section that reverses it exactly. The tests apply every down and up.
+  Exception: `00008` keeps `committee_audit_outbox.review_action` on rollback, like `00006`, so
+  retained outbox rows keep their review-action provenance; its Up uses `ADD COLUMN IF NOT EXISTS`
+  so reapplying it is safe.
 - Once a table holds data, build indexes with `CREATE INDEX CONCURRENTLY` in a migration marked
   `-- +goose NO TRANSACTION`; a plain `CREATE INDEX` is only safe on the empty tables of the first
   migrations.

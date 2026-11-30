@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
 	indexertypes "github.com/linuxfoundation/lfx-v2-indexer-service/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +45,42 @@ func capturedAuditEnvelopes(t *testing.T, s *Store) []*indexertypes.IndexerMessa
 }
 
 func TestNewAuditedStore(t *testing.T) {
+	t.Run("review action marker commits atomically with settings and audit", func(t *testing.T) {
+		plain := newTestStore(t)
+		s := NewAuditedStore(plain.pool)
+		ctx := auditContext(t)
+		require.NoError(t, s.Create(ctx, testCommittee("committee-1", "project-1", "Group")))
+		settings, revision, err := s.GetSettings(ctx, "committee-1")
+		require.NoError(t, err)
+		stamp, reviewer := "2026-11-06T12:00:00Z", "first-last"
+		settings.LastReviewedAt, settings.LastReviewedBy = &stamp, &reviewer
+		reviewCtx := context.WithValue(ctx, constants.ReviewActionContextID, true)
+		require.NoError(t, s.UpdateSetting(reviewCtx, settings, revision))
+		var eventID string
+		require.NoError(t, s.pool.QueryRow(ctx, `SELECT event_id FROM committee_audit_outbox
+			WHERE object_type = 'committee_settings' ORDER BY captured_at DESC LIMIT 1`).Scan(&eventID))
+		var marked bool
+		require.NoError(t, s.pool.QueryRow(ctx, "SELECT review_action FROM committee_audit_outbox WHERE event_id = $1", eventID).Scan(&marked))
+		require.True(t, marked)
+		require.Error(t, s.UpdateSetting(reviewCtx, settings, revision), "stale revision must not create another marked event")
+		var count int
+		require.NoError(t, s.pool.QueryRow(ctx, "SELECT count(*) FROM committee_audit_outbox WHERE review_action").Scan(&count))
+		require.Equal(t, 1, count)
+		var observedMarker bool
+		for i := 0; i < 3; i++ {
+			found, err := s.DeliverNextAuditEvent(ctx, func(deliveryCtx context.Context, _ model.ResourceType, _ *indexertypes.MessageV2) error {
+				marked, _ := deliveryCtx.Value(constants.ReviewOutboxDeliveryContextID).(bool)
+				observedMarker = observedMarker || marked
+				return nil
+			})
+			require.NoError(t, err)
+			if !found {
+				break
+			}
+		}
+		require.True(t, observedMarker, "the relay must receive the locked source-row marker")
+	})
+
 	t.Run("a lagging source sequence cannot commit an unaudited update", func(t *testing.T) {
 		plain := newTestStore(t)
 		ctx := auditContext(t)

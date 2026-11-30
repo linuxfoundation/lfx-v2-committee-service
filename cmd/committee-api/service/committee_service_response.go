@@ -94,17 +94,11 @@ func (s *committeeServicesrvc) convertPayloadToSettings(p *committeeservice.Crea
 	settings := &model.CommitteeSettings{
 		BusinessEmailRequired:         p.BusinessEmailRequired,
 		ChatWebhookURL:                p.ChatWebhookURL,
-		LastReviewedBy:                p.LastReviewedBy,
 		Writers:                       convertPayloadUsersToModel(p.Writers, nil),
 		Auditors:                      convertPayloadUsersToModel(p.Auditors, nil),
 		ShowMeetingAttendees:          p.ShowMeetingAttendees,
 		MembersCanViewSocialListening: p.MembersCanViewSocialListening,
 		MemberVisibility:              p.MemberVisibility,
-	}
-
-	// Handle LastReviewedAt - GOA validates format via Pattern constraint
-	if p.LastReviewedAt != nil && *p.LastReviewedAt != "" {
-		settings.LastReviewedAt = p.LastReviewedAt
 	}
 
 	return settings

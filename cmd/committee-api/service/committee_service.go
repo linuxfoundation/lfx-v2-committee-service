@@ -25,6 +25,7 @@ import (
 	committeeservice "github.com/linuxfoundation/lfx-v2-committee-service/gen/committee_service"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/infrastructure/postgres"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/service"
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
@@ -102,7 +103,6 @@ func (s *committeeServicesrvc) JWTAuth(ctx context.Context, token string, scheme
 
 // Create Committee
 func (s *committeeServicesrvc) CreateCommittee(ctx context.Context, p *committeeservice.CreateCommitteePayload) (res *committeeservice.CommitteeFullWithReadonlyAttributes, err error) {
-
 	slog.DebugContext(ctx, "committeeService.create-committee",
 		"project_uid", p.ProjectUID,
 		"name", p.Name,
@@ -275,9 +275,18 @@ func (s *committeeServicesrvc) UpdateCommitteeSettings(ctx context.Context, p *c
 	}
 
 	// Fetch existing settings so stored writer/auditor identity can be preserved during conversion.
-	existingSettings, _, errGet := s.committeeReaderOrchestrator.GetSettings(ctx, *p.UID)
+	existingSettings, existingRevision, errGet := s.committeeReaderOrchestrator.GetSettings(ctx, *p.UID)
 	if errGet != nil {
 		return nil, wrapError(ctx, errGet)
+	}
+	if existingRevision != parsedRevision {
+		return nil, wrapError(ctx, errors.NewConflict("committee settings have been modified by another process"))
+	}
+	if (p.LastReviewedBy != nil && *p.LastReviewedBy == "") || reviewFieldsChanged(p.LastReviewedAt, p.LastReviewedBy, existingSettings) {
+		p.LastReviewedAt, p.LastReviewedBy, err = s.resolveReviewWrite(ctx, p.BearerToken, p.XSync, false, p.LastReviewedAt, p.LastReviewedBy)
+		if err != nil {
+			return nil, wrapError(ctx, err)
+		}
 	}
 
 	// Convert payload to domain model, seeding each user from the existing record.
@@ -293,6 +302,46 @@ func (s *committeeServicesrvc) UpdateCommitteeSettings(ctx context.Context, p *c
 	result := s.convertSettingsToResponse(updatedSettings)
 
 	return result, nil
+}
+
+// RecordCommitteeReview stamps a review by the authenticated human. Callers
+// cannot choose a reviewer or backdate it; historical import remains a
+// separately guarded settings PUT for the v1 sync helper.
+func (s *committeeServicesrvc) RecordCommitteeReview(ctx context.Context, p *committeeservice.RecordCommitteeReviewPayload) (*committeeservice.CommitteeSettingsWithReadonlyAttributes, error) {
+	// Same gate that enables audit capture at startup, so the action and the
+	// review-action outbox marker can never disagree about durable storage.
+	if enabled, err := postgres.AuditEnabled(os.Getenv); err != nil || !enabled {
+		return nil, wrapError(ctx, errors.NewServiceUnavailable("durable review recording requires audited PostgreSQL-primary storage"))
+	}
+	if p.UID == nil {
+		return nil, wrapError(ctx, errors.NewValidation("committee uid is required"))
+	}
+	revision, err := etagValidator(&p.IfMatch)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+	at, by, err := s.resolveReviewWrite(ctx, p.BearerToken, false, true, nil, nil)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+	current, currentRevision, err := s.committeeReaderOrchestrator.GetSettings(ctx, *p.UID)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+	// The writer re-checks If-Match, but the cloned snapshot must be that
+	// revision too, or a concurrent update could be overwritten with stale data.
+	if currentRevision != revision {
+		return nil, wrapError(ctx, errors.NewConflict("committee settings have been modified by another process"))
+	}
+	updated := *current
+	updated.UID = *p.UID
+	updated.LastReviewedAt, updated.LastReviewedBy = at, by
+	ctx = context.WithValue(ctx, constants.ReviewActionContextID, true)
+	result, err := s.committeeWriterOrchestrator.UpdateSettings(ctx, &updated, revision, false)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+	return s.convertSettingsToResponse(result), nil
 }
 
 // CreateCommitteeMember adds a new member to a committee

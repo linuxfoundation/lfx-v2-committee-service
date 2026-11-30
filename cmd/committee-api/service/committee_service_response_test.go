@@ -34,8 +34,6 @@ func TestConvertPayloadToDomain(t *testing.T) {
 				DisplayName:           stringPtr("Test Display Name"),
 				ParentUID:             stringPtr("parent-123"),
 				BusinessEmailRequired: true,
-				LastReviewedAt:        stringPtr("2023-01-01T00:00:00Z"),
-				LastReviewedBy:        stringPtr("user-123"),
 				Writers:               []*committeeservice.CommitteeUser{{Username: stringPtr("writer1")}, {Username: stringPtr("writer2")}},
 				Auditors:              []*committeeservice.CommitteeUser{{Username: stringPtr("auditor1")}, {Username: stringPtr("auditor2")}},
 				Calendar: &struct {
@@ -63,8 +61,6 @@ func TestConvertPayloadToDomain(t *testing.T) {
 				},
 				CommitteeSettings: &model.CommitteeSettings{
 					BusinessEmailRequired: true,
-					LastReviewedAt:        stringPtr("2023-01-01T00:00:00Z"),
-					LastReviewedBy:        stringPtr("user-123"),
 					Writers:               []model.CommitteeUser{{Username: "writer1"}, {Username: "writer2"}},
 					Auditors:              []model.CommitteeUser{{Username: "auditor1"}, {Username: "auditor2"}},
 				},
@@ -223,15 +219,11 @@ func TestConvertPayloadToSettings(t *testing.T) {
 			name: "complete settings payload",
 			payload: &committeeservice.CreateCommitteePayload{
 				BusinessEmailRequired: true,
-				LastReviewedAt:        stringPtr("2023-01-01T00:00:00Z"),
-				LastReviewedBy:        stringPtr("user-123"),
 				Writers:               []*committeeservice.CommitteeUser{{Username: stringPtr("writer1")}, {Username: stringPtr("writer2")}},
 				Auditors:              []*committeeservice.CommitteeUser{{Username: stringPtr("auditor1")}, {Username: stringPtr("auditor2")}},
 			},
 			expected: &model.CommitteeSettings{
 				BusinessEmailRequired: true,
-				LastReviewedAt:        stringPtr("2023-01-01T00:00:00Z"),
-				LastReviewedBy:        stringPtr("user-123"),
 				Writers:               []model.CommitteeUser{{Username: "writer1"}, {Username: "writer2"}},
 				Auditors:              []model.CommitteeUser{{Username: "auditor1"}, {Username: "auditor2"}},
 			},
@@ -252,30 +244,6 @@ func TestConvertPayloadToSettings(t *testing.T) {
 			},
 			expected: &model.CommitteeSettings{
 				BusinessEmailRequired: false,
-			},
-		},
-		{
-			name: "payload with empty LastReviewedAt",
-			payload: &committeeservice.CreateCommitteePayload{
-				BusinessEmailRequired: true,
-				LastReviewedAt:        stringPtr(""),
-				LastReviewedBy:        stringPtr("user-123"),
-			},
-			expected: &model.CommitteeSettings{
-				BusinessEmailRequired: true,
-				LastReviewedBy:        stringPtr("user-123"),
-			},
-		},
-		{
-			name: "payload with nil LastReviewedAt",
-			payload: &committeeservice.CreateCommitteePayload{
-				BusinessEmailRequired: true,
-				LastReviewedAt:        nil,
-				LastReviewedBy:        stringPtr("user-123"),
-			},
-			expected: &model.CommitteeSettings{
-				BusinessEmailRequired: true,
-				LastReviewedBy:        stringPtr("user-123"),
 			},
 		},
 	}
