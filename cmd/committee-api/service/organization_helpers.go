@@ -14,6 +14,24 @@ func organizationHasData(org model.CommitteeMemberOrganization) bool {
 	return org.ID != "" || org.Name != "" || org.Website != ""
 }
 
+// organizationOmitsStoredID reports whether an update payload's organization, sent with no id, names
+// the stored organization: the stored member has an id, and the trimmed name and website both equal
+// the stored ones. A nil name or website counts as empty.
+func organizationOmitsStoredID(name, website *string, stored model.CommitteeMemberOrganization) bool {
+	if strings.TrimSpace(stored.ID) == "" {
+		return false
+	}
+	var payloadName, payloadWebsite string
+	if name != nil {
+		payloadName = *name
+	}
+	if website != nil {
+		payloadWebsite = *website
+	}
+	return strings.TrimSpace(payloadName) == strings.TrimSpace(stored.Name) &&
+		strings.TrimSpace(payloadWebsite) == strings.TrimSpace(stored.Website)
+}
+
 func organizationPtrFromFields(id, name, website *string) *model.CommitteeMemberOrganization {
 	org := organizationFromOptionalFields(id, name, website)
 	if !organizationHasData(org) {

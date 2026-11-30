@@ -8217,7 +8217,9 @@ func marshalCommitteeserviceCommitteeMemberBulkCreateRowToCommitteeMemberBulkCre
 	}
 	if v.Organization != nil {
 		res.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -8301,7 +8303,9 @@ func marshalCommitteeMemberBulkCreateRowRequestBodyToCommitteeserviceCommitteeMe
 	}
 	if v.Organization != nil {
 		res.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string
@@ -8411,7 +8415,9 @@ func unmarshalCommitteeMemberFullWithReadonlyAttributesResponseBodyToCommitteese
 	}
 	if v.Organization != nil {
 		res.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string
@@ -8504,7 +8510,9 @@ func unmarshalCommitteeMemberFullWithReadonlyAttributesResponseToCommitteeservic
 	}
 	if v.Organization != nil {
 		res.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string

@@ -1173,7 +1173,8 @@ func OrganizationWebsiteAttribute() {
 
 // OrganizationIDAttribute is the DSL attribute for organization ID.
 func OrganizationIDAttribute() {
-	dsl.Attribute("id", dsl.String, "Organization ID", func() {
+	dsl.Attribute("id", dsl.String, "Organization ID. On a member update, an absent or null id keeps the stored id "+
+		"when the organization name and website, trimmed, equal the stored ones; an empty string clears it.", func() {
 		dsl.Example("org-123456")
 	})
 }

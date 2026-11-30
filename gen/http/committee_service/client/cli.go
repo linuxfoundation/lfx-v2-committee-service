@@ -1004,7 +1004,9 @@ func BuildCreateCommitteeMemberPayload(committeeServiceCreateCommitteeMemberBody
 	}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string
@@ -1587,7 +1589,9 @@ func BuildUpdateCommitteeMemberPayload(committeeServiceUpdateCommitteeMemberBody
 	}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string
@@ -1794,7 +1798,9 @@ func BuildCreateInvitePayload(committeeServiceCreateInviteBody string, committee
 	}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string
@@ -1905,7 +1911,9 @@ func BuildAcceptInvitePayload(committeeServiceAcceptInviteBody string, committee
 	v := &committeeservice.AcceptInviteOptionalBody{}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string
@@ -2095,7 +2103,9 @@ func BuildSubmitApplicationPayload(committeeServiceSubmitApplicationBody string,
 	}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string
@@ -2345,7 +2355,9 @@ func BuildJoinCommitteePayload(committeeServiceJoinCommitteeBody string, committ
 	v := &committeeservice.JoinCommitteeOptionalBody{}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID
+			// Organization ID. On a member update, an absent or null id keeps the stored
+			// id when the organization name and website, trimmed, equal the stored ones;
+			// an empty string clears it.
 			ID *string
 			// Organization name
 			Name *string

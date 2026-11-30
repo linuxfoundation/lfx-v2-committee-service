@@ -54,7 +54,11 @@ type Service interface {
 	// "None" are enforced only when the update changes the member's organization
 	// or voting status, so an edit to other fields succeeds for a member whose
 	// existing data no longer meets them; such problems are reported in the
-	// member's read-only data_issues.
+	// member's read-only data_issues. When the payload sends an organization whose
+	// id is absent or null and whose name and website, trimmed, equal the stored
+	// ones, the stored organization id is kept; an explicit empty id clears it, a
+	// different name or website with no id clears it, and an update with no
+	// organization object replaces the organization as it does any other field.
 	UpdateCommitteeMember(context.Context, *UpdateCommitteeMemberPayload) (res *CommitteeMemberFullWithReadonlyAttributes, err error)
 	// Remove a member from a committee
 	DeleteCommitteeMember(context.Context, *DeleteCommitteeMemberPayload) (err error)
@@ -189,7 +193,9 @@ var MethodNames = [48]string{"create-committee", "get-committee-base", "update-c
 type AcceptInviteOptionalBody struct {
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -297,7 +303,9 @@ type CommitteeApplicationWithReadonlyAttributes struct {
 	ReviewerNotes *string
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -502,7 +510,9 @@ type CommitteeInviteWithReadonlyAttributes struct {
 	Role *string
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -614,7 +624,9 @@ type CommitteeMemberBulkCreateRow struct {
 	}
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -690,7 +702,9 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 	}
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -863,7 +877,9 @@ type CreateCommitteeMemberPayload struct {
 	}
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -983,7 +999,9 @@ type CreateInvitePayload struct {
 	Role *string
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -1452,7 +1470,9 @@ type GroupWeeklyBriefWithReadonlyAttributes struct {
 type JoinCommitteeOptionalBody struct {
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -1704,7 +1724,9 @@ type SubmitApplicationPayload struct {
 	Notify bool
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
@@ -1923,7 +1945,9 @@ type UpdateCommitteeMemberPayload struct {
 	}
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID
+		// Organization ID. On a member update, an absent or null id keeps the stored
+		// id when the organization name and website, trimmed, equal the stored ones;
+		// an empty string clears it.
 		ID *string
 		// Organization name
 		Name *string
