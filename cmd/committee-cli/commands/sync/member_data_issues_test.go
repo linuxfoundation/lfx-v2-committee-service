@@ -524,15 +524,104 @@ func TestMemberDataIssues_SettingsChangeAfterWriteCheckFailsTheRun(t *testing.T)
 }
 
 func TestRecordSnapshot_KeepsOnePerSettingsChange(t *testing.T) {
-	committee := func(voting bool) *model.Committee {
-		return &model.Committee{CommitteeBase: model.CommitteeBase{UID: "c1", EnableVoting: voting}}
+	// settings is one committee read: enable_voting and business_email_required.
+	type settings struct{ voting, businessEmail bool }
+	tests := []struct {
+		name  string
+		reads []settings
+		want  []settings
+	}{
+		{
+			name:  "enable_voting changes",
+			reads: []settings{{true, false}, {true, false}, {true, false}, {false, false}, {false, false}, {true, false}},
+			want:  []settings{{true, false}, {false, false}, {true, false}},
+		},
+		{
+			name:  "business_email_required changes",
+			reads: []settings{{false, false}, {false, true}, {false, true}, {false, false}},
+			want:  []settings{{false, false}, {false, true}, {false, false}},
+		},
+		{
+			name:  "both change",
+			reads: []settings{{true, true}, {true, true}, {false, true}, {false, false}, {false, false}},
+			want:  []settings{{true, true}, {false, true}, {false, false}},
+		},
+		{
+			name:  "repeated reads add no snapshot",
+			reads: []settings{{true, true}, {true, true}, {true, true}},
+			want:  []settings{{true, true}},
+		},
 	}
-	decidedAgainst := map[string][]*model.Committee{}
-	for _, voting := range []bool{true, true, true, false, false, true} {
-		recordSnapshot(decidedAgainst, "c1", committee(voting))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			decidedAgainst := map[string][]*model.Committee{}
+			for _, read := range tt.reads {
+				recordSnapshot(decidedAgainst, "c1", &model.Committee{
+					CommitteeBase:     model.CommitteeBase{UID: "c1", EnableVoting: read.voting},
+					CommitteeSettings: &model.CommitteeSettings{UID: "c1", BusinessEmailRequired: read.businessEmail},
+				})
+			}
+			var got []settings
+			for _, snapshot := range decidedAgainst["c1"] {
+				got = append(got, settings{snapshot.EnableVoting, snapshot.BusinessEmailRequired})
+			}
+			assert.Equal(t, tt.want, got)
+		})
 	}
-	require.Len(t, decidedAgainst["c1"], 3, "fresh reads with the same settings add no snapshot")
-	assert.True(t, decidedAgainst["c1"][0].EnableVoting)
-	assert.False(t, decidedAgainst["c1"][1].EnableVoting)
-	assert.True(t, decidedAgainst["c1"][2].EnableVoting)
+}
+
+func TestMemberDataIssues_OrphanedMembersAreSkipped(t *testing.T) {
+	tests := []struct {
+		name        string
+		args        []string
+		wantUpdated map[string][]string
+	}{
+		{
+			name:        "dry run",
+			args:        nil,
+			wantUpdated: map[string][]string{},
+		},
+		{
+			name:        "full scan",
+			args:        []string{"--dry-run=false"},
+			wantUpdated: map[string][]string{"no-status": {model.DataIssueVotingStatusMissing}},
+		},
+		{
+			name:        "the orphan's committee",
+			args:        []string{"--dry-run=false", "--committee-uid", "deleted"},
+			wantUpdated: map[string][]string{},
+		},
+		{
+			name:        "the orphan",
+			args:        []string{"--dry-run=false", "--member-uid", "orphan"},
+			wantUpdated: map[string][]string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Committee "deleted" is gone, as the kv and dual modes leave it: its member is still stored.
+			r := &mockReader{
+				bases:    map[string]*model.CommitteeBase{"c1": {UID: "c1", EnableVoting: true}},
+				settings: map[string]*model.CommitteeSettings{"c1": {UID: "c1"}},
+				baseErr:  map[string]error{"deleted": errors.NewNotFound("committee not found")},
+				members: map[string][]*model.CommitteeMember{
+					"c1":      {dataIssuesCLIMember("no-status", "c1", dataIssuesLiveOrg, "")},
+					"deleted": {dataIssuesCLIMember("orphan", "deleted", "", "")},
+				},
+			}
+			mw := &mockMemberWriter{}
+			_, err := runMemberDataIssues(t, r, mw, tt.args...)
+			require.NoError(t, err, "a member of a deleted committee does not fail the run")
+			assert.Equal(t, tt.wantUpdated, dataIssuesByUID(mw.updated))
+		})
+	}
+}
+
+func TestMemberDataIssues_CommitteeReadFailureFailsTheRun(t *testing.T) {
+	r := &mockReader{
+		baseErr: map[string]error{"c1": errors.NewUnexpected("storage unavailable")},
+		members: map[string][]*model.CommitteeMember{"c1": {dataIssuesCLIMember("no-status", "c1", dataIssuesLiveOrg, "")}},
+	}
+	_, err := runMemberDataIssues(t, r, &mockMemberWriter{}, "--dry-run=false")
+	require.Error(t, err, "only a committee that is gone is skipped")
 }

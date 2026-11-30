@@ -47,6 +47,7 @@ type memberDataIssuesStats struct {
 	orgNotMemberUpdatedSince int
 	lookupUnknown            int
 	reindexed                int
+	orphaned                 int
 }
 
 func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunContext) error {
@@ -136,6 +137,16 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 		}
 
 		committee, errCommittee := s.committee(ctx, rc, committees, member.CommitteeUID)
+		var notFound errors.NotFound
+		if stderrors.As(errCommittee, &notFound) {
+			// The kv and dual modes keep a deleted committee's members until storage prune-orphans
+			// removes them. They have no settings to compute codes against, so they are skipped.
+			slog.WarnContext(ctx, "skipping member of a committee that no longer exists; run storage prune-orphans",
+				"member_uid", member.UID, "committee_uid", member.CommitteeUID)
+			stats.orphaned++
+			stats.Skipped++
+			return nil
+		}
 		if errCommittee != nil {
 			slog.WarnContext(ctx, "failed to read committee for member data issues",
 				"member_uid", member.UID, "committee_uid", member.CommitteeUID, "error", errCommittee)
@@ -394,6 +405,7 @@ func (st *memberDataIssuesStats) log(ctx context.Context, since time.Time) {
 		"since", since.Format(time.RFC3339),
 		"org_lookup_unknown", st.lookupUnknown,
 		"reindexed_unchanged", st.reindexed,
+		"orphaned", st.orphaned,
 		"dry_run", st.DryRun,
 	)
 }
