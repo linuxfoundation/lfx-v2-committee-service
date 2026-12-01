@@ -291,25 +291,23 @@ func TestStorage_EachCommitteeMemberStrict(t *testing.T) {
 			assert.Equal(t, tt.wantSeen, seen)
 		})
 	}
-}
 
-// TestStorage_EachCommitteeMemberStrict_FnErrorStopsIteration verifies that the first error fn
-// returns stops the iteration and is returned as is.
-func TestStorage_EachCommitteeMemberStrict_FnErrorStopsIteration(t *testing.T) {
-	s := newTestStorageWithKV(&mockKV{
-		listKeys: []string{byCommitteeKey("c1", "m1"), byCommitteeKey("c1", "m2")},
-		getEntries: map[string]jetstream.KeyValueEntry{
-			"m1": committeeMemberEntry(t, "m1", "c1"),
-			"m2": committeeMemberEntry(t, "m2", "c1"),
-		},
-	})
+	t.Run("stops at the first error fn returns", func(t *testing.T) {
+		s := newTestStorageWithKV(&mockKV{
+			listKeys: []string{byCommitteeKey("c1", "m1"), byCommitteeKey("c1", "m2")},
+			getEntries: map[string]jetstream.KeyValueEntry{
+				"m1": committeeMemberEntry(t, "m1", "c1"),
+				"m2": committeeMemberEntry(t, "m2", "c1"),
+			},
+		})
 
-	fnErr := errors.New("stop here")
-	calls := 0
-	err := s.EachCommitteeMemberStrict(context.Background(), "c1", func(*model.CommitteeMember) error {
-		calls++
-		return fnErr
+		fnErr := errors.New("stop here")
+		calls := 0
+		err := s.EachCommitteeMemberStrict(context.Background(), "c1", func(*model.CommitteeMember) error {
+			calls++
+			return fnErr
+		})
+		require.ErrorIs(t, err, fnErr)
+		assert.Equal(t, 1, calls, "iteration must stop at the first member fn errors on")
 	})
-	require.ErrorIs(t, err, fnErr)
-	assert.Equal(t, 1, calls, "iteration must stop at the first member fn errors on")
 }
