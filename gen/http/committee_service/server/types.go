@@ -215,9 +215,7 @@ type CreateCommitteeMemberRequestBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -285,9 +283,7 @@ type UpdateCommitteeMemberRequestBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -305,9 +301,7 @@ type CreateInviteRequestBody struct {
 	Role *string `form:"role,omitempty" json:"role,omitempty" xml:"role,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -321,9 +315,7 @@ type CreateInviteRequestBody struct {
 type AcceptInviteRequestBody struct {
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -342,9 +334,7 @@ type SubmitApplicationRequestBody struct {
 	Notify *bool `form:"notify,omitempty" json:"notify,omitempty" xml:"notify,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -376,9 +366,7 @@ type RejectApplicationRequestBody struct {
 type JoinCommitteeRequestBody struct {
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -714,9 +702,7 @@ type CreateCommitteeMemberResponseBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -860,9 +846,7 @@ type UpdateCommitteeMemberResponseBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -903,9 +887,7 @@ type GetInviteResponseBody struct {
 	Role *string `form:"role,omitempty" json:"role,omitempty" xml:"role,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -940,9 +922,7 @@ type CreateInviteResponseBody struct {
 	Role *string `form:"role,omitempty" json:"role,omitempty" xml:"role,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -1006,9 +986,7 @@ type AcceptInviteResponseBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -1049,9 +1027,7 @@ type DeclineInviteResponseBody struct {
 	Role *string `form:"role,omitempty" json:"role,omitempty" xml:"role,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -1085,9 +1061,7 @@ type GetApplicationResponseBody struct {
 	ReviewerNotes *string `form:"reviewer_notes,omitempty" json:"reviewer_notes,omitempty" xml:"reviewer_notes,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -1115,9 +1089,7 @@ type SubmitApplicationResponseBody struct {
 	ReviewerNotes *string `form:"reviewer_notes,omitempty" json:"reviewer_notes,omitempty" xml:"reviewer_notes,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -1175,9 +1147,7 @@ type ApproveApplicationResponseBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -1217,9 +1187,7 @@ type RejectApplicationResponseBody struct {
 	ReviewerNotes *string `form:"reviewer_notes,omitempty" json:"reviewer_notes,omitempty" xml:"reviewer_notes,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -1247,9 +1215,7 @@ type WithdrawApplicationResponseBody struct {
 	ReviewerNotes *string `form:"reviewer_notes,omitempty" json:"reviewer_notes,omitempty" xml:"reviewer_notes,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -1307,9 +1273,7 @@ type JoinCommitteeResponseBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -3550,9 +3514,7 @@ type CommitteeMemberFullWithReadonlyAttributesResponseBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -3622,9 +3584,7 @@ type CommitteeMemberFullWithReadonlyAttributesResponse struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -3974,9 +3934,7 @@ type CommitteeMemberBulkCreateRowRequestBody struct {
 	} `form:"voting,omitempty" json:"voting,omitempty" xml:"voting,omitempty"`
 	// Organization information for the committee member
 	Organization *struct {
-		// Organization ID. On a member update, an absent or null id keeps the stored
-		// id when the organization name and website, trimmed, equal the stored ones;
-		// an empty string clears it.
+		// Organization ID
 		ID *string `form:"id" json:"id" xml:"id"`
 		// Organization name
 		Name *string `form:"name" json:"name" xml:"name"`
@@ -4542,9 +4500,7 @@ func NewCreateCommitteeMemberResponseBody(res *committeeservice.CommitteeMemberF
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -4659,9 +4615,7 @@ func NewGetCommitteeMemberResponseBody(res *committeeservice.GetCommitteeMemberR
 	}
 	if res.Member.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -4812,9 +4766,7 @@ func NewUpdateCommitteeMemberResponseBody(res *committeeservice.CommitteeMemberF
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -4851,9 +4803,7 @@ func NewGetInviteResponseBody(res *committeeservice.CommitteeInviteWithReadonlyA
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -4893,9 +4843,7 @@ func NewCreateInviteResponseBody(res *committeeservice.CommitteeInviteWithReadon
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -4992,9 +4940,7 @@ func NewAcceptInviteResponseBody(res *committeeservice.CommitteeMemberFullWithRe
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -5031,9 +4977,7 @@ func NewDeclineInviteResponseBody(res *committeeservice.CommitteeInviteWithReado
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -5077,9 +5021,7 @@ func NewGetApplicationResponseBody(res *committeeservice.CommitteeApplicationWit
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -5115,9 +5057,7 @@ func NewSubmitApplicationResponseBody(res *committeeservice.CommitteeApplication
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -5206,9 +5146,7 @@ func NewApproveApplicationResponseBody(res *committeeservice.CommitteeMemberFull
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -5250,9 +5188,7 @@ func NewRejectApplicationResponseBody(res *committeeservice.CommitteeApplication
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -5288,9 +5224,7 @@ func NewWithdrawApplicationResponseBody(res *committeeservice.CommitteeApplicati
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -5378,9 +5312,7 @@ func NewJoinCommitteeResponseBody(res *committeeservice.CommitteeMemberFullWithR
 	}
 	if res.Organization != nil {
 		body.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string `form:"id" json:"id" xml:"id"`
 			// Organization name
 			Name *string `form:"name" json:"name" xml:"name"`
@@ -8224,9 +8156,7 @@ func NewCreateCommitteeMemberPayload(body *CreateCommitteeMemberRequestBody, uid
 	}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string
 			// Organization name
 			Name *string
@@ -8383,9 +8313,7 @@ func NewUpdateCommitteeMemberPayload(body *UpdateCommitteeMemberRequestBody, uid
 	}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string
 			// Organization name
 			Name *string
@@ -8444,9 +8372,7 @@ func NewCreateInvitePayload(body *CreateInviteRequestBody, uid string, version s
 	}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string
 			// Organization name
 			Name *string
@@ -8484,9 +8410,7 @@ func NewAcceptInvitePayload(body *AcceptInviteRequestBody, uid string, inviteUID
 	v := &committeeservice.AcceptInviteOptionalBody{}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string
 			// Organization name
 			Name *string
@@ -8547,9 +8471,7 @@ func NewSubmitApplicationPayload(body *SubmitApplicationRequestBody, uid string,
 	}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string
 			// Organization name
 			Name *string
@@ -8627,9 +8549,7 @@ func NewJoinCommitteePayload(body *JoinCommitteeRequestBody, uid string, version
 	v := &committeeservice.JoinCommitteeOptionalBody{}
 	if body.Organization != nil {
 		v.Organization = &struct {
-			// Organization ID. On a member update, an absent or null id keeps the stored
-			// id when the organization name and website, trimmed, equal the stored ones;
-			// an empty string clears it.
+			// Organization ID
 			ID *string
 			// Organization name
 			Name *string

@@ -5651,7 +5651,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -5853,7 +5853,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -7007,7 +7007,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -7236,7 +7236,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -7489,7 +7489,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -7723,7 +7723,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -7928,7 +7928,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -8572,7 +8572,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -9087,7 +9087,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
@@ -9578,7 +9578,7 @@ components:
                     properties:
                         id:
                             type: string
-                            description: Organization ID. On a member update, an absent or null id keeps the stored id when the organization name and website, trimmed, equal the stored ones; an empty string clears it.
+                            description: Organization ID
                             example: org-123456
                         name:
                             type: string
