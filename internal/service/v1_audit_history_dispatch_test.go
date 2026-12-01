@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -414,9 +415,44 @@ func TestDispatchV1AuditImport(t *testing.T) {
 		require.Len(t, publisher.calls, 1)
 	})
 
+	t.Run("credential source is asked once per publish", func(t *testing.T) {
+		publisher := &fakeImportPublisher{}
+		source := &fakeAuthorizationSource{}
+		opts := options(start)
+		opts.Authorization, opts.AuthorizationSource = "", source
+		report, err := DispatchV1AuditImport(context.Background(), scanBytes(file), NewV1AuditImportState("x"), opts, publisher,
+			func(V1AuditImportRecord) error { return nil })
+		require.NoError(t, err)
+		require.Equal(t, 9, report.Sent)
+		require.Equal(t, 9, source.calls)
+		for i, call := range publisher.calls {
+			require.Equal(t, fmt.Sprintf("Bearer minted-%d", i+1), call.envelope.Headers["authorization"], "each publish carries a fresh credential")
+		}
+	})
+
+	t.Run("credential source failure stops the run before publishing", func(t *testing.T) {
+		for _, source := range []*fakeAuthorizationSource{{failAt: 2, err: errors.New("audit signing key is unavailable")}, {failAt: 2, empty: true}} {
+			publisher := &fakeImportPublisher{}
+			var journal []V1AuditImportRecord
+			opts := options(start)
+			opts.Authorization, opts.AuthorizationSource = "", source
+			report, err := DispatchV1AuditImport(context.Background(), scanBytes(file), NewV1AuditImportState("x"), opts, publisher,
+				func(r V1AuditImportRecord) error { journal = append(journal, r); return nil })
+			require.ErrorContains(t, err, "cannot obtain the import credential")
+			if source.err != nil {
+				require.ErrorIs(t, err, source.err, "the source's credential-free reason is kept")
+				require.ErrorContains(t, err, "audit signing key is unavailable")
+			}
+			require.Equal(t, 1, report.Sent)
+			require.Len(t, publisher.calls, 1)
+			require.Len(t, journal, 1, "the event without a credential is not journaled")
+		}
+	})
+
 	t.Run("invalid options", func(t *testing.T) {
 		for _, opts := range []V1AuditDispatchOptions{
 			{Apply: true, MaxEvents: 1, RepublishAfter: time.Minute},
+			{Apply: true, Authorization: "Bearer x", AuthorizationSource: &fakeAuthorizationSource{}, MaxEvents: 1, RepublishAfter: time.Minute},
 			{Authorization: "Bearer x", RepublishAfter: time.Minute},
 			{Authorization: "Bearer x", MaxEvents: 1},
 		} {
@@ -549,4 +585,24 @@ func TestReconcileV1AuditImport(t *testing.T) {
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "private-marker")
 	require.Empty(t, journal)
+}
+
+// fakeAuthorizationSource returns a distinct credential per call and can fail
+// at a given call.
+type fakeAuthorizationSource struct {
+	calls  int
+	failAt int
+	err    error
+	empty  bool
+}
+
+func (f *fakeAuthorizationSource) Authorization(context.Context) (string, error) {
+	f.calls++
+	if f.failAt != 0 && f.calls == f.failAt {
+		if f.empty {
+			return "", nil
+		}
+		return "", f.err
+	}
+	return fmt.Sprintf("Bearer minted-%d", f.calls), nil
 }
