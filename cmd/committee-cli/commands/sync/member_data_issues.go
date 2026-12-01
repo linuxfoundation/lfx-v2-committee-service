@@ -224,16 +224,20 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 		return nil
 	}
 
-	// --committee-uid scans every member too: ListMembersByCommittee skips a member it cannot read,
-	// while the strict scan reports it, so a partial repair cannot exit successfully.
+	// Every read is strict: a member that cannot be read fails the run, so a partial repair cannot
+	// exit successfully. --committee-uid reads only that committee's members (ListMembersByCommittee
+	// would skip an unreadable one); visit's committee filter then matches every member it is given.
 	var errEach error
-	if *memberUID != "" {
+	switch {
+	case *memberUID != "":
 		member, _, errGet := rc.CommitteeReader.GetMember(ctx, *memberUID)
 		if errGet != nil {
 			return errGet
 		}
 		errEach = visit(member)
-	} else {
+	case *committeeUID != "":
+		errEach = rc.CommitteeReader.EachCommitteeMemberStrict(ctx, *committeeUID, visit)
+	default:
 		errEach = rc.CommitteeReader.EachMemberStrict(ctx, visit)
 	}
 	if errEach != nil {
