@@ -262,6 +262,12 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 			existing:  dataIssuesMember("", "", "", "None"),
 		},
 		{
+			name:      "an organization change may carry None over an empty voting status",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  dataIssuesMember("001B000000IqhSLIAZ", "", "", "None"),
+			existing:  nonCompliant,
+		},
+		{
 			name:      "email is still required when the settings rules are skipped",
 			committee: dataIssuesCommittee(false, false),
 			incoming:  &CommitteeMember{},

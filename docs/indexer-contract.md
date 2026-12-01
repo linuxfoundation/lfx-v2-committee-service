@@ -326,7 +326,7 @@ Bulk member recovery resumes the original member inputs/UID and missing storage 
 
 ### Data Issues
 
-`data_issues` lists problems with a member's stored data. They never block a write by themselves: a create, and an update that changes the organization or voting fields, are still validated as before, but an update that leaves those fields alone, and every internal write, is accepted even when the member already has issues. An empty voting status and `None` both mean no status, so replacing one with the other does not count as changing the voting fields.
+`data_issues` lists problems with a member's stored data. They never block a write by themselves: a create, and an update that changes the organization or voting fields, are still validated as before, but an update that leaves those fields alone, and every internal write, is accepted even when the member already has issues. An empty voting status and `None` both mean no status: replacing one with the other does not count as changing the voting fields, and an update of a member with either may send `None` on a voting committee. A create still rejects `None` there.
 
 | Code | Meaning |
 |---|---|

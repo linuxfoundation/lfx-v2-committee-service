@@ -432,9 +432,9 @@ func (cm *CommitteeMember) ValidateCreateWithExistingStatus(committee *Committee
 }
 
 // ValidateUpdate runs all of the same checks as Validate and additionally
-// applies the legacy-None exemption: if the existing member already carries
-// voting_status "None" (a v1 migration artifact), the incoming update may keep
-// or correct it without being rejected. The settings-dependent rules run only
+// applies the legacy-None exemption: if the existing member has no voting
+// status (empty, or the v1 migration artifact "None"), the incoming update may
+// send "None" or correct it without being rejected. The settings-dependent rules run only
 // when the update changes the organization or voting fields, so an edit to an
 // unrelated field never fails on a problem the member already had.
 func (cm *CommitteeMember) ValidateUpdate(committee *Committee, existing *CommitteeMember) error {
@@ -448,6 +448,11 @@ func (cm *CommitteeMember) ValidateUpdateWithOptions(committee *Committee, exist
 	skipSettingsRules := opts.SkipSettingsRules
 	if existing != nil {
 		existingStatus = existing.Voting.Status
+		// An empty status and "None" both mean no status (see VotingChanged),
+		// so a member stored with either may carry "None" through an update.
+		if votingStatusMissing(existingStatus) {
+			existingStatus = votingStatusNone
+		}
 		if !cm.OrganizationChanged(existing) && !cm.VotingChanged(existing) {
 			skipSettingsRules = true
 		}
