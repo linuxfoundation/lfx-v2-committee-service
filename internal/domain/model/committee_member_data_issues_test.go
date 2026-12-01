@@ -250,6 +250,18 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 			existing:  dataIssuesMember("", "", "", "None"),
 		},
 		{
+			name:      "None replacing an empty voting status is not a change",
+			committee: dataIssuesCommittee(true, true),
+			incoming:  withJobTitle(dataIssuesMember("", "", "", "None"), "Engineer"),
+			existing:  nonCompliant,
+		},
+		{
+			name:      "an empty voting status replacing None is not a change",
+			committee: dataIssuesCommittee(true, true),
+			incoming:  withJobTitle(nonCompliant, "Engineer"),
+			existing:  dataIssuesMember("", "", "", "None"),
+		},
+		{
 			name:      "email is still required when the settings rules are skipped",
 			committee: dataIssuesCommittee(false, false),
 			incoming:  &CommitteeMember{},

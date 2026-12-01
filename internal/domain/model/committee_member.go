@@ -468,10 +468,15 @@ func (cm *CommitteeMember) OrganizationChanged(existing *CommitteeMember) bool {
 }
 
 // VotingChanged reports whether the member's voting status differs from
-// existing, ignoring surrounding whitespace.
+// existing, ignoring surrounding whitespace. An empty status and the legacy
+// "None" sentinel both mean no voting status (see votingStatusMissing), so
+// replacing one with the other is not a change.
 func (cm *CommitteeMember) VotingChanged(existing *CommitteeMember) bool {
 	if cm == nil || existing == nil {
 		return true
+	}
+	if votingStatusMissing(cm.Voting.Status) && votingStatusMissing(existing.Voting.Status) {
+		return false
 	}
 	return strings.TrimSpace(cm.Voting.Status) != strings.TrimSpace(existing.Voting.Status)
 }
