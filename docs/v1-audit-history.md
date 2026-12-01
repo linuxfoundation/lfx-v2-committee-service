@@ -288,7 +288,7 @@ Each planned event is frozen as an indexer version 2 envelope for
 
 The indexer admits these events only for a registered publisher. Print the
 policy entry to add to its audit policy manifest (`AUDIT_POLICY_FILE`) for the
-import publisher's machine client:
+import publisher's dedicated principal:
 
 ```bash
 committee-cli report v1-audit-history --print-indexer-policy <client>@clients
@@ -299,13 +299,32 @@ The entry binds `committee-v1-import` to that principal, approves only the
 `*.legacy.v1` snapshot schemas. It contains no credential. The indexer must also
 have audit enabled in that environment.
 
-Use a **dedicated machine client** for the import principal, used for nothing
-else and revoked once the environment's import (#1421) is complete. Never bind
-the live `committee-service` client: the indexer admits by publisher, and the
+Use a **dedicated principal** for the import, used for nothing else, and
+withdraw it once the environment's import (#1421) is complete. Never bind the
+live `committee-service` principal: the indexer admits by publisher, and the
 import publisher may attest any historical actor. The policy's schemas check
 field names and JSON types only; string bounds and the URL credential rules are
 enforced by this tool's validator before an event is frozen, so only events
 built by this tool should be sent with that credential.
+
+The import authenticates in one of two ways (see [Run](#run)):
+
+- **Signer mode** (`--signer-key-file`): the tool mints 5-minute Heimdall tokens
+  for the dedicated principal (for example `committee-v1-import@clients`) with
+  the Heimdall signing key, as the committee audit relay does. Each token is
+  checked against the Heimdall JWKS before use and reused until a minute before
+  it expires, so a long run keeps a valid token. The principal needs no Auth0
+  client. Withdraw it by removing the import publisher's entry from the
+  indexer's audit policy and restarting the indexer. Run it only where the
+  signing key is already available (for example a Job using the
+  committee-service signer Secret); the key can sign any identity, so never copy
+  it to a workstation. The tool refuses a key file that is not a regular file or
+  that others can read (group access is allowed for Secret mounts). It requires
+  `COMMITTEE_AUDIT_PRINCIPAL`, the live relay's principal, in the environment,
+  and refuses a `--principal` equal to it; set it in the import Job.
+- **Token file** (`--authorization-file`): an externally issued Heimdall bearer
+  for a dedicated machine client, read once per run. Revoke the client once the
+  import is complete.
 
 ## Dispatch and reconciliation
 
@@ -315,7 +334,7 @@ progress in one append-only **state journal** per events file.
 
 | Command | Reads | Writes |
 | --- | --- | --- |
-| `sync v1-audit-history-import` | events file, journal, token file | the `index-events` stream (only with `--apply`), the journal |
+| `sync v1-audit-history-import` | events file, journal, token file or signing key | the `index-events` stream (only with `--apply`), the journal |
 | `report v1-audit-history-reconcile` | events file, journal, OpenSearch `resource-history-v1` | the journal |
 
 ### State journal
@@ -357,8 +376,12 @@ An event's status is one of:
    `dd650b2` or later) on every consumer of the indexing subjects, with audit
    enabled.
 2. An operator has added the `--print-indexer-policy` entry for a **dedicated**
-   import machine client (see [Import events](#import-events)) and restarted the
-   indexer so the policy loads.
+   import principal (see [Import events](#import-events)) and restarted the
+   indexer so the policy loads. In signer mode, the token audience
+   (`--audience`) must be one **only the indexer** accepts for publishers: the
+   bearer travels inside every published event, so a shared audience would make
+   it replayable against other services (see `docs/committee-audit.md`). It must
+   be in the indexer's `jwt.audiences`; for example `lfx-v2-indexer-service`.
 3. Committee native audit history is live in the environment, and the events file
    was planned with that environment's `native_history_since` cutover, so
    INSERT and UPDATE rows the v2 sync wrote after it are skipped. DELETE rows are
@@ -373,8 +396,16 @@ An event's status is one of:
 # Preview: validates the file and journal and counts what would be sent.
 committee-cli sync v1-audit-history-import --events events.ndjson --state state.ndjson
 
-# Send a bounded batch. The token file (mode 0600) holds the import client's
-# access token; replace it when it expires.
+# Send a bounded batch in signer mode: tokens for the import principal are
+# minted and renewed during the run. --jwks-url defaults to $JWKS_URL, and
+# COMMITTEE_AUDIT_PRINCIPAL must name the live relay's principal.
+COMMITTEE_AUDIT_PRINCIPAL=lfx-v2-committee-service@clients \
+committee-cli sync v1-audit-history-import --events events.ndjson --state state.ndjson \
+  --apply --signer-key-file /var/run/committee-audit-signer/key.pem \
+  --principal committee-v1-import@clients --audience lfx-v2-indexer-service --max-events 100
+
+# Or with a token file (mode 0600) holding the import client's access token,
+# read once per run; replace it when it expires.
 committee-cli sync v1-audit-history-import --events events.ndjson --state state.ndjson \
   --apply --authorization-file token --max-events 100
 

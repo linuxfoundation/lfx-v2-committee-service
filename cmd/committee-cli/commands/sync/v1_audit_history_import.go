@@ -17,6 +17,7 @@ import (
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/cmd/committee-cli/commands"
 	"github.com/linuxfoundation/lfx-v2-committee-service/cmd/committee-cli/commands/v1auditimport"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/infrastructure/auth"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/service"
 	errs "github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
 )
@@ -35,6 +36,12 @@ const (
 type v1AuditHistoryImportSubcommand struct {
 	output io.Writer    // help text
 	logger *slog.Logger // the run summary; slog.Default() when nil
+	// newSigner builds the signer-mode credential source; auth.NewAuditSigningSource when nil.
+	newSigner func(keyPath, principal, audience, jwksURL, keyID string) (service.V1AuditAuthorizationSource, error)
+}
+
+func newAuditSigner(keyPath, principal, audience, jwksURL, keyID string) (service.V1AuditAuthorizationSource, error) {
+	return auth.NewAuditSigningSource(keyPath, principal, audience, jwksURL, keyID)
 }
 
 func (*v1AuditHistoryImportSubcommand) Name() string { return "v1-audit-history-import" }
@@ -53,14 +60,19 @@ func (s *v1AuditHistoryImportSubcommand) Run(ctx context.Context, rc commands.Ru
 	fs.SetOutput(io.Discard)
 	eventsPath := fs.String("events", "", "frozen import events file written by report v1-audit-history --plan-output")
 	statePath := fs.String("state", "", "the import's state journal (created by the first --apply run; mode 0600)")
-	authorizationPath := fs.String("authorization-file", "", "file (mode 0600) holding the import client's bearer token; required with --apply")
+	authorizationPath := fs.String("authorization-file", "", "file (mode 0600) holding the import client's bearer token; with --apply, this or --signer-key-file")
+	signerKeyPath := fs.String("signer-key-file", "", "Heimdall signing key (PEM, not readable by others) used to mint short-lived tokens for --principal, renewed during the run; with --apply, this or --authorization-file")
+	principal := fs.String("principal", "", "signer mode: the import publisher's dedicated service principal (<name>@clients) bound to committee-v1-import in the indexer's audit policy")
+	audience := fs.String("audience", "", "signer mode: a token audience only the indexer accepts (for example lfx-v2-indexer-service); the token travels inside every published event")
+	jwksURL := fs.String("jwks-url", os.Getenv("JWKS_URL"), "signer mode: Heimdall JWKS URL used to check each minted token (default $JWKS_URL)")
+	signerKeyID := fs.String("signer-key-id", "", "signer mode: optional key ID; resolved from the JWKS when empty")
 	apply := fs.Bool("apply", false, "publish; without it the run only reports what it would send")
 	maxEvents := fs.Int("max-events", 100, "maximum events published in this run (1..10000)")
 	republishAfter := fs.Duration("republish-after", 15*time.Minute, "wait before re-sending a published event that has no history yet (at least 5m)")
 	sleep := fs.Duration("sleep", 200*time.Millisecond, "pause between publishes")
 	if err := fs.Parse(rc.Args); err != nil {
 		if err == flag.ErrHelp {
-			_, _ = fmt.Fprintln(out, "usage: committee-cli sync v1-audit-history-import --events <file> --state <file> [--apply --authorization-file <file>] [flags]")
+			_, _ = fmt.Fprintln(out, "usage: committee-cli sync v1-audit-history-import --events <file> --state <file> [--apply (--authorization-file <file> | --signer-key-file <file> --principal <name>@clients --audience <aud>)] [flags]")
 			fs.SetOutput(out)
 			fs.PrintDefaults()
 			return nil
@@ -73,10 +85,21 @@ func (s *v1AuditHistoryImportSubcommand) Run(ctx context.Context, rc commands.Ru
 		return errs.NewValidation("audit history import takes no positional arguments")
 	case *eventsPath == "" || *statePath == "":
 		return errs.NewValidation("audit history import requires --events and --state")
-	case *apply && *authorizationPath == "":
-		return errs.NewValidation("--apply requires --authorization-file")
-	case !*apply && *authorizationPath != "":
-		return errs.NewValidation("--authorization-file is only used with --apply")
+	case *apply && (*authorizationPath == "") == (*signerKeyPath == ""):
+		return errs.NewValidation("--apply requires exactly one of --authorization-file and --signer-key-file")
+	case !*apply && (*authorizationPath != "" || *signerKeyPath != ""):
+		return errs.NewValidation("--authorization-file and --signer-key-file are only used with --apply")
+	case *signerKeyPath == "" && (*principal != "" || *audience != "" || *signerKeyID != ""):
+		return errs.NewValidation("--principal, --audience and --signer-key-id are only used with --signer-key-file")
+	case *signerKeyPath != "" && (*principal == "" || *audience == "" || *jwksURL == ""):
+		return errs.NewValidation("--signer-key-file requires --principal, --audience and --jwks-url (or JWKS_URL)")
+	case *signerKeyPath != "" && os.Getenv("COMMITTEE_AUDIT_PRINCIPAL") == "":
+		// Fail closed: without the live relay's identity the next check cannot run.
+		return errs.NewValidation("--signer-key-file requires COMMITTEE_AUDIT_PRINCIPAL (the live relay's principal) in the environment")
+	case *signerKeyPath != "" && *principal == os.Getenv("COMMITTEE_AUDIT_PRINCIPAL"):
+		// The import publisher may attest any historical actor; never mint for
+		// the live relay's identity.
+		return errs.NewValidation("--principal must be the dedicated import principal, not COMMITTEE_AUDIT_PRINCIPAL")
 	case *maxEvents < 1 || *maxEvents > 10000:
 		return errs.NewValidation("--max-events must be between 1 and 10000")
 	case *republishAfter < v1AuditHistoryImportMinRepublish:
@@ -88,11 +111,28 @@ func (s *v1AuditHistoryImportSubcommand) Run(ctx context.Context, rc commands.Ru
 	options := service.V1AuditDispatchOptions{Apply: *apply, MaxEvents: *maxEvents, RepublishAfter: *republishAfter, Sleep: *sleep}
 	var publisher service.V1AuditImportPublisherPort
 	if *apply {
-		authorization, err := v1auditimport.ReadAuthorization(*authorizationPath)
-		if err != nil {
-			return err
+		if *signerKeyPath != "" {
+			// The key can sign any identity: refuse a copy others can read. Group
+			// access is allowed for Kubernetes Secret mounts (fsGroup).
+			if info, err := os.Stat(*signerKeyPath); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o007 != 0 {
+				return errs.NewValidation("--signer-key-file must be a regular file not readable by others")
+			}
+			newSigner := s.newSigner
+			if newSigner == nil {
+				newSigner = newAuditSigner
+			}
+			source, err := newSigner(*signerKeyPath, *principal, *audience, *jwksURL, *signerKeyID)
+			if err != nil {
+				return err
+			}
+			options.AuthorizationSource = source
+		} else {
+			authorization, err := v1auditimport.ReadAuthorization(*authorizationPath)
+			if err != nil {
+				return err
+			}
+			options.Authorization = authorization
 		}
-		options.Authorization = authorization
 		if rc.JetStream == nil {
 			return errs.NewUnexpected("JetStream is not available")
 		}

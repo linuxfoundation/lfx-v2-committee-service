@@ -291,12 +291,24 @@ type V1AuditImportPublisherPort interface {
 	PublishImport(ctx context.Context, subject string, payload []byte, msgID string) (V1AuditPubAck, error)
 }
 
+// V1AuditAuthorizationSource is asked for the dispatch credential header value
+// ("Bearer <jwt>") before each publish, so short-lived tokens are renewed during
+// a run. Errors must not contain the credential: they are returned to the
+// operator.
+type V1AuditAuthorizationSource interface {
+	Authorization(ctx context.Context) (string, error)
+}
+
 // V1AuditDispatchOptions bounds one dispatch run.
 type V1AuditDispatchOptions struct {
 	// Apply publishes; without it the run only reports what it would send.
 	Apply bool
 	// Authorization is the dispatch credential header value ("Bearer <jwt>").
+	// Exactly one of Authorization and AuthorizationSource is required to apply.
 	Authorization string
+	// AuthorizationSource supplies the credential for each publish instead of a
+	// fixed Authorization.
+	AuthorizationSource V1AuditAuthorizationSource
 	// MaxEvents bounds publishes per run.
 	MaxEvents int
 	// RepublishAfter is how long a published event that is not yet persisted
@@ -339,7 +351,8 @@ func DispatchV1AuditImport(ctx context.Context, scan func(func(io.Reader) error)
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	if scan == nil || options.MaxEvents < 1 || options.RepublishAfter <= 0 || (options.Apply && (publisher == nil || options.Authorization == "" || record == nil)) {
+	oneCredential := (options.Authorization == "") != (options.AuthorizationSource == nil)
+	if scan == nil || options.MaxEvents < 1 || options.RepublishAfter <= 0 || (options.Apply && (publisher == nil || !oneCredential || record == nil)) {
 		return nil, errs.NewValidation("invalid import dispatch options")
 	}
 	report := &V1AuditDispatchReport{Apply: options.Apply}
@@ -360,7 +373,21 @@ func DispatchV1AuditImport(ctx context.Context, scan func(func(io.Reader) error)
 			report.WouldSend++
 			return nil
 		}
-		envelope, err := item.Message.Envelope(options.Authorization, ValidateV1AuditImportContent)
+		authorization := options.Authorization
+		if options.AuthorizationSource != nil {
+			var err error
+			authorization, err = options.AuthorizationSource.Authorization(ctx)
+			if err != nil || authorization == "" {
+				// The event is unsent and retried next run. The source's errors are
+				// credential-free by contract and tell a bad key from an unreachable JWKS.
+				message := fmt.Sprintf("cannot obtain the import credential for the event on line %d; rerun to retry it", item.Line)
+				if err != nil {
+					return errs.NewServiceUnavailable(message, err)
+				}
+				return errs.NewServiceUnavailable(message)
+			}
+		}
+		envelope, err := item.Message.Envelope(authorization, ValidateV1AuditImportContent)
 		if err != nil {
 			return errs.NewValidation(fmt.Sprintf("cannot prepare import event on line %d", item.Line))
 		}

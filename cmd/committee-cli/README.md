@@ -125,7 +125,12 @@ Persisted, erased and conflicting events are never sent again. See
 | `--events` | | Frozen events file |
 | `--state` | | State journal, created (0600) by the first `--apply` run and bound to the events file |
 | `--apply` | `false` | Publish |
-| `--authorization-file` | | Required with `--apply`: a 0600 file holding the dedicated import client's bearer token |
+| `--authorization-file` | | With `--apply`, this or `--signer-key-file`: a 0600 file holding the dedicated import client's bearer token, read once per run |
+| `--signer-key-file` | | With `--apply`, this or `--authorization-file`: the Heimdall signing key (PEM; a regular file others cannot read). Tokens for `--principal` are minted, checked against the JWKS and renewed during the run. See [Import events](../../docs/v1-audit-history.md#import-events) |
+| `--principal` | | Signer mode, required: the dedicated import principal (`<name>@clients`) bound to `committee-v1-import` in the indexer's audit policy. Signer mode also requires `COMMITTEE_AUDIT_PRINCIPAL` (the live relay's principal) in the environment and refuses a `--principal` equal to it |
+| `--audience` | | Signer mode, required: an audience **only the indexer** accepts (for example `lfx-v2-indexer-service`); the token travels inside every published event, so a shared audience would make it replayable |
+| `--jwks-url` | `$JWKS_URL` | Signer mode: Heimdall JWKS URL used to check each minted token |
+| `--signer-key-id` | | Signer mode, optional: the signing key ID; resolved from the JWKS when empty |
 | `--max-events` | `100` | Maximum events published in this run (1..10000) |
 | `--republish-after` | `15m` | Wait before re-sending a published event with no history (at least `5m`) |
 | `--sleep` | `200ms` | Pause between publishes |
