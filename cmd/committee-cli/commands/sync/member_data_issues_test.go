@@ -251,20 +251,63 @@ func (w *failingIndexWriter) PublishMemberIndex(_ context.Context, _ *model.Comm
 	return errors.NewUnexpected("indexer unavailable")
 }
 
-// strictFailingReader reports a member it could not read at the end of a strict scan.
-type strictFailingReader struct{ *mockReader }
+// unreadableMemberReader has a member of the unreadable committee that cannot be read: each strict
+// read that covers that committee, the full scan or the committee-scoped read, yields the readable
+// members and then reports the one it skipped. It counts the full scans.
+type unreadableMemberReader struct {
+	*mockReader
+	unreadable string
+	fullScans  int
+}
 
-func (r *strictFailingReader) EachMemberStrict(ctx context.Context, fn func(*model.CommitteeMember) error) error {
+func (r *unreadableMemberReader) EachMemberStrict(ctx context.Context, fn func(*model.CommitteeMember) error) error {
+	r.fullScans++
 	if err := r.mockReader.EachMemberStrict(ctx, fn); err != nil {
 		return err
 	}
 	return errors.NewUnexpected("failed to read one or more members while streaming all")
 }
 
-func TestMemberDataIssues_UnreadableMemberFailsTheRun(t *testing.T) {
-	for _, args := range [][]string{nil, {"--committee-uid", "c1"}} {
-		_, err := runMemberDataIssues(t, &strictFailingReader{dataIssuesReader()}, &mockMemberWriter{}, args...)
-		require.Error(t, err, "args %v", args)
+func (r *unreadableMemberReader) EachCommitteeMemberStrict(ctx context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error {
+	if err := r.mockReader.EachCommitteeMemberStrict(ctx, committeeUID, fn); err != nil {
+		return err
+	}
+	if committeeUID == r.unreadable {
+		return errors.NewUnexpected("failed to read one or more members of the committee")
+	}
+	return nil
+}
+
+func TestMemberDataIssues_UnreadableMember(t *testing.T) {
+	tests := []struct {
+		name      string
+		args      []string
+		wantErr   bool
+		fullScans int
+		written   map[string][]string
+	}{
+		{name: "fails the full scan", wantErr: true, fullScans: 1},
+		{name: "in the target committee fails a --committee-uid run",
+			args: []string{"--committee-uid", "c2"}, wantErr: true},
+		{name: "in another committee does not fail a --committee-uid run, which reads only its committee",
+			args: []string{"--committee-uid", "c1"},
+			written: map[string][]string{
+				"missing-both": {model.DataIssueOrganizationMissing, model.DataIssueVotingStatusMissing},
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &unreadableMemberReader{mockReader: dataIssuesReader(), unreadable: "c2"}
+			mw := &mockMemberWriter{}
+			_, err := runMemberDataIssues(t, r, mw, append([]string{"--dry-run=false"}, tt.args...)...)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tt.written, dataIssuesByUID(mw.updated))
+			}
+			assert.Equal(t, tt.fullScans, r.fullScans, "--committee-uid must not scan every member")
+		})
 	}
 }
 

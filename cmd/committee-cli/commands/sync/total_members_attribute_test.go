@@ -156,6 +156,17 @@ func (r *mockReader) EachMemberStrict(ctx context.Context, fn func(*model.Commit
 	return r.EachMember(ctx, fn)
 }
 
+// EachCommitteeMemberStrict streams members[committeeUID] and then, like the KV store reporting a
+// member it skipped, returns membersErr[committeeUID] if one is set.
+func (r *mockReader) EachCommitteeMemberStrict(_ context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error {
+	for _, m := range r.members[committeeUID] {
+		if err := fn(m); err != nil {
+			return err
+		}
+	}
+	return r.membersErr[committeeUID]
+}
+
 // mockBaseWriter implements the CommitteeBaseWriter methods syncOne touches,
 // recording UpdateTotalMembers calls.
 type mockBaseWriter struct {

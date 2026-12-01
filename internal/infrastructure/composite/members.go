@@ -79,7 +79,7 @@ func (s *Store) deleteMemberInSecondary(ctx context.Context, uid string, revisio
 
 // The reads of the members return what the primary store returns. In dual mode a sampled fraction is also made against
 // PostgreSQL and compared. EachMember, EachMemberStrict and ListAllMembers read the whole set for repair work and go to the
-// primary store alone.
+// primary store alone, as does EachCommitteeMemberStrict, a repair read of one committee's members.
 
 // GetMember returns the member and its revision.
 func (s *Store) GetMember(ctx context.Context, uid string) (*model.CommitteeMember, uint64, error) {

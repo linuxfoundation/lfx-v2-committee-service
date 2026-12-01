@@ -262,6 +262,62 @@ func TestStore_EachMemberStrict(t *testing.T) {
 	})
 }
 
+func TestStore_EachCommitteeMemberStrict(t *testing.T) {
+	ctx := context.Background()
+	store := seedMembers(t)
+
+	tests := []struct {
+		name      string
+		committee string
+		want      []string
+	}{
+		{name: "visits the committee's members in uid order", committee: "committee-1", want: []string{"m-1", "m-2"}},
+		{name: "leaves out other committees' members", committee: "committee-2", want: []string{"m-3"}},
+		{name: "a committee with no members visits nothing", committee: "no-such-committee"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var seen []string
+			require.NoError(t, store.EachCommitteeMemberStrict(ctx, tt.committee, func(m *model.CommitteeMember) error {
+				seen = append(seen, m.UID)
+				return nil
+			}))
+			assert.Equal(t, tt.want, seen)
+		})
+	}
+
+	t.Run("stops at the first error fn returns", func(t *testing.T) {
+		stop := errors.New("stop")
+		calls := 0
+		err := store.EachCommitteeMemberStrict(ctx, "committee-1", func(*model.CommitteeMember) error {
+			calls++
+			return stop
+		})
+		assert.ErrorIs(t, err, stop)
+		assert.Equal(t, 1, calls)
+	})
+
+	t.Run("fn may call back into the store", func(t *testing.T) {
+		require.NoError(t, store.EachCommitteeMemberStrict(ctx, "committee-1", func(m *model.CommitteeMember) error {
+			_, _, err := store.GetMember(ctx, m.UID)
+			return err
+		}))
+	})
+
+	t.Run("an empty committee UID is invalid", func(t *testing.T) {
+		var validation errs.Validation
+		err := store.EachCommitteeMemberStrict(ctx, "", func(*model.CommitteeMember) error { return nil })
+		require.ErrorAs(t, err, &validation)
+	})
+
+	t.Run("a failed query fails the stream", func(t *testing.T) {
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		err := store.EachCommitteeMemberStrict(cancelled, "committee-1", func(*model.CommitteeMember) error { return nil })
+		require.Error(t, err)
+	})
+}
+
 func TestStore_UpdateMember(t *testing.T) {
 	ctx := context.Background()
 	store := seedMembers(t)

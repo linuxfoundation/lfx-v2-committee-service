@@ -207,6 +207,34 @@ func runMemberContract(t *testing.T, newStore CommitteeFactory) {
 		}
 	})
 
+	t.Run("EachCommitteeMemberStrict visits only the committee's members", func(t *testing.T) {
+		store := newStore(t)
+		seedMembers(t, store)
+		visit := func(committeeUID string) []string {
+			var visited []*model.CommitteeMember
+			require.NoError(t, store.EachCommitteeMemberStrict(ctx, committeeUID, func(m *model.CommitteeMember) error {
+				visited = append(visited, m)
+				return nil
+			}), committeeUID)
+			return memberUIDs(visited)
+		}
+		assert.ElementsMatch(t, []string{"m-1", "m-2"}, visit("committee-1"))
+		assert.ElementsMatch(t, []string{"m-3"}, visit("committee-2"))
+		assert.Empty(t, visit("no-such-committee"))
+
+		stop := errors.New("stop here")
+		calls := 0
+		err := store.EachCommitteeMemberStrict(ctx, "committee-1", func(*model.CommitteeMember) error {
+			calls++
+			return stop
+		})
+		require.ErrorIs(t, err, stop)
+		assert.Equal(t, 1, calls, "EachCommitteeMemberStrict stops at the first error fn returns")
+
+		require.Error(t, store.EachCommitteeMemberStrict(ctx, "", func(*model.CommitteeMember) error { return nil }),
+			"an empty committee UID is refused")
+	})
+
 	t.Run("UpdateMember replaces the member and the revision, and the lookups follow it", func(t *testing.T) {
 		store := newStore(t)
 		seedMembers(t, store)

@@ -277,7 +277,28 @@ func (s *Store) ListAllMembers(ctx context.Context) ([]*model.CommitteeMember, e
 // error fn returns. fn runs while the query is open, so a call back into the store from fn uses a
 // second connection from the pool.
 func (s *Store) EachMember(ctx context.Context, fn func(*model.CommitteeMember) error) error {
-	rows, err := s.db().Query(ctx, selectMember+" ORDER BY uid")
+	return s.eachMember(ctx, fn, "")
+}
+
+// EachMemberStrict is EachMember. The KV store skips a record it cannot read and the strict form
+// reports that afterwards; a row that cannot be read here fails the stream in both.
+func (s *Store) EachMemberStrict(ctx context.Context, fn func(*model.CommitteeMember) error) error {
+	return s.EachMember(ctx, fn)
+}
+
+// EachCommitteeMemberStrict streams the committee's members to fn like EachMember. A row that cannot
+// be read fails the stream, which is how this store reports the read the KV store would skip and
+// report afterwards.
+func (s *Store) EachCommitteeMemberStrict(ctx context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error {
+	if committeeUID == "" {
+		return errs.NewValidation("committee UID cannot be empty")
+	}
+	return s.eachMember(ctx, fn, " WHERE committee_uid = $1", committeeUID)
+}
+
+// eachMember streams the members the where clause selects, ordered by uid, to fn.
+func (s *Store) eachMember(ctx context.Context, fn func(*model.CommitteeMember) error, where string, args ...any) error {
+	rows, err := s.db().Query(ctx, selectMember+where+" ORDER BY uid", args...)
 	if err != nil {
 		return unexpected("failed to stream committee members", err)
 	}
@@ -295,10 +316,4 @@ func (s *Store) EachMember(ctx context.Context, fn func(*model.CommitteeMember) 
 		return unexpected("failed to stream committee members", err)
 	}
 	return nil
-}
-
-// EachMemberStrict is EachMember. The KV store skips a record it cannot read and the strict form
-// reports that afterwards; a row that cannot be read here fails the stream in both.
-func (s *Store) EachMemberStrict(ctx context.Context, fn func(*model.CommitteeMember) error) error {
-	return s.EachMember(ctx, fn)
 }

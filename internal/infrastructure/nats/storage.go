@@ -1026,6 +1026,93 @@ func (s *storage) EachMemberStrict(ctx context.Context, fn func(*model.Committee
 	return s.eachMember(ctx, fn, true)
 }
 
+// EachCommitteeMemberStrict streams the members of one committee through the by-committee secondary
+// index, the keys ListMembersByCommittee reads, and gets each member. It differs from
+// ListMembersByCommittee in what it reports: a member that cannot be read, or an index key under the
+// committee that does not name a member, is logged, skipped and counted, and the count is returned as
+// an aggregated error once the iteration completes, so a repair scoped to one committee cannot report
+// success over a member it missed.
+//
+// A key whose member record is gone is a stale index entry: DeleteMember removes the record before it
+// releases the lookup keys, so the entry outlives the record during a concurrent delete, and for good
+// when the release fails. That member no longer exists, so, as in ListMembersByCommittee (which skips
+// it) and eachMemberWithRevision (which treats a key deleted between listing and reading as gone), it
+// is not a failed read: it is logged and skipped. A record whose committee_uid is not committeeUID is
+// skipped the same way, since it is not a member of this committee. A member missing from the index
+// is not seen; `committee-cli sync members-by-committee-index` backfills the index.
+func (s *storage) EachCommitteeMemberStrict(ctx context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error {
+	if committeeUID == "" {
+		return errs.NewValidation("committee UID cannot be empty")
+	}
+
+	filter := fmt.Sprintf(constants.KVLookupMembersByCommitteeFilter, committeeUID)
+	keys, errKeys := s.client.kvStore[constants.KVBucketNameCommitteeMembers].ListKeysFiltered(ctx, filter)
+	if errKeys != nil {
+		return errs.NewUnexpected("failed to list member index keys for committee", errKeys)
+	}
+	defer func() { _ = keys.Stop() }()
+
+	// Each key is "lookup/committee-members-by-committee/<committeeUID>.<memberUID>".
+	prefix := fmt.Sprintf(constants.KVLookupMembersByCommitteePrefix, committeeUID, "")
+	failedReads := 0
+
+	for key := range keys.Keys() {
+		memberUID, ok := strings.CutPrefix(key, prefix)
+		if !ok || memberUID == "" || strings.Contains(memberUID, ".") {
+			slog.WarnContext(ctx, "member index key does not name a member of the committee",
+				"key", key,
+				"committee_uid", committeeUID,
+			)
+			failedReads++
+			continue
+		}
+
+		member := &model.CommitteeMember{}
+		_, errGet := s.get(ctx, constants.KVBucketNameCommitteeMembers, memberUID, member, false)
+		if errors.Is(errGet, jetstream.ErrKeyNotFound) {
+			slog.WarnContext(ctx, "skipping stale member index entry: the member no longer exists",
+				"member_uid", memberUID,
+				"committee_uid", committeeUID,
+			)
+			continue
+		}
+		if errGet != nil {
+			slog.WarnContext(ctx, "failed to get member while streaming a committee's members",
+				"member_uid", memberUID,
+				"committee_uid", committeeUID,
+				"error", errGet,
+			)
+			failedReads++
+			continue
+		}
+		if member.CommitteeUID != committeeUID {
+			slog.WarnContext(ctx, "skipping stale member index entry: the member belongs to another committee",
+				"member_uid", memberUID,
+				"committee_uid", committeeUID,
+				"member_committee_uid", member.CommitteeUID,
+			)
+			continue
+		}
+
+		if err := fn(member); err != nil {
+			return err
+		}
+	}
+
+	// As in eachMemberWithRevision, a canceled ctx can close Keys() without an error.
+	if err := ctx.Err(); err != nil {
+		return errs.NewUnexpected("context cancelled while streaming a committee's members", err)
+	}
+
+	if failedReads > 0 {
+		return errs.NewUnexpected(
+			"failed to read one or more members of the committee",
+			fmt.Errorf("committee_uid=%s failed_reads=%d", committeeUID, failedReads),
+		)
+	}
+	return nil
+}
+
 // eachMember implements the shared bucket-scan loop behind EachMember and EachMemberStrict. A
 // per-member read error is always logged and skipped so a single corrupt/concurrently-deleted record
 // never aborts the scan, but whether that is also reported back as an aggregated error once the scan

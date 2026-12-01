@@ -280,6 +280,8 @@ Weekly briefs and their throttle entries (get by window, put, index keys) follow
 - **Whole-table reads stream.** `EachMember` and `EachMemberStrict` read rows one at a time and stop at the first error
   `fn` returns, so a full scan does not hold every member in memory. `ListAllMembers` still returns a slice because the
   port does; prefer `EachMember` for the whole table. A call back into the store from `fn` uses a second connection.
+  `EachCommitteeMemberStrict` streams one committee's members the same way (`WHERE committee_uid = $1`); a row that
+  cannot be read fails the stream, which is how this store reports what the KV store skips and reports afterwards.
 - **Explicit revisions** let the composite store (#1197) carry the KV revision into a row in `dual` mode.
   `postgres.WithRevision(ctx, rev)` makes every create or update made with the returned context leave `rev` as the
   record's revision instead of a value from `committee_revision_seq`; it works for every record and for the counter

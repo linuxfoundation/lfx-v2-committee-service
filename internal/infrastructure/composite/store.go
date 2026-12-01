@@ -55,8 +55,8 @@ const (
 //
 // There is no transaction across the two stores. A write the primary store only partly made, and so refused, is not
 // copied. The committees, their settings, the members, the invites and the applications are composed, which is the whole
-// of port.CommitteeReaderWriter apart from the streams EachMember and EachMemberStrict, which go to the primary store
-// alone. The links and folders (Links), the weekly briefs and throttle entries (Briefs) and the documents (Documents, whose
+// of port.CommitteeReaderWriter apart from the streams EachMember, EachMemberStrict and EachCommitteeMemberStrict, which go
+// to the primary store alone. The links and folders (Links), the weekly briefs and throttle entries (Briefs) and the documents (Documents, whose
 // files stay in the Object Store in every mode) are other aggregates with stores of their own, composed the same way.
 // The Store does not itself have the cascading delete of a committee, port.CommitteeCascadeDeleter, which the service uses
 // in place of Delete when its writer has it: a mode in which PostgreSQL is the primary store would otherwise leave the

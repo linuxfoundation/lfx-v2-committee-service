@@ -250,14 +250,18 @@ keeps keys dot-free and avoids storing raw emails or usernames in key names.
 
 | Prefix | Segment | Semantics | Written on | Backfill / repair |
 |---|---|---|---|---|
-| `lookup/committee-members-by-committee/` | `<committee_uid>` | All members of a committee (list members) | Member create | `committee-cli sync members-by-committee-index` |
+| `lookup/committee-members-by-committee/` | `<committee_uid>` | All members of a committee (list members; the strict committee-scoped read `EachCommitteeMemberStrict`, used by `sync member-data-issues --committee-uid`) | Member create | `committee-cli sync members-by-committee-index` |
 | `lookup/committee-members-by-organization/` | `<org_sfid>` (`organization.id`; 15-char Salesforce IDs are canonicalized to the 18-char form) | All seats held by an organization (Org Lens, LFXV2-1865) | Member create; re-keyed when `organization.id` changes | `committee-cli sync members-by-organization-index` |
 | `lookup/committee-members-by-email/` | `<email_hash>` | All seats held by an email; used to react to alternate-email changes and user merges (LFXV2-2521) | Member create; re-keyed when email changes | `committee-cli sync members-by-email-index` |
 | `lookup/committee-members-by-username/` | `<username_hash>` | All seats held by an LFID username; used by the user-deleted scrub flow (LFXV2-2645) | Member create when a username is set; re-keyed when it changes | `committee-cli sync members-by-username-index` |
 
 Writers: `CreateMember`, `UpdateMember`, and `DeleteMember` in `internal/infrastructure/nats/storage.go`
 maintain these indexes (the service layer does not see them). On update, stale keys are removed after the
-new ones are written; on delete, all of the member's index keys are removed. The `IndexMemberBy*` methods
+new ones are written; on delete, the member record is removed first and its index keys after it, so an
+index key can outlive its member during a delete, or for good when the release fails. Readers skip such a
+stale key: `ListMembersByCommittee` skips any member it cannot read, while `EachCommitteeMemberStrict`
+skips a key whose member is gone (or belongs to another committee) without counting it, and reports a
+member it cannot read as an error once the iteration completes. The `IndexMemberBy*` methods
 (the `MemberIndexBackfiller` port) exist only for the repair commands in the last column. See
 [`cmd/committee-cli/README.md`](../cmd/committee-cli/README.md) for the `sync` flags. `--dry-run` defaults differ per command (for example `members-by-committee-index` defaults to
 `false`), so check each command's flags before running.

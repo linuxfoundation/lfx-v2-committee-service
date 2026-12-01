@@ -48,6 +48,15 @@ func (r *mockReader) EachMember(ctx context.Context, fn func(*model.CommitteeMem
 	return r.EachMemberStrict(ctx, fn)
 }
 
+func (r *mockReader) EachCommitteeMemberStrict(ctx context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error {
+	return r.EachMemberStrict(ctx, func(m *model.CommitteeMember) error {
+		if m.CommitteeUID != committeeUID {
+			return nil
+		}
+		return fn(m)
+	})
+}
+
 func (r *mockReader) GetBase(_ context.Context, uid string) (*model.CommitteeBase, uint64, error) {
 	if r.getBaseErr != nil {
 		return nil, 0, r.getBaseErr
