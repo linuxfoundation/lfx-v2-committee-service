@@ -165,13 +165,12 @@ func TestCommitteeWriterOrchestrator_UpdateMember_DataIssues(t *testing.T) {
 			wantIssues: []string{model.DataIssueOrganizationNotMember},
 		},
 		{
-			name:     "submitting the placeholder as a new organization id clears it",
+			name:     "submitting the placeholder as a new organization id clears it and the name and website still count",
 			existing: model.CommitteeMemberBase{Organization: model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"}},
 			edit: func(m *model.CommitteeMember) {
 				m.Organization.ID = placeholderOrgSFID
 			},
 			businessMail: true,
-			wantIssues:   []string{model.DataIssueOrganizationMissing},
 		},
 		{
 			name:     "resolving the organization clears the flag",
@@ -261,12 +260,13 @@ func TestCommitteeWriterOrchestrator_CreateMember_DataIssues(t *testing.T) {
 		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
 	})
 
-	t.Run("a member with only a name and website is created and flagged", func(t *testing.T) {
-		orchestrator, _, _ := setupDataIssuesUpdate(t, false, true, model.CommitteeMemberBase{})
+	t.Run("a member with only a name and website is created without organization_missing", func(t *testing.T) {
+		orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, false, true, model.CommitteeMemberBase{})
 		created, err := orchestrator.CreateMember(context.Background(),
 			newMember(model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"}, ""), false, true)
 		require.NoError(t, err)
-		assert.Equal(t, []string{model.DataIssueOrganizationMissing}, created.DataIssues)
+		assert.Empty(t, created.DataIssues)
+		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
 	})
 }
 
@@ -466,7 +466,7 @@ func TestCommitteeWriterOrchestrator_MemberWrite_ReconcilesSettingsChange(t *tes
 		created, err := orchestrator.CreateMember(context.Background(), &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
 			CommitteeUID: dataIssuesCommitteeUID,
 			Email:        "first.last@example.com", FirstName: "First", LastName: "Last",
-			Organization: model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"},
+			Organization: model.CommitteeMemberOrganization{Name: "Example"},
 			Voting:       model.CommitteeMemberVotingInfo{Status: "Voting Rep"},
 		}}, false, true)
 		require.NoError(t, err)

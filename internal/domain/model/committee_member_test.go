@@ -179,6 +179,21 @@ func TestCommitteeMember_Validate(t *testing.T) {
 			expectedError: "organization id or organization name and domain are required when business email is required or voting is enabled",
 		},
 		{
+			name: "business email required - whitespace-only org name and website are insufficient",
+			member: &CommitteeMember{
+				CommitteeMemberBase: CommitteeMemberBase{
+					Email: "first.last@example.com",
+					Organization: CommitteeMemberOrganization{
+						Name:    "  ",
+						Website: " ",
+					},
+				},
+			},
+			committee:     committeeWithBusinessEmail,
+			expectError:   true,
+			expectedError: "organization id or organization name and domain are required when business email is required or voting is enabled",
+		},
+		{
 			name: "voting enabled - missing org info",
 			member: &CommitteeMember{
 				CommitteeMemberBase: CommitteeMemberBase{

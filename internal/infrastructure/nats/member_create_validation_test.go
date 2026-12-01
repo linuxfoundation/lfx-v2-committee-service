@@ -253,9 +253,10 @@ func TestBulkMemberRecoveryCurrentValidation(t *testing.T) {
 			}
 			if scenario == "data issues recomputed" {
 				// The pending snapshot was computed while voting was off; the resumed create must
-				// store and index the issues computed against the current settings.
+				// store and index the issues computed against the current settings. The name and
+				// website count as organization information, so only the voting status is missing.
 				require.Equal(t, model.BulkMemberAdded, second[0].Status)
-				want := []string{model.DataIssueOrganizationMissing, model.DataIssueVotingStatusMissing}
+				want := []string{model.DataIssueVotingStatusMissing}
 				stored, _, err := s.GetMember(ctx, second[0].MemberUID)
 				require.NoError(t, err)
 				require.Equal(t, want, stored.DataIssues)

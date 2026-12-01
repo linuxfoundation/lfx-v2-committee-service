@@ -5619,3 +5619,164 @@ func TestUpdateCommitteeDocument(t *testing.T) {
 		assert.Equal(t, "Minutes", stored.Name)
 	})
 }
+
+// TestUpdateCommitteeMember_OrganizationIDCarryOver drives the API handler through the real writer
+// orchestrator to check what an update does to a stored organization id. LFX Self Serve sends
+// organization.id as null on every member edit, so an omitted id with the stored name and website
+// must keep the stored id; every other shape keeps its explicit meaning.
+func TestUpdateCommitteeMember_OrganizationIDCarryOver(t *testing.T) {
+	const (
+		committeeUID = "committee-2099-org-carry"
+		memberUID    = "member-2099-org-carry"
+		storedOrgID  = "0014100000Te0OKAAZ"
+		storedName   = "Example Org"
+		storedSite   = "https://example.com"
+		storedEmail  = "first.last@example.com"
+	)
+	type org = struct {
+		ID      *string
+		Name    *string
+		Website *string
+	}
+	tests := []struct {
+		name         string
+		organization *org
+		ifMatch      string
+		wantErr      bool
+		wantID       string
+		wantName     string
+		wantWebsite  string
+	}{
+		{
+			name:         "null id with the stored name and website keeps the stored id",
+			organization: &org{Name: stringPtr(storedName), Website: stringPtr(storedSite)},
+			wantID:       storedOrgID,
+			wantName:     storedName,
+			wantWebsite:  storedSite,
+		},
+		{
+			name:         "null id with the stored name and website padded by whitespace keeps the stored id",
+			organization: &org{Name: stringPtr("  " + storedName + " "), Website: stringPtr(" " + storedSite + "  ")},
+			wantID:       storedOrgID,
+			wantName:     "  " + storedName + " ",
+			wantWebsite:  " " + storedSite + "  ",
+		},
+		{
+			name:         "explicit empty id clears the stored id",
+			organization: &org{ID: stringPtr(""), Name: stringPtr(storedName), Website: stringPtr(storedSite)},
+			wantID:       "",
+			wantName:     storedName,
+			wantWebsite:  storedSite,
+		},
+		{
+			name:         "explicit stored id keeps the stored id",
+			organization: &org{ID: stringPtr(storedOrgID), Name: stringPtr(storedName), Website: stringPtr(storedSite)},
+			wantID:       storedOrgID,
+			wantName:     storedName,
+			wantWebsite:  storedSite,
+		},
+		{
+			name:         "null id with a different name does not carry the stored id over",
+			organization: &org{Name: stringPtr("Other Org"), Website: stringPtr(storedSite)},
+			wantID:       "",
+			wantName:     "Other Org",
+			wantWebsite:  storedSite,
+		},
+		{
+			name:         "null id with a different website does not carry the stored id over",
+			organization: &org{Name: stringPtr(storedName), Website: stringPtr("https://other.example.com")},
+			wantID:       "",
+			wantName:     storedName,
+			wantWebsite:  "https://other.example.com",
+		},
+		{
+			name:         "null id without a website does not carry the stored id over",
+			organization: &org{Name: stringPtr(storedName)},
+			wantID:       "",
+			wantName:     storedName,
+		},
+		{
+			name:         "missing organization object keeps today's behavior and clears the organization",
+			organization: nil,
+			wantID:       "",
+		},
+		{
+			name:         "stale revision is still rejected and leaves the stored member unchanged",
+			organization: &org{Name: stringPtr(storedName), Website: stringPtr(storedSite)},
+			ifMatch:      "7",
+			wantErr:      true,
+			wantID:       storedOrgID,
+			wantName:     storedName,
+			wantWebsite:  storedSite,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := mock.NewMockRepository()
+			repo.AddCommittee(&model.Committee{
+				CommitteeBase:     model.CommitteeBase{UID: committeeUID, Name: "Committee 2099", Category: "TC"},
+				CommitteeSettings: &model.CommitteeSettings{UID: committeeUID},
+			})
+			repo.AddCommitteeMember(committeeUID, &model.CommitteeMember{
+				CommitteeMemberBase: model.CommitteeMemberBase{
+					UID: memberUID, CommitteeUID: committeeUID, Email: storedEmail, Username: "first-last",
+					FirstName: "First", LastName: "Last", JobTitle: "Engineer",
+					AppointedBy: "Community", Status: "Active",
+					Organization: model.CommitteeMemberOrganization{ID: storedOrgID, Name: storedName, Website: storedSite},
+				},
+			})
+			committeeReader := mock.NewMockCommitteeReader(repo)
+			t.Cleanup(func() {
+				repoWriter := mock.NewMockCommitteeWriter(repo)
+				require.NoError(t, repoWriter.DeleteMember(context.Background(), memberUID, 0))
+				require.NoError(t, repoWriter.Delete(context.Background(), committeeUID, 0))
+			})
+
+			svc, _ := setupServiceTest()
+			svc.storage = mock.NewMockCommitteeReaderWriter(repo)
+			svc.committeeWriterOrchestrator = internalservice.NewCommitteeWriterOrchestrator(
+				internalservice.WithCommitteeWriter(mock.NewMockCommitteeWriter(repo)),
+				internalservice.WithCommitteeRetriever(committeeReader),
+				internalservice.WithProjectRetriever(mock.NewMockProjectRetriever(repo)),
+				internalservice.WithCommitteePublisher(mock.NewMockCommitteePublisher()),
+				internalservice.WithB2BOrgResolver(mock.NewMockB2BOrgResolver(storedOrgID)),
+			)
+
+			ifMatch := tt.ifMatch
+			if ifMatch == "" {
+				ifMatch = "1"
+			}
+			payload := &committeeservice.UpdateCommitteeMemberPayload{
+				UID:            committeeUID,
+				MemberUID:      memberUID,
+				Email:          storedEmail,
+				Username:       stringPtr("first-last"),
+				FirstName:      stringPtr("First"),
+				LastName:       stringPtr("Last"),
+				JobTitle:       stringPtr("Senior Engineer"),
+				AppointedBy:    "Community",
+				Status:         "Active",
+				IfMatch:        stringPtr(ifMatch),
+				SkipEnrichment: true,
+				Organization:   tt.organization,
+			}
+
+			_, err := svc.UpdateCommitteeMember(context.Background(), payload)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			stored, _, errGet := committeeReader.GetMember(context.Background(), memberUID)
+			require.NoError(t, errGet)
+			assert.Equal(t, tt.wantID, stored.Organization.ID, "stored organization id")
+			assert.Equal(t, tt.wantName, stored.Organization.Name, "stored organization name")
+			assert.Equal(t, tt.wantWebsite, stored.Organization.Website, "stored organization website")
+			if !tt.wantErr {
+				assert.Equal(t, "Senior Engineer", stored.JobTitle)
+			}
+		})
+	}
+}

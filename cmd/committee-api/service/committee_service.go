@@ -689,6 +689,10 @@ func (s *committeeServicesrvc) UpdateCommitteeMember(ctx context.Context, p *com
 	// Convert payload to domain model
 	committeeMember := s.convertPayloadToUpdateMember(p)
 
+	if errKeep := s.keepStoredOrganizationID(ctx, p, committeeMember, parsedRevision); errKeep != nil {
+		return nil, wrapError(ctx, errKeep)
+	}
+
 	if !p.SkipEnrichment {
 		s.enrichMember(ctx, committeeMember)
 	}
@@ -703,6 +707,42 @@ func (s *committeeServicesrvc) UpdateCommitteeMember(ctx context.Context, p *com
 	result := s.convertMemberDomainToFullResponse(updatedMember)
 
 	return result, nil
+}
+
+// keepStoredOrganizationID carries the stored organization id onto an update whose payload sends the
+// organization with no id (absent or null) and the stored name and website. LFX Self Serve sends
+// organization.id as null on every member edit, so without this an edit that leaves the organization
+// alone would clear an id set by v1 sync or the CLI. An explicit "" id still clears the id, a different
+// name or website names a different organization whose id is not carried over, and a payload with no
+// organization object is left as it is. The stored member is read only when the payload qualifies, and
+// only a read at the If-Match revision is used: any other revision fails the orchestrator's check.
+func (s *committeeServicesrvc) keepStoredOrganizationID(ctx context.Context, p *committeeservice.UpdateCommitteeMemberPayload, member *model.CommitteeMember, revision uint64) error {
+	if p == nil || p.Organization == nil || p.Organization.ID != nil || s.storage == nil {
+		return nil
+	}
+	existing, existingRevision, err := s.storage.GetMember(ctx, p.MemberUID)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to retrieve committee member before update",
+			"error", err,
+			"committee_uid", p.UID,
+			"member_uid", p.MemberUID,
+		)
+		return err
+	}
+	if existingRevision != revision || existing.CommitteeUID != p.UID {
+		// The orchestrator rejects this update; leave the payload as sent.
+		return nil
+	}
+	if !organizationOmitsStoredID(p.Organization.Name, p.Organization.Website, existing.Organization) {
+		return nil
+	}
+	member.Organization.ID = existing.Organization.ID
+	slog.DebugContext(ctx, "keeping stored organization id for an update that omits it",
+		"committee_uid", p.UID,
+		"member_uid", p.MemberUID,
+		"organization_id", existing.Organization.ID,
+	)
+	return nil
 }
 
 // DeleteCommitteeMember removes a member from a committee

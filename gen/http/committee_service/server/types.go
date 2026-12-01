@@ -712,11 +712,12 @@ type CreateCommitteeMemberResponseBody struct {
 	// Read-only. Problems with the member's stored data, computed on every member
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
-	// the member has no organization id), organization_not_member (the
-	// organization id does not resolve to a B2B organization),
-	// voting_status_missing (the committee has voting enabled and the voting
-	// status is empty or None). Omitted when there are none, and for members not
-	// written since this field was introduced until the backfill has run.
+	// the member has neither an organization id nor both an organization name and
+	// website; values are trimmed), organization_not_member (the organization id
+	// does not resolve to a B2B organization), voting_status_missing (the
+	// committee has voting enabled and the voting status is empty or None).
+	// Omitted when there are none, and for members not written since this field
+	// was introduced until the backfill has run.
 	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -855,11 +856,12 @@ type UpdateCommitteeMemberResponseBody struct {
 	// Read-only. Problems with the member's stored data, computed on every member
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
-	// the member has no organization id), organization_not_member (the
-	// organization id does not resolve to a B2B organization),
-	// voting_status_missing (the committee has voting enabled and the voting
-	// status is empty or None). Omitted when there are none, and for members not
-	// written since this field was introduced until the backfill has run.
+	// the member has neither an organization id nor both an organization name and
+	// website; values are trimmed), organization_not_member (the organization id
+	// does not resolve to a B2B organization), voting_status_missing (the
+	// committee has voting enabled and the voting status is empty or None).
+	// Omitted when there are none, and for members not written since this field
+	// was introduced until the backfill has run.
 	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -994,11 +996,12 @@ type AcceptInviteResponseBody struct {
 	// Read-only. Problems with the member's stored data, computed on every member
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
-	// the member has no organization id), organization_not_member (the
-	// organization id does not resolve to a B2B organization),
-	// voting_status_missing (the committee has voting enabled and the voting
-	// status is empty or None). Omitted when there are none, and for members not
-	// written since this field was introduced until the backfill has run.
+	// the member has neither an organization id nor both an organization name and
+	// website; values are trimmed), organization_not_member (the organization id
+	// does not resolve to a B2B organization), voting_status_missing (the
+	// committee has voting enabled and the voting status is empty or None).
+	// Omitted when there are none, and for members not written since this field
+	// was introduced until the backfill has run.
 	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -1154,11 +1157,12 @@ type ApproveApplicationResponseBody struct {
 	// Read-only. Problems with the member's stored data, computed on every member
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
-	// the member has no organization id), organization_not_member (the
-	// organization id does not resolve to a B2B organization),
-	// voting_status_missing (the committee has voting enabled and the voting
-	// status is empty or None). Omitted when there are none, and for members not
-	// written since this field was introduced until the backfill has run.
+	// the member has neither an organization id nor both an organization name and
+	// website; values are trimmed), organization_not_member (the organization id
+	// does not resolve to a B2B organization), voting_status_missing (the
+	// committee has voting enabled and the voting status is empty or None).
+	// Omitted when there are none, and for members not written since this field
+	// was introduced until the backfill has run.
 	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -1279,11 +1283,12 @@ type JoinCommitteeResponseBody struct {
 	// Read-only. Problems with the member's stored data, computed on every member
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
-	// the member has no organization id), organization_not_member (the
-	// organization id does not resolve to a B2B organization),
-	// voting_status_missing (the committee has voting enabled and the voting
-	// status is empty or None). Omitted when there are none, and for members not
-	// written since this field was introduced until the backfill has run.
+	// the member has neither an organization id nor both an organization name and
+	// website; values are trimmed), organization_not_member (the organization id
+	// does not resolve to a B2B organization), voting_status_missing (the
+	// committee has voting enabled and the voting status is empty or None).
+	// Omitted when there are none, and for members not written since this field
+	// was introduced until the backfill has run.
 	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -3519,11 +3524,12 @@ type CommitteeMemberFullWithReadonlyAttributesResponseBody struct {
 	// Read-only. Problems with the member's stored data, computed on every member
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
-	// the member has no organization id), organization_not_member (the
-	// organization id does not resolve to a B2B organization),
-	// voting_status_missing (the committee has voting enabled and the voting
-	// status is empty or None). Omitted when there are none, and for members not
-	// written since this field was introduced until the backfill has run.
+	// the member has neither an organization id nor both an organization name and
+	// website; values are trimmed), organization_not_member (the organization id
+	// does not resolve to a B2B organization), voting_status_missing (the
+	// committee has voting enabled and the voting status is empty or None).
+	// Omitted when there are none, and for members not written since this field
+	// was introduced until the backfill has run.
 	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
@@ -3588,11 +3594,12 @@ type CommitteeMemberFullWithReadonlyAttributesResponse struct {
 	// Read-only. Problems with the member's stored data, computed on every member
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
-	// the member has no organization id), organization_not_member (the
-	// organization id does not resolve to a B2B organization),
-	// voting_status_missing (the committee has voting enabled and the voting
-	// status is empty or None). Omitted when there are none, and for members not
-	// written since this field was introduced until the backfill has run.
+	// the member has neither an organization id nor both an organization name and
+	// website; values are trimmed), organization_not_member (the organization id
+	// does not resolve to a B2B organization), voting_status_missing (the
+	// committee has voting enabled and the voting status is empty or None).
+	// Omitted when there are none, and for members not written since this field
+	// was introduced until the backfill has run.
 	DataIssues []string `form:"data_issues,omitempty" json:"data_issues,omitempty" xml:"data_issues,omitempty"`
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`

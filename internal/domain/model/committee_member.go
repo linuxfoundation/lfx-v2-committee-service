@@ -29,8 +29,9 @@ const votingStatusNone = "None"
 // member record; they never block a write on their own.
 const (
 	// DataIssueOrganizationMissing means the committee requires an organization
-	// (voting enabled or business email required) and the member has no
-	// organization id.
+	// (voting enabled or business email required) and the member has no usable
+	// organization information: neither an organization id nor both an
+	// organization name and website (see hasOrganizationInfo).
 	DataIssueOrganizationMissing = "organization_missing"
 	// DataIssueOrganizationNotMember means the member's organization id is set
 	// but does not resolve to a live B2B org.
@@ -327,14 +328,15 @@ func committeeRequiresOrganization(committee *Committee) bool {
 // committee's current settings, in a fixed order. orgNotMember reports whether
 // the member's organization id was found not to resolve to a live B2B org; the
 // caller owns that lookup. It shares its rules with validate so the two cannot
-// drift, but it is stricter on organization: a name and website without an id
-// still counts as organization_missing.
+// drift: organization_missing uses the same hasOrganizationInfo test as
+// validateOrganizationFields, so a name and website without an id count as
+// organization information.
 func (cm *CommitteeMember) ComputeDataIssues(committee *Committee, orgNotMember bool) []string {
 	if cm == nil || committee == nil {
 		return nil
 	}
 	var issues []string
-	if committeeRequiresOrganization(committee) && strings.TrimSpace(cm.Organization.ID) == "" {
+	if committeeRequiresOrganization(committee) && !cm.hasOrganizationInfo() {
 		issues = append(issues, DataIssueOrganizationMissing)
 	}
 	if orgNotMember && strings.TrimSpace(cm.Organization.ID) != "" {
@@ -525,18 +527,26 @@ func (cm *CommitteeMember) validateVotingStatus(committee *Committee, existingSt
 	return nil
 }
 
+// hasOrganizationInfo reports whether the member carries usable organization information: a
+// non-empty organization id, or both a non-empty organization name and website. Values are
+// trimmed, so whitespace-only values count as empty. validateOrganizationFields and the
+// organization_missing data issue both use it, so the two rules cannot drift.
+func (cm *CommitteeMember) hasOrganizationInfo() bool {
+	if strings.TrimSpace(cm.Organization.ID) != "" {
+		return true
+	}
+	return strings.TrimSpace(cm.Organization.Name) != "" && strings.TrimSpace(cm.Organization.Website) != ""
+}
+
 // validateOrganizationFields validates that organization information is provided when required.
 // When business_email_required or voting is enabled on the committee, the member must supply
-// either an organization ID or both an organization name and domain (website).
+// either an organization ID or both an organization name and domain (website); see hasOrganizationInfo.
 func (cm *CommitteeMember) validateOrganizationFields(committee *Committee) error {
 	if !committeeRequiresOrganization(committee) {
 		return nil
 	}
 
-	hasOrgID := cm.Organization.ID != ""
-	hasOrgNameAndDomain := cm.Organization.Name != "" && cm.Organization.Website != ""
-
-	if !hasOrgID && !hasOrgNameAndDomain {
+	if !cm.hasOrganizationInfo() {
 		return errs.NewValidation("organization id or organization name and domain are required when business email is required or voting is enabled")
 	}
 
