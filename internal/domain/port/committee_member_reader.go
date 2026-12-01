@@ -35,6 +35,13 @@ type CommitteeMemberReader interface {
 	// error once the scan completes, so a caller that only checks the returned error (e.g. "report
 	// board-seats") cannot mistake a partial scan for a complete one.
 	EachMemberStrict(ctx context.Context, fn func(*model.CommitteeMember) error) error
+	// EachCommitteeMemberStrict streams the members of one committee to fn, read through the same
+	// by-committee secondary index as ListMembersByCommittee, with EachMemberStrict's contract: a
+	// member that cannot be read is logged and skipped during iteration and reported back as an
+	// aggregated error once the iteration completes, and the first error fn returns stops it. A member
+	// that is gone (its index entry outlived it) is not a failed read. A member missing from the index
+	// is not seen.
+	EachCommitteeMemberStrict(ctx context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error
 	// ListMembersByEmail retrieves all committee members whose normalized email matches the given
 	// address, using the by-email secondary index. The email is normalized (TrimSpace+ToLower) and
 	// SHA-256-hashed before the scan.

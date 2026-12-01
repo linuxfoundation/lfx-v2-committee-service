@@ -457,6 +457,21 @@ func (m *MockRepository) EachMemberStrict(ctx context.Context, fn func(*model.Co
 	return m.EachMember(ctx, fn)
 }
 
+// EachCommitteeMemberStrict streams the committee's mock members to fn, from a copy taken under the
+// read lock. As with EachMemberStrict, the mock has no per-member read failure to aggregate.
+func (m *MockRepository) EachCommitteeMemberStrict(ctx context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error {
+	members, err := m.ListMembersByCommittee(ctx, committeeUID)
+	if err != nil {
+		return err
+	}
+	for _, member := range members {
+		if err := fn(member); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ListMembersByEmail retrieves all committee members whose normalized email matches the given
 // address, scanning all committees. Mirrors the real storage index behavior for tests.
 func (m *MockRepository) ListMembersByEmail(ctx context.Context, email string) ([]*model.CommitteeMember, error) {

@@ -321,6 +321,10 @@ func (r *TestMockCommitteeReader) EachMemberStrict(ctx context.Context, fn func(
 	return r.EachMember(ctx, fn)
 }
 
+func (r *TestMockCommitteeReader) EachCommitteeMemberStrict(_ context.Context, _ string, _ func(*model.CommitteeMember) error) error {
+	return errs.NewNotFound("not implemented for this test")
+}
+
 // Implement CommitteeInviteReader interface
 func (r *TestMockCommitteeReader) GetInvite(ctx context.Context, uid string) (*model.CommitteeInvite, uint64, error) {
 	return nil, 0, errs.NewNotFound("not implemented for this test")
