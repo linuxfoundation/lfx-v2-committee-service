@@ -61,6 +61,7 @@ The LFX v2 Committee Service is a RESTful API service that manages committees an
 - [Weekly Brief](docs/weekly-brief.md) — end-to-end generation pipeline, AI adapter and prompts, API access model, release gate, and how to add an activity source
 - [NATS Storage Reference](docs/nats-storage.md) — KV buckets, Object Store, lookup/secondary-index key formats, streams, and incident tips
 - [PostgreSQL Schema](docs/postgres-schema.md) — the schema the service can move its storage to, how each table and unique index maps to its NATS KV source, the migration rules, how to select a storage mode (`STORAGE_MODE`, default `kv`: NATS KV only, nothing reads or writes PostgreSQL) and roll it out or back, and how to run the schema tests
+- [Storage Migration Runbook](docs/storage-migration-runbook.md) — the per-environment procedure for moving committee storage from NATS KV to PostgreSQL (`kv`, `dual`, `dual-pg`, `postgres`): entry and exit criteria for each mode, rollback, how to confirm the effective mode, and the writers outside the service to move first
 - [Committee CLI](cmd/committee-cli/README.md) — operational tool for running data repair and sync tasks against the service
 
 ## Releases
