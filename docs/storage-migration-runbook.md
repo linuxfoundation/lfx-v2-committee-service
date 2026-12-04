@@ -37,7 +37,7 @@ Results and dated findings are on lfx-self-serve-ops#2039.
 ## Tools
 
 These are `committee-cli storage` subcommands and need `NATS_URL` plus `POSTGRES_URL` or the `PG*` variables. Run
-them from a one-off Job or pod that uses the same `committee-cli` image digest the service runs, in the service's
+them from a one-off Job or pod that uses the `committee-cli` image built from the same release or commit as the running `committee-api`, pinned by its own digest, in the service's
 namespace, so the credentials come from the service's own secret. They never need the API to be down.
 
 | Command | Use |
@@ -90,7 +90,7 @@ Tuning for `dual` and `dual-pg`: `STORAGE_READ_COMPARE_RATE` (default `0.01`; ra
 - **Writers.** Know every writer. Anything that writes the committee KV buckets directly bypasses the service and its
   copy to PostgreSQL (see [Writers outside the service](#writers-outside-the-service)).
 - **Baseline.** Note the committee API's 5xx rate and write latency, and the highest revision of each KV stream.
-- **Tools.** The CLI image digest, the same version as the running service, and read access for the Job.
+- **Tools.** The `committee-cli` image digest (built from the same release or commit as the running `committee-api`), and read access for the Job.
 
 ## Transitions
 
@@ -179,7 +179,7 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Exit:** no restarts, no 5xx or write-latency change from the baseline, `/readyz` healthy, and no reader or writer
   left on the committee KV buckets. `verify` is not an exit check here; it is meaningful again only after a `pg-to-kv` copy.
 - **Back:** [rollback checklist](#rollback-dual-pg-or-postgres-to-kv), then `kv`. A step back to `dual-pg` is the same
-  checklist steps 0 to 3 (the audit check, the freeze, the copy to KV, then `verify --by-content`) followed by `STORAGE_MODE=dual-pg`, because
+  checklist steps 0 to 3 (the audit check, the freeze, the copy to KV, then `verify --by-content`) then step 4 with `dual-pg` in place of `kv`, because
   `postgres` mode does not write KV; this path has not been run and is to be confirmed in the dev run-through.
 
 ### 4. Retire KV
@@ -193,7 +193,7 @@ this service, the cascade difference ends, and the rollback checklist stops bein
 | --- | --- | --- |
 | `dual` | `kv` | Set `kv`, restart. KV decided every write. |
 | `dual-pg` or `postgres` | `kv` | The checklist below. |
-| `postgres` | `dual-pg` | Checklist steps 0 to 3, then set `dual-pg`. Unverified (see step 3). |
+| `postgres` | `dual-pg` | Checklist steps 0 to 3, then step 4 with `dual-pg` in place of `kv`. Unverified (see step 3). |
 
 ### Rollback: `dual-pg` or `postgres` to `kv`
 
