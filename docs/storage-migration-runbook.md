@@ -51,7 +51,7 @@ namespace, so the credentials come from the service's own secret. They never nee
 `verify` compares revisions by default. In `dual-pg` the two stores hold each record at a different
 revision, so use `--by-content` there; it also compares `updated_at` to the microsecond (except a weekly brief's, which KV stamps itself). Orphans (children of
 deleted committees) are only counted unless `--include-orphans` is set. In `kv` and `dual` the counts must be equal in both
-stores. In `dual-pg` and `postgres` a committee delete removes the PostgreSQL children and keeps most KV copies, so the
+stores, apart from orphaned settings records (see step 1). In `dual-pg` and `postgres` a committee delete removes the PostgreSQL children and keeps most KV copies, so the
 counts differ: explain every change against a baseline taken at the start of the soak.
 
 ## Confirm the effective mode
@@ -121,7 +121,7 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Orphans:** if the existing orphan members are to be removed, do it here, in `dual`, with `storage prune-orphans` (dry run
   first): it cannot run in `dual-pg` or `postgres`, and it deletes members only, so orphaned invites, links, folders,
   documents and briefs stay.
-- **Exit:** `storage verify` (the revision-level check `flip` itself runs; `--by-content` also works) clean for every entity and equal orphan counts; no `secondary_write_failures`
+- **Exit:** `storage verify` (the revision-level check `flip` itself runs; `--by-content` also works) clean for every entity and equal orphan counts, apart from orphaned settings records handled as in Entry; no `secondary_write_failures`
   that a rerun of `migrate` does not clear; no persistent `read_compare_mismatches`; no restarts caused by PostgreSQL.
   Post the `verify` result on the ticket. An orphaned settings record cannot be copied (see the entry above), so it is a
   known exception to the equal counts: record each one and the decision about it on the ticket before this check.
