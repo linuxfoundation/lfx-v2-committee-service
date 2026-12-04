@@ -39,6 +39,9 @@ Results and dated findings are on lfx-self-serve-ops#2039.
 These are `committee-cli storage` subcommands and need `NATS_URL` plus `POSTGRES_URL` or the `PG*` variables. Run
 them from a one-off Job or pod that uses the `committee-cli` image built from the same release or commit as the running `committee-api`, pinned by its own digest, in the service's
 namespace, so the credentials come from the service's own secret. They never need the API to be down.
+Set the Job's `STORAGE_MODE` to the service's [effective mode](#confirm-the-effective-mode), not the values file's, and
+copy its other storage settings: with `STORAGE_MODE` unset the Job runs in `kv`, so `prune-orphans --apply` in a service
+running `dual` would delete the KV members and leave their PostgreSQL copies.
 
 | Command | Use |
 | --- | --- |
