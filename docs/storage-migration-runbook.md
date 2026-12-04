@@ -123,7 +123,8 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
   documents and briefs stay.
 - **Exit:** `storage verify` (the revision-level check `flip` itself runs; `--by-content` also works) clean for every entity and equal orphan counts; no `secondary_write_failures`
   that a rerun of `migrate` does not clear; no persistent `read_compare_mismatches`; no restarts caused by PostgreSQL.
-  Post the `verify` result on the ticket.
+  Post the `verify` result on the ticket. An orphaned settings record cannot be copied (see the entry above), so it is a
+  known exception to the equal counts: record each one and the decision about it on the ticket before this check.
 - **Back:** set `kv`, restart. KV decided every write, so no data step is needed. PostgreSQL is left as a stale copy; a
   later return to `dual` starts with `migrate` again.
 
@@ -133,7 +134,8 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Steps, in order:**
   1. `storage verify --by-content` clean.
   2. `storage flip` without `--confirm`, then `storage flip --confirm`. It runs a revision-level `verify` first and
-     refuses if any record differs, so a write during its check makes it refuse. It takes 3 to 5 minutes; in a busy
+     refuses if any record differs, so a write that lands during its check usually makes it refuse; one after the check
+     goes unnoticed. It takes 3 to 5 minutes; in a busy
      environment it can take several tries (prod needed three). Each refusal was a write that landed during the check;
      rerun it.
   3. Read the highest KV revision of every stream right before and after the switch. While no pod has switched,
@@ -177,7 +179,7 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Exit:** no restarts, no 5xx or write-latency change from the baseline, `/readyz` healthy, and no reader or writer
   left on the committee KV buckets. `verify` is not an exit check here; it is meaningful again only after a `pg-to-kv` copy.
 - **Back:** [rollback checklist](#rollback-dual-pg-or-postgres-to-kv), then `kv`. A step back to `dual-pg` is the same
-  first three checklist steps (the copy to KV, then `verify --by-content`) followed by `STORAGE_MODE=dual-pg`, because
+  checklist steps 0 to 3 (the audit check, the freeze, the copy to KV, then `verify --by-content`) followed by `STORAGE_MODE=dual-pg`, because
   `postgres` mode does not write KV; this path has not been run and is to be confirmed in the dev run-through.
 
 ### 4. Retire KV
@@ -191,7 +193,7 @@ this service, the cascade difference ends, and the rollback checklist stops bein
 | --- | --- | --- |
 | `dual` | `kv` | Set `kv`, restart. KV decided every write. |
 | `dual-pg` or `postgres` | `kv` | The checklist below. |
-| `postgres` | `dual-pg` | Checklist steps 1 to 3, then set `dual-pg`. Unverified (see step 3). |
+| `postgres` | `dual-pg` | Checklist steps 0 to 3, then set `dual-pg`. Unverified (see step 3). |
 
 ### Rollback: `dual-pg` or `postgres` to `kv`
 
@@ -211,19 +213,21 @@ this service, the cascade difference ends, and the rollback checklist stops bein
    did not reach KV, which after a `postgres` soak includes every delete made since the switch. The copy never deletes, and
    there is no tool that removes them in bulk yet (see Open items), so list them from `verify` and remove them by hand
    with the KV tooling. An `extra` record is one the copy could not bring over: look at the problem it listed.
-4. Switch to `kv`, restore the Deployment's replicas and resume the Argo CD sync (the restart is the scale-up), and confirm
-   the mode and that the pods are `Ready`.
+4. With the Deployment still at 0, set `STORAGE_MODE=kv`. Then restore the replicas and resume the Argo CD sync, with bulk
+   jobs and sync helpers still stopped, and confirm the mode and that the new pods are `Ready`.
 5. Clients that hold a revision token from `dual-pg` or `postgres` must read the record again before they write it.
 
 ### In-flight writes
 
 A flip or rollback needs no write between its last check and the switch. The API has no maintenance switch, so the window is made by scaling the Deployment to 0 (pause the Argo CD sync first)
 and stopping bulk jobs and sync helpers, for a planned rollback as well as an emergency one: a quiet period is not a
-freeze. Hold it from before the final check until every pod has switched, then restore replicas and the sync. Rerun
+freeze. Hold it from before the final check until the new mode is set and the pods are back: set the mode at 0 replicas, restore
+the replicas and the sync, confirm the mode and `Ready` on the new pods, and only then let the other writers run. Rerun
 `storage verify --by-content --include-orphans` after the last write and before the switch. The highest revision of each
 KV stream and `max(revision)` of the PostgreSQL tables before and after are a supplementary check only: a delete of a row
 below the maximum changes neither. If something wrote, rerun the check; do not switch on a stale one. For a forward flip,
-`storage flip` refuses on a write during its own check; keep writers stopped from that check until every pod has switched.
+`storage flip` refuses only when its own check finds a difference, so it does not catch every concurrent write; keep
+writers stopped from that check until every pod has switched.
 
 ## Writers outside the service
 
