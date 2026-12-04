@@ -46,11 +46,13 @@ namespace, so the credentials come from the service's own secret. They never nee
 | `storage migrate --direction pg-to-kv [--dry-run]` | The other way, through KV's own writers. Never deletes. |
 | `storage verify [--entity ...] [--include-orphans] [--by-content]` | Compare the stores. Read-only. |
 | `storage flip [--confirm]` | Advance the PostgreSQL revision sequence above every KV revision. Without `--confirm` it only says what it would do. |
-| `storage prune-orphans [--apply] [--max N]` | Delete the children of committees that no longer exist. A dry run unless `--apply`. It runs only with `STORAGE_MODE=kv` or `dual`, and is refused while `COMMITTEE_AUDIT_ENABLED=true`. |
+| `storage prune-orphans [--apply] [--max N]` | Delete the members of committees that no longer exist (not their invites, links, folders, documents or briefs). A dry run unless `--apply`. It runs only with `STORAGE_MODE=kv` or `dual`, and is refused while `COMMITTEE_AUDIT_ENABLED=true`. |
 
 `verify` compares revisions by default. In `dual-pg` the two stores hold each record at a different
 revision, so use `--by-content` there; it also compares `updated_at` to the microsecond (except a weekly brief's, which KV stamps itself). Orphans (children of
-deleted committees) are only counted unless `--include-orphans` is set; the counts must be equal in both stores.
+deleted committees) are only counted unless `--include-orphans` is set. In `kv` and `dual` the counts must be equal in both
+stores. In `dual-pg` and `postgres` a committee delete removes the PostgreSQL children and keeps most KV copies, so the
+counts differ: explain every change against a baseline taken at the start of the soak.
 
 ## Confirm the effective mode
 
@@ -106,7 +108,9 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 
 - **Entry:** step 0 done. `storage verify` first, then `storage migrate --dry-run`, then `storage migrate` until
   `written=0`, then `storage verify` with no `extra` record (`migrate` cannot delete). Use `--include-orphans` on both:
-  whatever is in KV is in PostgreSQL, even if orphaned.
+  whatever is in KV is in PostgreSQL, even if orphaned. The exception is an orphaned committee settings record: the store
+  creates settings only along with their committee, so `migrate` cannot copy it even with the flag. `verify` counts it as an
+  orphan. Decide what to do with those records before KV is retired.
 - **A `migrate` error is a data question, not a retry.** PostgreSQL's unique `(project_uid, name)` rejects a committee
   whose name another record in KV already holds, such as a half-created twin from an import. In prod six committees were
   rejected this way: back up the twin, check it has no settings, lookup key, members or index document, delete it from KV and
@@ -114,8 +118,9 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Steps:** set `STORAGE_MODE=dual`, restart, [confirm the mode](#confirm-the-effective-mode).
 - **Soak:** _proposed_ at least 7 days with normal write traffic (prod ran 12), with `STORAGE_READ_COMPARE_RATE` raised if
   the traffic is low. Include at least one bulk delete or import in the soak.
-- **Orphans:** if the existing orphans are to be removed, do it here, in `dual`, with `storage prune-orphans` (dry run first):
-  it cannot run in `dual-pg` or `postgres`.
+- **Orphans:** if the existing orphan members are to be removed, do it here, in `dual`, with `storage prune-orphans` (dry run
+  first): it cannot run in `dual-pg` or `postgres`, and it deletes members only, so orphaned invites, links, folders,
+  documents and briefs stay.
 - **Exit:** `storage verify` (the revision-level check `flip` itself runs; `--by-content` also works) clean for every entity and equal orphan counts; no `secondary_write_failures`
   that a rerun of `migrate` does not clear; no persistent `read_compare_mismatches`; no restarts caused by PostgreSQL.
   Post the `verify` result on the ticket.
@@ -152,7 +157,7 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
   `dual-pg` KV assigns its own revisions, so the first write after the switch makes it refuse.
 - **Soak:** _proposed_ at least 7 days. Watch the signals above and member delete latency against the baseline.
 - **Exit:** `storage verify --by-content` clean at the start and end of the soak, no unexplained
-  `secondary_write_failures`, orphan counts equal and unchanged, and the outbox below is in place before the next step.
+  `secondary_write_failures`, every change in the orphan counts explained by a committee delete since the baseline, and the outbox below is in place before the next step.
 - **Back:** use the [rollback checklist](#rollback-dual-pg-or-postgres-to-kv).
 
 ### 3. `dual-pg` → `postgres`
@@ -160,8 +165,10 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Entry:** step 2 exit met, **and the index outbox (lfx-self-serve-ops#1309) is deployed.** Without it a crash between
   the PostgreSQL commit and the index or FGA publish loses that message until the next write to the resource. This
   already holds in `dual-pg`; in `postgres` there is no second store to fall back on. Also: every writer that targets
-  KV has been moved or retired (see below), the existing orphans have been dealt with or accepted (`prune-orphans` runs only in `kv` and `dual`, so in prod, which
-  is already in `dual-pg`, that means a step back to `dual` or a new tool), and the owning team has approved the plan.
+  KV has been moved or retired (see below), the existing orphans have been dealt with or accepted (`prune-orphans` runs only in `kv` and `dual`, and removes members
+  only, so in prod, which is already in `dual-pg`, cleaning up needs a new, checked tool; do not step back to `dual` for it,
+  because KV would decide again and could serve data a failed copy never reached it, and `dual` copies KV revisions that
+  PostgreSQL rejects when they are lower), and the owning team has approved the plan.
 - **Steps:** `storage verify --by-content` clean (the last time it is meaningful: `postgres` does not write KV, so from the
   first write `verify` reports updates as `mismatched`, creates as `extra` and deletes as `missing`), set
   `STORAGE_MODE=postgres`, restart, confirm the mode, and check the first writes by reading the rows, the index document
@@ -188,25 +195,35 @@ this service, the cascade difference ends, and the rollback checklist stops bein
 
 ### Rollback: `dual-pg` or `postgres` to `kv`
 
-1. **Stop the writes.** No request may write while the copy runs and until the mode is switched: a write after the last
-   copy is in PostgreSQL only, and KV would not serve it. For an emergency rollback with no quiet window, freeze them: scale
-   the committee-service Deployment to 0 (the CLI Jobs do not need the API; pause the Argo CD sync first so it is not
+0. **Check auditing first.** With `COMMITTEE_AUDIT_ENABLED=true` the CLI refuses every `storage` command except `verify`
+   (`cmd/committee-cli/main.go`), and the API refuses to start in `kv` with capture on (`internal/infrastructure/stores/stores.go`),
+   so this checklist cannot run as written. There is no approved audited rollback path yet (see Open items): do not stop the
+   service or turn auditing off on your own, and escalate to the owning team before step 1.
+1. **Stop the writes, enforced.** No request may write from before the final `verify` until every pod has switched: a write
+   after the last copy is in PostgreSQL only, and KV would not serve it, and a delete in PostgreSQL leaves its record in KV.
+   Scale the committee-service Deployment to 0 (the CLI Jobs do not need the API; pause the Argo CD sync first so it is not
    scaled back), and stop bulk jobs and sync helpers. Reads stop too; that is the price of a safe copy.
 2. `storage migrate --direction pg-to-kv --dry-run`, then without `--dry-run`. Rerun until it exits `0` with
    `written=0` for every entity. A lost swap, or a name KV holds for another record, is listed with its uid and settles on a rerun
    or by hand.
-3. `storage verify --by-content` must report no difference. A `missing` record is one only KV holds: a record deleted
-   in PostgreSQL whose delete did not reach KV. The copy never deletes, so remove it by hand. An `extra` record is one the
-   copy could not bring over: look at the problem it listed.
-4. Switch to `kv` and restart; confirm the mode.
+3. `storage verify --by-content --include-orphans` must report no difference; without the flag a child that a committee
+   delete left in KV is not reported. A `missing` record is one only KV holds: a record deleted in PostgreSQL whose delete
+   did not reach KV, which after a `postgres` soak includes every delete made since the switch. The copy never deletes, and
+   there is no tool that removes them in bulk yet (see Open items), so list them from `verify` and remove them by hand
+   with the KV tooling. An `extra` record is one the copy could not bring over: look at the problem it listed.
+4. Switch to `kv`, restore the Deployment's replicas and resume the Argo CD sync (the restart is the scale-up), and confirm
+   the mode and that the pods are `Ready`.
 5. Clients that hold a revision token from `dual-pg` or `postgres` must read the record again before they write it.
 
 ### In-flight writes
 
-A flip or rollback needs no write between its last check and the switch. The API has no maintenance switch, so a planned
-window is made by the schedule (a quiet period, no bulk jobs) and an emergency one by scaling the Deployment to 0, and either is checked, not assumed: the highest revision of each KV stream
-and `max(revision)` of the PostgreSQL tables before and after the switch. If something wrote, rerun the check; do not
-switch on a stale one.
+A flip or rollback needs no write between its last check and the switch. The API has no maintenance switch, so the window is made by scaling the Deployment to 0 (pause the Argo CD sync first)
+and stopping bulk jobs and sync helpers, for a planned rollback as well as an emergency one: a quiet period is not a
+freeze. Hold it from before the final check until every pod has switched, then restore replicas and the sync. Rerun
+`storage verify --by-content --include-orphans` after the last write and before the switch. The highest revision of each
+KV stream and `max(revision)` of the PostgreSQL tables before and after are a supplementary check only: a delete of a row
+below the maximum changes neither. If something wrote, rerun the check; do not switch on a stale one. For a forward flip,
+`storage flip` refuses on a write during its own check; keep writers stopped from that check until every pod has switched.
 
 ## Writers outside the service
 
@@ -239,7 +256,10 @@ the composite store or PostgreSQL.
   before PostgreSQL is enabled in prod. The chart supports it (`database.caBundle` with the shared `aws-rds-ca` bundle); the
   rollout is deferred and tracked in lfx-self-serve-ops#2273.
 - **Orphans:** the children of committees deleted in `kv` or `dual` are copied to PostgreSQL and counted equal in both
-  stores. A committee delete cascades only in `dual-pg` and `postgres`; what to do with the existing orphans is undecided, and `storage prune-orphans` cannot run in those modes.
+  stores. A committee delete cascades only in `dual-pg` and `postgres`; what to do with the existing orphans is undecided, and `storage prune-orphans` cannot run in those modes and removes members only.
+- **Rollback tooling gaps:** no tool removes the records a `postgres` soak deleted from KV (the `missing` records of rollback
+  step 3), and there is no audited rollback path while `COMMITTEE_AUDIT_ENABLED=true`. Both are in scope of the dev run-through
+  and need an owner before `postgres`.
 - **The index outbox** (lfx-self-serve-ops#1309) blocks step 3.
 
 ## Sign-off
