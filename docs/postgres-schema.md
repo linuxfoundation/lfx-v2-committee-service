@@ -383,6 +383,8 @@ links and folders, weekly briefs, documents).
   (`sync committee-fields`, member and invite writes, and so on) and the audit syncs write through the composite, so a
   change reaches both stores the mode names.
 
+The per-environment procedure, with entry and exit criteria, soak, rollback and the prod lessons, is in [`storage-migration-runbook.md`](storage-migration-runbook.md).
+
 **Rollout order** (each step is reversible by the rollback checklist above, and `kv` stays the default until you change it):
 
 1. Apply the schema, in `kv`: set `POSTGRES_ENABLED=true` (with the connection set) and restart. The API connects and runs
