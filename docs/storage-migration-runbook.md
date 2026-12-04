@@ -36,7 +36,7 @@ Results and dated findings are on lfx-self-serve-ops#2039.
 
 ## Tools
 
-All three are `committee-cli storage` subcommands and need `NATS_URL` plus `POSTGRES_URL` or the `PG*` variables. Run
+These are `committee-cli storage` subcommands and need `NATS_URL` plus `POSTGRES_URL` or the `PG*` variables. Run
 them from a one-off Job or pod that uses the same `committee-cli` image digest the service runs, in the service's
 namespace, so the credentials come from the service's own secret. They never need the API to be down.
 
@@ -46,9 +46,10 @@ namespace, so the credentials come from the service's own secret. They never nee
 | `storage migrate --direction pg-to-kv [--dry-run]` | The other way, through KV's own writers. Never deletes. |
 | `storage verify [--entity ...] [--include-orphans] [--by-content]` | Compare the stores. Read-only. |
 | `storage flip [--confirm]` | Advance the PostgreSQL revision sequence above every KV revision. Without `--confirm` it only says what it would do. |
+| `storage prune-orphans [--apply] [--max N]` | Delete the children of committees that no longer exist. A dry run unless `--apply`. It runs only with `STORAGE_MODE=kv` or `dual`, and is refused while `COMMITTEE_AUDIT_ENABLED=true`. |
 
-`verify` compares revisions by default. In `dual-pg` and `postgres` the two stores hold each record at a different
-revision, so use `--by-content` there; it also compares `updated_at` to the microsecond. Orphans (children of
+`verify` compares revisions by default. In `dual-pg` the two stores hold each record at a different
+revision, so use `--by-content` there; it also compares `updated_at` to the microsecond (except a weekly brief's, which KV stamps itself). Orphans (children of
 deleted committees) are only counted unless `--include-orphans` is set; the counts must be equal in both stores.
 
 ## Confirm the effective mode
@@ -56,11 +57,12 @@ deleted committees) are only counted unless `--include-orphans` is set; the coun
 Do not trust the values file. After every rollout, for every pod:
 
 1. The pod logs `storage mode` at INFO with `mode=<mode>`, and `connected to PostgreSQL` in the PostgreSQL modes.
-   With `LOG_LEVEL=warn` or above neither appears: lower it for the check.
+   With `LOG_LEVEL=warn` or above neither appears: set it to `info` (not `debug`) for the check and restore it afterwards.
 2. The `committee.storage.mode` gauge has a series with the expected `mode` attribute and value 1 for each pod.
 3. Pods are `Ready` with 0 restarts. In `dual-pg` and `postgres` `/readyz` pings PostgreSQL, so a pod that cannot reach it
    leaves rotation.
-4. `storage verify` (with `--by-content` in `dual-pg` and `postgres`) reports no differences.
+4. `storage verify` reports no differences: with `--by-content` in `dual-pg`. In `postgres` it is not a check: KV is no longer
+   written, so it diverges after the first write (see step 3).
 
 A mode that was set and cannot be used stops the pod at startup with the cause (`invalid storage mode`, a missing
 `POSTGRES_URL`, an unreachable database). The service never runs in another mode than the one asked for.
@@ -112,7 +114,9 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Steps:** set `STORAGE_MODE=dual`, restart, [confirm the mode](#confirm-the-effective-mode).
 - **Soak:** _proposed_ at least 7 days with normal write traffic (prod ran 12), with `STORAGE_READ_COMPARE_RATE` raised if
   the traffic is low. Include at least one bulk delete or import in the soak.
-- **Exit:** `storage verify --by-content` clean for every entity and equal orphan counts; no `secondary_write_failures`
+- **Orphans:** if the existing orphans are to be removed, do it here, in `dual`, with `storage prune-orphans` (dry run first):
+  it cannot run in `dual-pg` or `postgres`.
+- **Exit:** `storage verify` (the revision-level check `flip` itself runs; `--by-content` also works) clean for every entity and equal orphan counts; no `secondary_write_failures`
   that a rerun of `migrate` does not clear; no persistent `read_compare_mismatches`; no restarts caused by PostgreSQL.
   Post the `verify` result on the ticket.
 - **Back:** set `kv`, restart. KV decided every write, so no data step is needed. PostgreSQL is left as a stale copy; a
@@ -127,14 +131,25 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
      refuses if any record differs, so a write during its check makes it refuse. It takes 3 to 5 minutes; in a busy
      environment it can take several tries (prod needed three). Each refusal was a write that landed during the check;
      rerun it.
-  3. Read the highest KV revision of every stream right before and after the switch. If a KV write landed between the
-     successful flip and the switch, do **not** rerun `flip` (see below): advance the sequence directly with SQL
-     `setval`, upward only, above that revision.
+  3. Read the highest KV revision of every stream right before and after the switch. While no pod has switched,
+     a write that landed after the flip is fixed by rerunning `flip`. Once any pod writes in `dual-pg`, `flip` refuses
+     (KV revisions now differ), so advance the sequence directly, upward only, with no writes in flight (the read and the
+     set are not one atomic step). This is what the code runs, with `<rev>` the highest revision over **every** KV bucket
+     the tables mirror (revisions are counted per bucket, the sequence is shared):
+
+     ```sql
+     SELECT setval('committee_revision_seq', GREATEST(<rev>,
+       (SELECT last_value FROM committee_revision_seq),
+       (SELECT COALESCE(max(resource_revision), 0) FROM committee_audit_revisions)));
+     ```
+
+     Then check that `SELECT last_value FROM committee_revision_seq` is at least `<rev>`. A bare `setval` can lower the
+     sequence, and a re-issued revision lets a stale token match another version of a record.
   4. Set `STORAGE_MODE=dual-pg`, restart, [confirm the mode](#confirm-the-effective-mode).
   5. `storage verify --by-content` clean, then make one real write (for example a member delete) and check the row,
      the copy in KV, the OpenSearch document and the committee's counts.
-- **`flip` only works before the switch.** It needs KV and PostgreSQL at the same records and revisions. In `dual-pg` KV
-  assigns its own revisions, so the first write after the switch makes it refuse.
+- **`flip` only works before the first write in `dual-pg`.** It needs KV and PostgreSQL at the same records and revisions. In
+  `dual-pg` KV assigns its own revisions, so the first write after the switch makes it refuse.
 - **Soak:** _proposed_ at least 7 days. Watch the signals above and member delete latency against the baseline.
 - **Exit:** `storage verify --by-content` clean at the start and end of the soak, no unexplained
   `secondary_write_failures`, orphan counts equal and unchanged, and the outbox below is in place before the next step.
@@ -145,12 +160,15 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Entry:** step 2 exit met, **and the index outbox (lfx-self-serve-ops#1309) is deployed.** Without it a crash between
   the PostgreSQL commit and the index or FGA publish loses that message until the next write to the resource. This
   already holds in `dual-pg`; in `postgres` there is no second store to fall back on. Also: every writer that targets
-  KV has been moved or retired (see below), the existing orphans have been dealt with or accepted, and the owning team
-  has approved the plan.
-- **Steps:** `storage verify --by-content` clean, set `STORAGE_MODE=postgres`, restart, confirm the mode, verify
-  again after the first writes.
+  KV has been moved or retired (see below), the existing orphans have been dealt with or accepted (`prune-orphans` runs only in `kv` and `dual`, so in prod, which
+  is already in `dual-pg`, that means a step back to `dual` or a new tool), and the owning team has approved the plan.
+- **Steps:** `storage verify --by-content` clean (the last time it is meaningful: `postgres` does not write KV, so from the
+  first write `verify` reports updates as `mismatched`, creates as `extra` and deletes as `missing`), set
+  `STORAGE_MODE=postgres`, restart, confirm the mode, and check the first writes by reading the rows, the index document
+  and the FGA tuples.
 - **Soak:** _proposed_ at least 14 days before KV is retired, with the rollback checklist rehearsed in dev.
-- **Exit:** the same checks as step 2 minus the copy signals, and no reader or writer left on the committee KV buckets.
+- **Exit:** no restarts, no 5xx or write-latency change from the baseline, `/readyz` healthy, and no reader or writer
+  left on the committee KV buckets. `verify` is not an exit check here; it is meaningful again only after a `pg-to-kv` copy.
 - **Back:** [rollback checklist](#rollback-dual-pg-or-postgres-to-kv), then `kv`. A step back to `dual-pg` is the same
   first three checklist steps (the copy to KV, then `verify --by-content`) followed by `STORAGE_MODE=dual-pg`, because
   `postgres` mode does not write KV; this path has not been run and is to be confirmed in the dev run-through.
@@ -171,7 +189,9 @@ this service, the cascade difference ends, and the rollback checklist stops bein
 ### Rollback: `dual-pg` or `postgres` to `kv`
 
 1. **Stop the writes.** No request may write while the copy runs and until the mode is switched: a write after the last
-   copy is in PostgreSQL only, and KV would not serve it.
+   copy is in PostgreSQL only, and KV would not serve it. For an emergency rollback with no quiet window, freeze them: scale
+   the committee-service Deployment to 0 (the CLI Jobs do not need the API; pause the Argo CD sync first so it is not
+   scaled back), and stop bulk jobs and sync helpers. Reads stop too; that is the price of a safe copy.
 2. `storage migrate --direction pg-to-kv --dry-run`, then without `--dry-run`. Rerun until it exits `0` with
    `written=0` for every entity. A lost swap, or a name KV holds for another record, is listed with its uid and settles on a rerun
    or by hand.
@@ -183,8 +203,8 @@ this service, the cascade difference ends, and the rollback checklist stops bein
 
 ### In-flight writes
 
-A flip or rollback needs no write between its last check and the switch. The API has no maintenance switch, so the window
-is made by the schedule (a quiet period, no bulk jobs) and checked, not assumed: the highest revision of each KV stream
+A flip or rollback needs no write between its last check and the switch. The API has no maintenance switch, so a planned
+window is made by the schedule (a quiet period, no bulk jobs) and an emergency one by scaling the Deployment to 0, and either is checked, not assumed: the highest revision of each KV stream
 and `max(revision)` of the PostgreSQL tables before and after the switch. If something wrote, rerun the check; do not
 switch on a stale one.
 
@@ -199,22 +219,27 @@ the composite store or PostgreSQL.
   committee KV buckets only. It caused the 92 stale records found on 2026-12-03 (the CDM rename). Since lfx-v2-project-service#197
   it also updates `committees` and `committee_members` in PostgreSQL when `POSTGRES_URL` or `PGHOST` is set, in one
   transaction with the same `updated_at`; use a release that includes it, and run `storage verify --by-content` afterwards.
-  In `dual` run it with `--committee-postgres=off` and then `storage migrate`. Its README has the details, including how
-  to repair a KV that was already renamed.
+  Stop committee writes while it runs. In `dual` run it with `--committee-postgres=off` and then `storage migrate`, while writes
+  are still stopped. The PostgreSQL rows take a new `revision` from `committee_revision_seq`. Its README has the details,
+  including how to repair a KV that was already renamed.
 - **lfx-v1-sync-helper** and other sync helpers that write committee KV (lfx-self-serve-ops#1137): inventory them and move
   them before `postgres`.
 - **Readers of KV:** consumers that read the committee KV buckets (reporting, exports) keep working in `dual-pg`, which
-  still copies to KV, and stop being current in `postgres`. Snowflake reporting (lfx-self-serve-ops#1209) reads
+  still copies to KV (a committee delete there removes only the committee, its settings and applications from KV, so KV
+  readers still see its other children), and stop being current in `postgres`. Snowflake reporting (lfx-self-serve-ops#1209) reads
   PostgreSQL.
-- **The `committee-cli sync` commands** write through the composite store and reach both stores in every mode.
+- **The `committee-cli sync` commands** that write committee data (`sync committee-fields`, member and invite writes, the
+  audit syncs) go through the composite store and reach the stores the mode names. The index backfillers and exports keep
+  using KV in every mode.
 
 ## Open items
 
-- **TLS:** the service uses `PGSSLMODE=require` (encrypted, server not verified), the same as the other services that
-  use PostgreSQL. `verify-full` with the shared `aws-rds-ca` bundle is supported by the chart (`database.caBundle`) and
-  tracked in lfx-self-serve-ops#2273.
+- **TLS:** the service uses `PGSSLMODE=require` (encrypted, server certificate not verified), the same as the other services that
+  use PostgreSQL. This is a known deviation from [`postgres-schema.md`](postgres-schema.md), which asks for `verify-full`
+  before PostgreSQL is enabled in prod. The chart supports it (`database.caBundle` with the shared `aws-rds-ca` bundle); the
+  rollout is deferred and tracked in lfx-self-serve-ops#2273.
 - **Orphans:** the children of committees deleted in `kv` or `dual` are copied to PostgreSQL and counted equal in both
-  stores. A committee delete cascades only in `dual-pg` and `postgres`; what to do with the existing orphans is undecided.
+  stores. A committee delete cascades only in `dual-pg` and `postgres`; what to do with the existing orphans is undecided, and `storage prune-orphans` cannot run in those modes.
 - **The index outbox** (lfx-self-serve-ops#1309) blocks step 3.
 
 ## Sign-off
