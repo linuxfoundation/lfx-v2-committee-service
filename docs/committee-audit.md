@@ -18,6 +18,33 @@ approved publisher/schema policy, source bootstrap, private history permissions,
 fresh service credentials and end-to-end deployment verification. This change
 does not enable any environment or establish a production coverage start date.
 
+## Review attestation handoff (opt-in)
+
+The dedicated `POST /committees/{uid}/review` action requires audited
+PostgreSQL-primary storage. Its trusted review-action marker is inserted on the
+settings audit outbox row **in the same transaction** as the settings update;
+KV and KV-primary dual storage cannot provide this guarantee and reject the
+action. Settings PUT remains the allowlisted `X-Sync` historical import/clear
+path, not a way to record a human review.
+
+When audit dispatch is enabled, the existing relay publishes its audit event
+and, for a marked human review transition, the minimal
+`lfx.committee-api.committee_review.recorded` event. Both publications require
+JetStream PubAck before the outbox row is marked delivered. An unknown delivery
+outcome retries the retained event and may produce duplicates with the same
+`event_id`; consumers must tolerate redelivery. A marked row with no valid
+review pair fails delivery rather than silently dropping the reverse-sync
+handoff. The helper's `committee_events` stream must capture the new subject
+before enabling the bridge. Neither audit capture nor dispatch is enabled by
+this code change; rollout still requires the checks above.
+
+During the rolling upgrade that first introduces the review action, relays
+still running the previous release can claim a marked row and acknowledge it
+after publishing only the audit event, so no review event is sent. This only
+affects reviews recorded while the upgrade is in progress, before the sync
+helper's bridge can be enabled, and the existing pre-enable comparison of v1
+and V2 reviews reconciles them. Later releases share the review-aware relay.
+
 ## Attribution and evidence
 
 HTTP writes retain `user:<principal>` using the exact verified Heimdall principal,

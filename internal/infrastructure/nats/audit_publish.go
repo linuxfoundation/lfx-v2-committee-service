@@ -62,6 +62,32 @@ func (c *NATSClient) PublishCommitteeAuditEvent(ctx context.Context, kind model.
 	return nil
 }
 
+// PublishCommitteeReviewRecorded waits for a JetStream PubAck on the review
+// handoff subject. The audit outbox marks delivery only after this and the
+// indexer audit publication succeed; retries may republish the same event ID.
+func (c *NATSClient) PublishCommitteeReviewRecorded(ctx context.Context, event *model.CommitteeReviewRecordedEvent) error {
+	if event == nil || event.EventID == "" || event.Data.CommitteeUID == "" {
+		return errors.NewValidation("a committed review event is required")
+	}
+	if err := c.IsReady(ctx); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(event)
+	if err != nil {
+		return errors.NewValidation("invalid review event payload")
+	}
+	js, err := jetstream.New(c.conn)
+	if err != nil {
+		return errors.NewServiceUnavailable("failed to create review JetStream publisher", auditDispatchCause{err})
+	}
+	bounded, cancel := context.WithTimeout(ctx, defaultRequestTimeout)
+	defer cancel()
+	if _, err := js.Publish(bounded, constants.CommitteeReviewRecordedSubject, payload); err != nil {
+		return errors.NewServiceUnavailable("review broker delivery failed", auditDispatchCause{err})
+	}
+	return nil
+}
+
 // auditDispatchCause retains inspectable causes without printing external error
 // text, which can contain credentials or event payloads. The relay also logs only
 // its own generic failure message, never the underlying cause.

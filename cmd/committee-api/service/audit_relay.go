@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"sync"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/infrastructure/auth"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/infrastructure/postgres"
 	usecase "github.com/linuxfoundation/lfx-v2-committee-service/internal/service"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
 	errs "github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
 	indexertypes "github.com/linuxfoundation/lfx-v2-indexer-service/pkg/types"
 )
@@ -57,7 +59,21 @@ func StartCommitteeAuditRelay(ctx context.Context, wg *sync.WaitGroup) error {
 		if err != nil {
 			return err
 		}
-		return natsClient.PublishCommitteeAuditEvent(ctx, kind, message, authorization)
+		if err := natsClient.PublishCommitteeAuditEvent(ctx, kind, message, authorization); err != nil {
+			return err
+		}
+		marked, _ := ctx.Value(constants.ReviewOutboxDeliveryContextID).(bool)
+		if !marked {
+			return nil
+		}
+		review, err := model.ReviewRecordedFromAudit(kind, message)
+		if err != nil {
+			return err
+		}
+		if review == nil {
+			return fmt.Errorf("marked review action has no valid review transition")
+		}
+		return natsClient.PublishCommitteeReviewRecorded(ctx, review)
 	}
 	wg.Add(1)
 	go func() {

@@ -56,6 +56,15 @@ func CommitteeSettingsAttributes() {
 	MembersCanViewSocialListeningAttribute()
 }
 
+// CommitteeCreateSettingsAttributes is the DSL attributes for the settings a
+// committee can be created with. Review metadata is recorded after creation.
+func CommitteeCreateSettingsAttributes() {
+	BusinessEmailRequiredAttribute()
+	MemberVisibilityAttribute()
+	ShowMeetingAttendeesAttribute()
+	MembersCanViewSocialListeningAttribute()
+}
+
 // CommitteeFull is the DSL type for a committee full.
 var CommitteeFull = dsl.Type("committee-full", func() {
 	dsl.Description("A full representation of LFX committees with sub-objects.")
@@ -466,7 +475,7 @@ func LastReviewedAtAttribute() {
 
 // LastReviewedByAttribute is the DSL attribute for last review user.
 func LastReviewedByAttribute() {
-	dsl.Attribute("last_reviewed_by", dsl.String, "The user ID who last reviewed this committee", func() {
+	dsl.Attribute("last_reviewed_by", dsl.String, "The LF username of the user who last reviewed this committee", func() {
 		dsl.Example("user_id_12345")
 	})
 }
