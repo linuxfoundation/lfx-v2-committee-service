@@ -101,11 +101,17 @@ type Service interface {
 	// X-Skip-Enrichment is true, an empty first_name or last_name, which is filled
 	// from the user's auth profile when one is found. The server preserves uid and
 	// created_at, derives the committee name, category and project from the
-	// committee, and keeps the stored username when the email is unchanged and the
-	// username cannot be resolved. If-Match is required in practice: the header is
-	// declared optional in the schema, but the handler rejects a missing or
-	// non-numeric value with 400, and a stale revision returns 409 (not 412).
-	// Missing If-Match returns 400 here, not 428. See
+	// committee, and handles username by mode. With enrichment on (the default),
+	// the submitted username is ignored and replaced by the identity resolved from
+	// the submitted email, whether the username is omitted, empty or set; if the
+	// email resolves to no identity the stored username is kept when the email is
+	// unchanged and cleared when the email changed. With X-Skip-Enrichment: true
+	// no lookup runs and the submitted username is stored as sent, with no
+	// stored-value fallback, so omitting it clears it even when the email is
+	// unchanged (a changed username must still exist). If-Match is required in
+	// practice: the header is declared optional in the schema, but the handler
+	// rejects a missing or non-numeric value with 400, and a stale revision
+	// returns 409 (not 412). Missing If-Match returns 400 here, not 428. See
 	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeMember(context.Context, *UpdateCommitteeMemberPayload) (res *CommitteeMemberFullWithReadonlyAttributes, err error)
 	// Remove a member from a committee
