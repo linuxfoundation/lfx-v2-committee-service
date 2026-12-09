@@ -93,6 +93,9 @@ type V1AuditReport struct {
 	Reasons           map[string]int `json:"reasons"`
 	Issues            []V1AuditIssue `json:"issues"`
 	ActorCandidates   map[string]int `json:"actor_candidates"`
+	// URLAdjustments counts URL fields in planned snapshots that were changed to
+	// be captured safely, keyed "<field>:<action>" (see model.V1AuditURLAdjustment).
+	URLAdjustments map[string]int `json:"url_adjustments"`
 }
 
 // DecodeV1AuditMappings validates a bounded, closed manifest without echoing its
@@ -198,7 +201,8 @@ func PlanV1AuditHistory(ctx context.Context, input io.Reader, options V1AuditOpt
 	if mappings.Source != options.Source {
 		return nil, errs.NewValidation("audit mapping source does not match preview source")
 	}
-	report := &V1AuditReport{DryRun: true, Reasons: make(map[string]int), Issues: []V1AuditIssue{}, ActorCandidates: make(map[string]int)}
+	report := &V1AuditReport{DryRun: true, Reasons: make(map[string]int), Issues: []V1AuditIssue{}, ActorCandidates: make(map[string]int),
+		URLAdjustments: make(map[string]int)}
 	seen := make(map[string][32]byte)
 	revisions := make(map[string]string)
 	reader := bufio.NewReader(input)
@@ -270,10 +274,13 @@ func PlanV1AuditHistory(ctx context.Context, input io.Reader, options V1AuditOpt
 			report.record(line, "skipped", "recorded_natively_in_v2")
 			continue
 		}
-		events, status, reason := planV1AuditRow(row, mappings)
+		events, adjustments, status, reason := planV1AuditRow(row, mappings)
 		if status != "importable" {
 			report.record(line, status, reason)
 			continue
+		}
+		for _, adjustment := range adjustments {
+			report.URLAdjustments[adjustment.Field+":"+adjustment.Action]++
 		}
 		for _, event := range events {
 			key := v1AuditRevisionKey(event)

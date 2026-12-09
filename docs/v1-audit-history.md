@@ -71,15 +71,28 @@ broadening it.
 
 Boolean source fields must remain booleans or null; other listed fields must be
 strings or null. Unknown source-image fields are excluded, never forwarded.
-Captured strings are bounded, never truncated. Website/chat URL forms with
-userinfo, queries, fragments, unsupported schemes or an opaque `https:` form
-(no `//`), and incoming-webhook URLs reject the row rather than retaining possible
-credentials. Webhook URLs are the Slack and Microsoft Teams webhook hosts, plus any
-URL with a `webhook`, `webhooks`, `webhookb2` or `hooks` path segment on any host
-(covering Discord, legacy Office 365 connectors and self-hosted chat servers).
-Older `chat_channel` values can be plain channel names such as `#general`; those
-are kept as text. Webhooks, raw request/profile maps, bookkeeping timestamps,
-unrelated personal fields and live V2-only defaults are not copied.
+Captured strings are bounded, never truncated. Website/chat URL values are
+never stored with a possible credential:
+
+- A URL with a query and/or fragment keeps only the part before its first `?`
+  or `#` (for a `#channel` name, the first after the leading `#`), if that part
+  is non-empty and safe. Older `chat_channel` values can be plain channel names
+  such as `#general`; those are kept as text.
+- The field is **omitted** (not captured) instead when the URL has userinfo
+  (including a schemeless `user@host`), an unsupported scheme or an opaque
+  `https:` form (no `//`), is an incoming-webhook URL, has an `@` in the removed
+  part (the cut may have split userinfo), or has a client-side route fragment
+  (`#/` or `#!`, as in `matrix.to` links, even after a query) whose removal
+  would leave a misleading value.
+  Webhook URLs are the Slack and Microsoft Teams webhook hosts, plus any URL
+  with a `webhook`, `webhooks`, `webhookb2` or `hooks` path segment on any host
+  (covering Discord, legacy Office 365 connectors and self-hosted chat servers).
+
+The row's other fields are still captured, and the planner report counts each
+change in `url_adjustments`. If an update differs only in a removed part, its
+selected fields are equal and that resource's event is skipped. Webhooks, raw
+request/profile maps, bookkeeping timestamps, unrelated personal fields and
+live V2-only defaults are not copied.
 
 An absent field means **unknown/not captured**. A captured null, false or empty
 string retains its distinct value. An old settings image with no captured
@@ -89,7 +102,8 @@ with no difference in the selected fields are skipped. A committee source row
 can yield distinct committee and settings events, but only for changed groups.
 
 Known gaps include grants/auditor rosters held outside this table, other V2-only
-settings, events predating source capture, excluded/unmapped field changes and
+settings, events predating source capture, excluded/unmapped field changes,
+removed URL queries/fragments and omitted unsafe URL fields, and
 missing historical project scope. Ownership moves are reported as requiring
 review rather than choosing an unapproved cross-scope history policy. No
 completeness claim is made for skipped or absent data.
@@ -240,8 +254,11 @@ captured strings to 64 KiB, and each frozen import event to 960 KiB, leaving
 Stdout contains aggregate counts and line-number/fixed-reason diagnostics only:
 `rows`, `importable`, `skipped`, `invalid`, `events`, `limited`,
 `same_instant_events`, `reasons`, `issues`,
-and `actor_candidates` counts (`mapped`, `recorded_user`, `recorded_service`,
-`legacy`) for unique in-scope parsed rows. Recorded identities are candidates,
+`actor_candidates` counts (`mapped`, `recorded_user`, `recorded_service`,
+`legacy`) for unique in-scope parsed rows, and `url_adjustments` counts of URL
+fields in planned snapshots that were stripped or omitted, keyed
+`<field>:query_or_fragment_stripped` or `<field>:unsafe_url_omitted` (see
+[Historical snapshot schemas](#historical-snapshot-schemas)). Recorded identities are candidates,
 not evidence of a current-directory match or verification.
 No names, emails, actor refs, snapshots, source values or private paths are logged.
 Exit 0 means the bounded preview ran without invalid records, **not** that all

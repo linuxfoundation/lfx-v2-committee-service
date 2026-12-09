@@ -151,6 +151,7 @@ func TestPlanV1AuditHistory(t *testing.T) {
 			{"bad action", "unsupported_source_action", true, func(r map[string]any, _ *V1AuditMappings) { r["action"] = "other" }},
 			{"unadopted type", "unsupported_source_record_type", false, func(r map[string]any, _ *V1AuditMappings) { r["record_type"] = "OTHER" }},
 			{"operational only", "no_supported_historical_change", false, func(r map[string]any, _ *V1AuditMappings) { r["new_record"] = r["old_record"] }},
+			{"field type", "invalid_snapshot_field", true, func(r map[string]any, _ *V1AuditMappings) { r["new_record"].(map[string]any)["role__c"] = 1 }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				row, mappings := v1HistoryFixture(true, "UPDATE")
@@ -163,6 +164,72 @@ func TestPlanV1AuditHistory(t *testing.T) {
 					require.Equal(t, 1, report.Invalid)
 				} else {
 					require.Equal(t, 1, report.Skipped)
+				}
+			})
+		}
+	})
+	t.Run("URL fields", func(t *testing.T) {
+		stripped := "committee_website__c:" + model.V1AuditURLStripped
+		for _, tc := range []struct {
+			name        string
+			modify      func(before, after map[string]any)
+			resources   []model.ResourceType
+			adjustments map[string]int
+			contains    []string
+		}{
+			{
+				name: "query and fragment stripped",
+				modify: func(before, after map[string]any) {
+					before["committee_website__c"] = "https://example.com/committee?ref=private-marker"
+					after["committee_website__c"] = "https://example.com/committee#private-marker"
+				},
+				resources:   []model.ResourceType{model.ResourceCommittee, model.ResourceCommitteeSettings},
+				adjustments: map[string]int{stripped: 2},
+				contains:    []string{`"committee_website__c":"https://example.com/committee"`},
+			},
+			{
+				// Only the query differs, so the committee change disappears; the
+				// row's settings change is still planned.
+				name: "change only in the query",
+				modify: func(before, after map[string]any) {
+					after["mailing_list__c"], after["public_enabled"] = before["mailing_list__c"], before["public_enabled"]
+					before["committee_website__c"] = "https://example.com/?a=private-marker"
+					after["committee_website__c"] = "https://example.com/?b=private-marker"
+				},
+				resources:   []model.ResourceType{model.ResourceCommitteeSettings},
+				adjustments: map[string]int{},
+			},
+			{
+				name: "webhook omitted",
+				modify: func(_, after map[string]any) {
+					after["chat_channel"] = "https://chat.example.com/hooks/private-marker"
+				},
+				resources:   []model.ResourceType{model.ResourceCommittee, model.ResourceCommitteeSettings},
+				adjustments: map[string]int{"chat_channel:" + model.V1AuditURLOmitted: 1},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				row, mappings := v1HistoryFixture(false, "UPDATE")
+				tc.modify(row["old_record"].(map[string]any), row["new_record"].(map[string]any))
+				var events []model.V1AuditPlanEvent
+				report, err := PlanV1AuditHistory(context.Background(), strings.NewReader(v1HistoryJSON(t, row)), V1AuditOptions{Source: mappings.Source, Mappings: mappings}, func(event model.V1AuditPlanEvent) error {
+					events = append(events, event)
+					return nil
+				})
+				require.NoError(t, err)
+				require.Zero(t, report.Invalid)
+				require.Equal(t, 1, report.Importable)
+				require.Equal(t, tc.adjustments, report.URLAdjustments)
+				var resources []model.ResourceType
+				for _, event := range events {
+					resources = append(resources, event.ResourceType)
+					require.NotContains(t, string(event.Frozen), "private-marker")
+					_, err := RestoreV1AuditImportEvent(V1AuditImportEvent{ObjectType: string(event.ResourceType), Event: event.Frozen})
+					require.NoError(t, err)
+				}
+				require.Equal(t, tc.resources, resources)
+				for _, want := range tc.contains {
+					require.Contains(t, string(events[0].Frozen), want)
 				}
 			})
 		}

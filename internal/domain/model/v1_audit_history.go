@@ -96,15 +96,38 @@ func V1AuditFieldTypes(resource ResourceType) map[string]string {
 	return types
 }
 
+// V1AuditURLAdjustment names how a URL field was changed so that its source
+// image could still be captured. It never carries the source value.
+type V1AuditURLAdjustment struct {
+	Field  string
+	Action string
+}
+
+// URL adjustment actions reported by V1AuditFields.
+const (
+	// V1AuditURLStripped means a query and/or fragment was removed and the rest kept.
+	V1AuditURLStripped = "query_or_fragment_stripped"
+	// V1AuditURLOmitted means the field was left out (unknown), because no safe
+	// part of it could be kept.
+	V1AuditURLOmitted = "unsafe_url_omitted"
+)
+
 // V1AuditFields selects and canonicalizes the closed historical field inventory.
 // Unlisted source fields are excluded, never forwarded to history. Strings are
-// bounded but never truncated; sensitive URL forms reject the source image.
-func V1AuditFields(resource ResourceType, source map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+// bounded but never truncated. A URL field with a query or fragment keeps only
+// the part before it; a URL field that would still be unsafe is omitted, which
+// marks it as not captured. Each such change is returned as an adjustment.
+func V1AuditFields(resource ResourceType, source map[string]json.RawMessage) (map[string]json.RawMessage, []V1AuditURLAdjustment, error) {
+	return v1AuditSelectFields(resource, source, true)
+}
+
+func v1AuditSelectFields(resource ResourceType, source map[string]json.RawMessage, sanitize bool) (map[string]json.RawMessage, []V1AuditURLAdjustment, error) {
 	allowed, ok := v1AuditFields[resource]
 	if !ok {
-		return nil, errs.NewValidation("unsupported historical resource schema")
+		return nil, nil, errs.NewValidation("unsupported historical resource schema")
 	}
 	fields := make(map[string]json.RawMessage)
+	var adjustments []V1AuditURLAdjustment
 	for key, kind := range allowed {
 		raw, present := source[key]
 		if !present {
@@ -112,27 +135,70 @@ func V1AuditFields(resource ResourceType, source map[string]json.RawMessage) (ma
 		}
 		var value any
 		if json.Unmarshal(raw, &value) != nil {
-			return nil, errs.NewValidation("invalid historical snapshot value")
+			return nil, nil, errs.NewValidation("invalid historical snapshot value")
 		}
 		if value != nil {
 			if kind == 'b' {
 				if _, ok := value.(bool); !ok {
-					return nil, errs.NewValidation("historical snapshot requires boolean")
+					return nil, nil, errs.NewValidation("historical snapshot requires boolean")
 				}
 			} else {
 				text, ok := value.(string)
 				if !ok || len(text) > 65536 {
-					return nil, errs.NewValidation("historical snapshot requires bounded string")
+					return nil, nil, errs.NewValidation("historical snapshot requires bounded string")
 				}
 				if kind == 'u' && !v1AuditSafeURLText(key, text) {
-					return nil, errs.NewValidation("unsafe historical snapshot URL")
+					if !sanitize {
+						return nil, nil, errs.NewValidation("unsafe historical snapshot URL")
+					}
+					stripped, ok := v1AuditStripURLText(key, text)
+					if !ok {
+						adjustments = append(adjustments, V1AuditURLAdjustment{Field: key, Action: V1AuditURLOmitted})
+						continue
+					}
+					adjustments = append(adjustments, V1AuditURLAdjustment{Field: key, Action: V1AuditURLStripped})
+					value = stripped
 				}
 			}
 		}
 		canonical, _ := json.Marshal(value)
 		fields[key] = canonical
 	}
-	return fields, nil
+	return fields, adjustments, nil
+}
+
+// v1AuditStripURLText removes a query and/or fragment from an unsafe URL value
+// and reports whether the remainder is non-empty and safe. The value is cut at
+// its first '?' or '#', which is where url.Parse ends the path. A fragment that
+// starts with '/' or '!' is a client-side route that carries the location (for
+// example matrix.to links), so dropping it would leave a misleading value.
+func v1AuditStripURLText(key, text string) (string, bool) {
+	start := 0
+	if key == "chat_channel" && strings.HasPrefix(text, "#") {
+		// A plain channel name such as "#general" starts with '#'.
+		start = 1
+	}
+	cut := strings.IndexAny(text[start:], "?#")
+	if cut < 0 {
+		return "", false
+	}
+	cut += start
+	// A '#/' or '#!' fragment is a route even when a query precedes it, and an
+	// '@' in the removed part means the cut may have split userinfo, leaving a
+	// credential that url.Parse then reads as the host.
+	if hash := strings.IndexByte(text[start:], '#'); hash >= 0 {
+		if fragment := text[start+hash:]; strings.HasPrefix(fragment, "#/") || strings.HasPrefix(fragment, "#!") {
+			return "", false
+		}
+	}
+	if strings.Contains(text[cut:], "@") {
+		return "", false
+	}
+	stripped := text[:cut]
+	if stripped == "" || !v1AuditSafeURLText(key, stripped) {
+		return "", false
+	}
+	return stripped, true
 }
 
 // Older chat_channel values can be plain channel names rather than URLs.
@@ -156,6 +222,10 @@ func v1AuditSafeURLText(key, text string) bool {
 		var rest string
 		host, rest, _ = strings.Cut(parsed.Path, "/")
 		path = "/" + rest
+		// Without a scheme, userinfo such as "token@host" stays in the path.
+		if strings.Contains(host, "@") {
+			return false
+		}
 	}
 	host, path = strings.TrimSuffix(strings.ToLower(host), "."), strings.ToLower(path)
 	if host == "hooks.slack.com" || strings.HasSuffix(host, ".webhook.office.com") {
@@ -174,7 +244,8 @@ func v1AuditSafeURLText(key, text string) bool {
 	return true
 }
 
-// ValidateV1AuditSnapshot rejects unregistered fields and invalid mapped IDs.
+// ValidateV1AuditSnapshot rejects unregistered fields, invalid mapped IDs and
+// unsafe URL values: a frozen snapshot must already hold sanitized values.
 // Passing is local schema validation, not indexer policy approval or admission.
 func ValidateV1AuditSnapshot(resource ResourceType, snapshot V1AuditSnapshot) error {
 	for _, id := range []string{snapshot.UID, snapshot.CommitteeUID, snapshot.ProjectUID} {
@@ -186,7 +257,7 @@ func ValidateV1AuditSnapshot(resource ResourceType, snapshot V1AuditSnapshot) er
 	if resource != ResourceCommitteeMember && snapshot.UID != snapshot.CommitteeUID {
 		return errs.NewValidation("historical committee/settings identity must match committee scope")
 	}
-	fields, err := V1AuditFields(resource, snapshot.Fields)
+	fields, _, err := v1AuditSelectFields(resource, snapshot.Fields, false)
 	if err != nil {
 		return err
 	}

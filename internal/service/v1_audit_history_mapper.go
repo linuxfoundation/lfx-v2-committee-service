@@ -61,11 +61,13 @@ func decodeV1AuditRow(data []byte) (*v1AuditRow, error) {
 	return &row, nil
 }
 
-func planV1AuditRow(row *v1AuditRow, mappings *V1AuditMappings) ([]model.V1AuditPlanEvent, string, string) {
+// planV1AuditRow also returns the URL adjustments made to the snapshots of the
+// planned events, for the report; adjustments to skipped resources are dropped.
+func planV1AuditRow(row *v1AuditRow, mappings *V1AuditMappings) ([]model.V1AuditPlanEvent, []model.V1AuditURLAdjustment, string, string) {
 	actions := map[string]model.MessageAction{"INSERT": model.ActionCreated, "UPDATE": model.ActionUpdated, "DELETE": model.ActionDeleted}
 	action, ok := actions[row.Action]
 	if !ok {
-		return nil, "invalid", "unsupported_source_action"
+		return nil, nil, "invalid", "unsupported_source_action"
 	}
 	var resources []model.ResourceType
 	switch row.RecordType {
@@ -73,11 +75,11 @@ func planV1AuditRow(row *v1AuditRow, mappings *V1AuditMappings) ([]model.V1Audit
 		resources = []model.ResourceType{model.ResourceCommittee, model.ResourceCommitteeSettings}
 	case "COMMITTEEMEMBER":
 		if row.SubRecordID == "" {
-			return nil, "invalid", "missing_member_record_id"
+			return nil, nil, "invalid", "missing_member_record_id"
 		}
 		resources = []model.ResourceType{model.ResourceCommitteeMember}
 	default:
-		return nil, "skipped", "unsupported_source_record_type"
+		return nil, nil, "skipped", "unsupported_source_record_type"
 	}
 	before, beforeOK := v1AuditImage(row.OldRecord)
 	after, afterOK := v1AuditImage(row.NewRecord)
@@ -85,19 +87,20 @@ func planV1AuditRow(row *v1AuditRow, mappings *V1AuditMappings) ([]model.V1Audit
 		(action == model.ActionCreated && (len(before) != 0 || len(after) == 0)) ||
 		(action == model.ActionUpdated && (len(before) == 0 || len(after) == 0)) ||
 		(action == model.ActionDeleted && (len(before) == 0 || len(after) != 0)) {
-		return nil, "invalid", "invalid_source_snapshot_sides"
+		return nil, nil, "invalid", "invalid_source_snapshot_sides"
 	}
 	if before != nil && after != nil &&
 		(v1AuditString(before, "project_name__c") != v1AuditString(after, "project_name__c") ||
 			v1AuditString(before, "collaboration_name__c") != v1AuditString(after, "collaboration_name__c")) {
-		return nil, "skipped", "ownership_move_requires_review"
+		return nil, nil, "skipped", "ownership_move_requires_review"
 	}
 	events := []model.V1AuditPlanEvent{}
+	var adjustments []model.V1AuditURLAdjustment
 	for _, resource := range resources {
-		beforeFields, errBefore := model.V1AuditFields(resource, before)
-		afterFields, errAfter := model.V1AuditFields(resource, after)
+		beforeFields, beforeAdjusted, errBefore := model.V1AuditFields(resource, before)
+		afterFields, afterAdjusted, errAfter := model.V1AuditFields(resource, after)
 		if errBefore != nil || errAfter != nil {
-			return nil, "invalid", "invalid_or_sensitive_snapshot_field"
+			return nil, nil, "invalid", "invalid_snapshot_field"
 		}
 		beforeJSON, _ := json.Marshal(beforeFields)
 		afterJSON, _ := json.Marshal(afterFields)
@@ -109,14 +112,14 @@ func planV1AuditRow(row *v1AuditRow, mappings *V1AuditMappings) ([]model.V1Audit
 			var status, reason string
 			oldSnapshot, status, reason = v1AuditSnapshot(row, resource, before, beforeFields, mappings)
 			if oldSnapshot == nil {
-				return nil, status, reason
+				return nil, nil, status, reason
 			}
 		}
 		if len(after) > 0 {
 			var status, reason string
 			newSnapshot, status, reason = v1AuditSnapshot(row, resource, after, afterFields, mappings)
 			if newSnapshot == nil {
-				return nil, status, reason
+				return nil, nil, status, reason
 			}
 		}
 		// The revision is the source occurrence time in microseconds: source-owned,
@@ -124,7 +127,7 @@ func planV1AuditRow(row *v1AuditRow, mappings *V1AuditMappings) ([]model.V1Audit
 		// revision lineage, so it only has to keep this meaning.
 		micros := row.CreatedAt.UnixMicro()
 		if micros < 1 {
-			return nil, "invalid", "historical_time_before_epoch"
+			return nil, nil, "invalid", "historical_time_before_epoch"
 		}
 		revision := uint64(micros)
 		current := newSnapshot
@@ -145,22 +148,24 @@ func planV1AuditRow(row *v1AuditRow, mappings *V1AuditMappings) ([]model.V1Audit
 			event.ScopeAfter = []string{"project:" + newSnapshot.ProjectUID, "committee:" + newSnapshot.CommitteeUID}
 		}
 		if _, err := json.Marshal(event); err != nil {
-			return nil, "invalid", "historical_draft_not_encodable"
+			return nil, nil, "invalid", "historical_draft_not_encodable"
 		}
 		built, err := BuildV1AuditImportEvent(event)
 		if errors.Is(err, errV1AuditImportTooLarge) {
-			return nil, "invalid", "historical_draft_exceeds_size_limit"
+			return nil, nil, "invalid", "historical_draft_exceeds_size_limit"
 		}
 		if err != nil {
-			return nil, "invalid", "indexer_import_rejected"
+			return nil, nil, "invalid", "indexer_import_rejected"
 		}
 		event.Frozen = built.Event
 		events = append(events, event)
+		adjustments = append(adjustments, beforeAdjusted...)
+		adjustments = append(adjustments, afterAdjusted...)
 	}
 	if len(events) == 0 {
-		return nil, "skipped", "no_supported_historical_change"
+		return nil, nil, "skipped", "no_supported_historical_change"
 	}
-	return events, "importable", ""
+	return events, adjustments, "importable", ""
 }
 
 func v1AuditSnapshot(row *v1AuditRow, resource model.ResourceType, image, fields map[string]json.RawMessage, mappings *V1AuditMappings) (*model.V1AuditSnapshot, string, string) {
