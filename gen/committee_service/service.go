@@ -51,12 +51,17 @@ type Service interface {
 	// username), otherwise 400. The importer clears the pair by sending
 	// last_reviewed_by as an empty string with last_reviewed_at omitted, which
 	// clears both. Echoing the stored values unchanged is allowed for any caller.
-	// Reviews are recorded through the record-committee-review action. Stored
-	// writer and auditor identities are preserved for entries that match. The
-	// server also preserves uid and created_at. If-Match is required in practice:
-	// the header is declared optional in the schema, but the handler rejects a
-	// missing or non-numeric value with 400, and a stale revision returns 409 (not
-	// 412). Missing If-Match returns 400 here, not 428. See
+	// Reviews are recorded through the record-committee-review action. For writers
+	// and auditors that include an email, the username is always replaced by the
+	// one resolved from that email, and is cleared when the email resolves to no
+	// user, even if the request echoes the stored username; stored read-only
+	// fields (such as name and avatar) are carried over only for entries that
+	// still match a stored writer or auditor by username, or by email when no
+	// username remains. The server also preserves uid and created_at. If-Match is
+	// required in practice: the header is declared optional in the schema, but the
+	// handler rejects a missing or non-numeric value with 400, and a stale
+	// revision returns 409 (not 412). Missing If-Match returns 400 here, not 428.
+	// See
 	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeSettings(context.Context, *UpdateCommitteeSettingsPayload) (res *CommitteeSettingsWithReadonlyAttributes, err error)
 	// Record a committee membership review by the authenticated user
@@ -81,7 +86,10 @@ type Service interface {
 	// Reassign a Membership-Entitlement committee seat to a new holder (Org Lens
 	// Board & Committee tab). Update semantics (PUT, targeted action): not a
 	// replace or merge of the member record. The seat's committee, role, status,
-	// voting status, appointment type and organization are preserved, and the
+	// voting status, appointment type and organization are carried over (the
+	// organization id is revalidated when the new member is created and is cleared
+	// if it does not resolve to a B2B organization, so the seat can lose its
+	// organization id while keeping the organization name and website), and the
 	// previous holder is replaced by a newly created member (a new member uid)
 	// while the old member is deleted. If-Match is not applicable: the service
 	// reads the seat's current revision itself, and a concurrent modification
