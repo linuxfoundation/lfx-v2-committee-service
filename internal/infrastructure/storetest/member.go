@@ -277,6 +277,42 @@ func runMemberContract(t *testing.T, newStore CommitteeFactory) {
 		require.NoError(t, store.CreateMember(ctx, NewMember("m-5", "committee-1", "first.last@example.com")))
 	})
 
+	// committee-cli sync member-data-issues and the settings-change refresh write a member whose only
+	// change is its data_issues, so each store must persist that change alone, including clearing it.
+	t.Run("UpdateMember stores a change to data_issues alone, and clears it", func(t *testing.T) {
+		store := newStore(t)
+		seedMembers(t, store)
+
+		for _, tc := range []struct {
+			name string
+			set  []string
+			want []string
+		}{
+			{
+				name: "new codes",
+				set:  []string{model.DataIssueOrganizationMissing, model.DataIssueVotingStatusMissing},
+				want: []string{model.DataIssueOrganizationMissing, model.DataIssueVotingStatusMissing},
+			},
+			{name: "cleared with an empty slice", set: []string{}, want: nil},
+			{name: "set again", set: []string{model.DataIssueOrganizationNotMember}, want: []string{model.DataIssueOrganizationNotMember}},
+			{name: "cleared with nil", set: nil, want: nil},
+		} {
+			member, revision, err := store.GetMember(ctx, "m-1")
+			require.NoError(t, err, tc.name)
+			want := *member
+			want.DataIssues = tc.want
+
+			member.DataIssues = tc.set
+			_, err = store.UpdateMember(ctx, member, revision)
+			require.NoError(t, err, tc.name)
+
+			got, newRevision, err := store.GetMember(ctx, "m-1")
+			require.NoError(t, err, tc.name)
+			assert.Equal(t, normalizeMember(&want), normalizeMember(got), "%s: only data_issues changes", tc.name)
+			assert.NotEqual(t, revision, newRevision, "%s: the write takes a new revision", tc.name)
+		}
+	})
+
 	t.Run("UpdateMember with a stale revision fails and changes nothing", func(t *testing.T) {
 		store := newStore(t)
 		seedMembers(t, store)

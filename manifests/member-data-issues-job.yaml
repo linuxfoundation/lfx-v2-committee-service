@@ -1,0 +1,150 @@
+# Copyright The Linux Foundation and each contributor to LFX.
+# SPDX-License-Identifier: MIT
+#
+# Job to recompute every committee member's data_issues (organization_missing,
+# organization_not_member, voting_status_missing) with
+# `committee-cli sync member-data-issues` (lfx-self-serve-ops#2099). Members
+# whose stored codes changed are written straight to storage and re-indexed;
+# with committee audit on, each write is a projection that the audit relay
+# delivers to the indexer. Idempotent. See cmd/committee-cli/README.md,
+# "sync member-data-issues", and docs/indexer-contract.md, "Data Issues".
+#
+# Apply manually via kubectl create — NOT managed by ArgoCD.
+#
+# ALWAYS pass --context, so the Job lands in the cluster you mean.
+#
+# Before creating it, replace every <...> placeholder below. The Job must run
+# with the service's effective settings, per docs/storage-migration-runbook.md
+# ("Tools"): read them from the running Deployment
+# (kubectl --context <ctx> -n committee-service get deploy
+# lfx-v2-committee-service -o yaml), not from the chart defaults. A placeholder
+# left in STORAGE_MODE, the audit settings or the image stops the Job at
+# startup.
+#   - STORAGE_MODE: the service's mode. For kv, also remove the PG*/POSTGRES_*
+#     variables.
+#   - COMMITTEE_AUDIT_ENABLED and COMMITTEE_AUDIT_OUTBOX_RETENTION: the
+#     service's values. With audit off, remove the retention variable.
+#   - PGSSLMODE: the chart default is require. If the service verifies the
+#     server certificate (verify-full with database.caBundle), copy its
+#     PGSSLMODE and PGSSLROOTCERT and mount the same CA bundle ConfigMap.
+#   - image: the committee-cli image of the release the service runs, pinned
+#     by digest. Find the digest with:
+#       TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:linuxfoundation/lfx-v2-committee-service/committee-cli:pull" | jq -r .token)
+#       curl -sI -H "Authorization: Bearer $TOKEN" \
+#         -H "Accept: application/vnd.oci.image.index.v1+json" \
+#         https://ghcr.io/v2/linuxfoundation/lfx-v2-committee-service/committee-cli/manifests/<tag> \
+#         | grep -i docker-content-digest
+#
+# Runbook (<ctx> is the target cluster's kube context):
+#   1. Dry run (the default): create the Job, read the SUMMARY lines.
+#        kubectl --context <ctx> -n committee-service create -f manifests/member-data-issues-job.yaml
+#        kubectl --context <ctx> -n committee-service get jobs -l app.kubernetes.io/component=backfill
+#        kubectl --context <ctx> -n committee-service logs -f --timestamps=true job/<job-name>
+#      Check members_by_code, org_lookup_unknown (expect 0) and orphaned (skipped, not failed).
+#   2. With audit on, take an outbox baseline: create a copy with args
+#      [audit, status] and note the pending count and the oldest pending age.
+#   3. Apply, off-hours: change --dry-run=true to --dry-run=false and create it
+#      again. Watch the Job log, member-service b2b_org lookup errors, the
+#      outbox with audit on (repeat step 2 until pending is back to the
+#      baseline) and the lfx-v1-sync-helper consumer's pending count.
+#   4. If the run fails because enable_voting or business_email_required
+#      changed during it, rerun with --committee-uid=<uid> for each committee
+#      it names.
+#   5. Verify: run the dry run again; it must report updated=0.
+#
+# Abort:
+#   kubectl --context <ctx> -n committee-service delete job <job-name>
+#
+# No ttlSecondsAfterFinished — jobs persist after completion for audit purposes.
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: member-data-issues-
+  namespace: committee-service
+  labels:
+    app.kubernetes.io/name: lfx-v2-committee-service
+    app.kubernetes.io/component: backfill
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lfx-v2-committee-service
+        app.kubernetes.io/component: backfill
+    spec:
+      restartPolicy: Never
+      serviceAccountName: lfx-v2-committee-service
+      containers:
+        - name: member-data-issues
+          image: ghcr.io/linuxfoundation/lfx-v2-committee-service/committee-cli:<tag>@sha256:<digest>
+          imagePullPolicy: IfNotPresent
+          args:
+            - sync
+            - member-data-issues
+            # Default to dry-run. Change to --dry-run=false to write.
+            - --dry-run=true
+            # Pace new b2b_org lookups to limit load on member-service.
+            - --sleep=50ms
+          env:
+            - name: NATS_URL
+              value: nats://lfx-platform-nats.lfx.svc.cluster.local:4222
+            - name: LOG_LEVEL
+              value: info
+            - name: STORAGE_MODE
+              value: "<service STORAGE_MODE>"
+            - name: POSTGRES_URL
+              valueFrom:
+                secretKeyRef:
+                  name: lfx-v2-committee-service-secrets
+                  key: postgres_url
+                  optional: true
+            - name: PGHOST
+              valueFrom:
+                secretKeyRef:
+                  name: lfx-v2-committee-service-secrets
+                  key: host
+                  optional: true
+            - name: PGPORT
+              valueFrom:
+                secretKeyRef:
+                  name: lfx-v2-committee-service-secrets
+                  key: port
+                  optional: true
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: lfx-v2-committee-service-secrets
+                  key: username
+                  optional: true
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lfx-v2-committee-service-secrets
+                  key: password
+                  optional: true
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: lfx-v2-committee-service-secrets
+                  key: dbname
+                  optional: true
+            # The chart default; see the header for verify-full.
+            - name: PGSSLMODE
+              value: require
+            # A member scan holds one connection while the command reads the store again.
+            - name: POSTGRES_MAX_CONNS
+              value: "4"
+            - name: COMMITTEE_AUDIT_ENABLED
+              value: "<service COMMITTEE_AUDIT_ENABLED>"
+            - name: COMMITTEE_AUDIT_OUTBOX_RETENTION
+              value: "<service COMMITTEE_AUDIT_OUTBOX_RETENTION>"
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "10m"
+            limits:
+              memory: "1Gi"
+              cpu: "200m"
+          securityContext:
+            allowPrivilegeEscalation: false

@@ -447,6 +447,8 @@ Apply:
 NATS_URL=nats://localhost:4222 committee-cli sync member-data-issues --dry-run=false
 ```
 
+To run it in a cluster, use the Job manifest [`manifests/member-data-issues-job.yaml`](../../manifests/member-data-issues-job.yaml). Its header has the runbook: a dry run, an audit outbox baseline, the apply, and a verifying dry run.
+
 #### `sync member-avatar-attribute`
 
 Backfills or refreshes the `avatar` field on committee member records from the auth-service `user_metadata.picture` attribute. Use `--sleep` to respect Auth0 rate limits when running across large committees. The command is idempotent — re-running updates the stored avatar to the current auth-service value. Pass `--missing-only` to skip members who already have an avatar.
