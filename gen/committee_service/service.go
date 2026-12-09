@@ -21,13 +21,32 @@ type Service interface {
 	CreateCommittee(context.Context, *CreateCommitteePayload) (res *CommitteeFullWithReadonlyAttributes, err error)
 	// Get Committee
 	GetCommitteeBase(context.Context, *GetCommitteeBasePayload) (res *GetCommitteeBaseResult, err error)
-	// Update Committee
+	// Update Committee. Update semantics (PUT): full replace of the committee base
+	// fields: an omitted optional field is cleared, not kept. The server preserves
+	// uid, created_at, the computed total_members, total_voting_repos and
+	// has_mailing_list, the SSO group name unless the name or SSO/public state
+	// changes, and an omitted charter (a charter is changed only by sending a
+	// different url). If-Match is required in practice: the header is declared
+	// optional in the schema, but the handler rejects a missing or non-numeric
+	// value with 400, and a stale revision returns 409 (not 412). Missing If-Match
+	// returns 400 here, not 428. See
+	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeBase(context.Context, *UpdateCommitteeBasePayload) (res *CommitteeBaseWithReadonlyAttributes, err error)
 	// Delete Committee
 	DeleteCommittee(context.Context, *DeleteCommitteePayload) (err error)
 	// Get Committee Settings
 	GetCommitteeSettings(context.Context, *GetCommitteeSettingsPayload) (res *GetCommitteeSettingsResult, err error)
-	// Update Committee Settings
+	// Update Committee Settings. Update semantics (PUT): replacement of the
+	// settings fields, except that today an omitted writers, auditors,
+	// chat_webhook_url, last_reviewed_at or last_reviewed_by keeps its stored
+	// value (an explicit empty list or empty string clears it), so those fields
+	// merge rather than replace. Stored writer and auditor identities are
+	// preserved for entries that match. The server also preserves uid and
+	// created_at. If-Match is required in practice: the header is declared
+	// optional in the schema, but the handler rejects a missing or non-numeric
+	// value with 400, and a stale revision returns 409 (not 412). Missing If-Match
+	// returns 400 here, not 428. See
+	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeSettings(context.Context, *UpdateCommitteeSettingsPayload) (res *CommitteeSettingsWithReadonlyAttributes, err error)
 	// Record a committee membership review by the authenticated user
 	RecordCommitteeReview(context.Context, *RecordCommitteeReviewPayload) (res *CommitteeSettingsWithReadonlyAttributes, err error)
@@ -49,7 +68,14 @@ type Service interface {
 	// family (Org Lens Board & Committee tab)
 	GetOrgCommitteeSeats(context.Context, *GetOrgCommitteeSeatsPayload) (res *OrgCommitteeSeatPage, err error)
 	// Reassign a Membership-Entitlement committee seat to a new holder (Org Lens
-	// Board & Committee tab)
+	// Board & Committee tab). Update semantics (PUT, targeted action): not a
+	// replace or merge of the member record. The seat's committee, role, voting
+	// status, appointment type and organization are preserved, and the previous
+	// holder is replaced by a newly created member (a new member uid) while the
+	// old member is deleted. If-Match is not applicable: the service reads the
+	// seat's current revision itself, and a concurrent modification returns 409.
+	// See
+	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	ReassignOrgCommitteeSeat(context.Context, *ReassignOrgCommitteeSeatPayload) (res *OrgCommitteeSeat, err error)
 	// Replace an existing committee member (requires complete resource). The
 	// committee's organization requirement and its rejection of voting status
@@ -61,6 +87,15 @@ type Service interface {
 	// ones, the stored organization id is kept; an explicit empty id clears it, a
 	// different name or website with no id clears it, and an update with no
 	// organization object replaces the organization as it does any other field.
+	// Update semantics (PUT): full replace of the member fields: an omitted
+	// optional field is cleared, not kept. The server preserves uid and
+	// created_at, derives the committee name, category and project from the
+	// committee, and keeps the stored username when the email is unchanged and the
+	// username cannot be resolved. If-Match is required in practice: the header is
+	// declared optional in the schema, but the handler rejects a missing or
+	// non-numeric value with 400, and a stale revision returns 409 (not 412).
+	// Missing If-Match returns 400 here, not 428. See
+	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeMember(context.Context, *UpdateCommitteeMemberPayload) (res *CommitteeMemberFullWithReadonlyAttributes, err error)
 	// Remove a member from a committee
 	DeleteCommitteeMember(context.Context, *DeleteCommitteeMemberPayload) (err error)
@@ -95,7 +130,14 @@ type Service interface {
 	// Add a URL link to a committee
 	CreateCommitteeLink(context.Context, *CreateCommitteeLinkPayload) (res *CommitteeLinkWithReadonlyAttributes, err error)
 	// Replace a committee link's name, URL, description and folder (requires the
-	// complete set of mutable fields)
+	// complete set of mutable fields). Update semantics (PUT): full replace of
+	// name, url, description and folder_uid; an omitted description or folder_uid
+	// is cleared. The server preserves uid, committee_uid, created_at and
+	// created_by. If-Match is required in practice: the header is declared
+	// optional in the schema, but the handler rejects a missing or non-numeric
+	// value with 400, and a stale revision returns 409 (not 412). Missing If-Match
+	// returns 400 here, not 428. See
+	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeLink(context.Context, *UpdateCommitteeLinkPayload) (res *CommitteeLinkWithReadonlyAttributes, err error)
 	// Delete a link from a committee
 	DeleteCommitteeLink(context.Context, *DeleteCommitteeLinkPayload) (err error)
@@ -107,7 +149,12 @@ type Service interface {
 	CreateCommitteeLinkFolder(context.Context, *CreateCommitteeLinkFolderPayload) (res *CommitteeLinkFolderWithReadonlyAttributes, err error)
 	// Rename a committee link folder. The name must be unique within the
 	// committee; links and documents refer to the folder by UID, so none of them
-	// changes.
+	// changes. Update semantics (PUT): full replace of the folder's only mutable
+	// field, name; uid, committee_uid and created_at are preserved. If-Match is
+	// required (declared required in the schema, so a missing value returns 400),
+	// and a stale revision returns 409 (not 412). Missing If-Match returns 400
+	// here, not 428. See
+	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeLinkFolder(context.Context, *UpdateCommitteeLinkFolderPayload) (res *CommitteeLinkFolderWithReadonlyAttributes, err error)
 	// Delete a folder from a committee. Returns BadRequest if the folder contains
 	// links or documents.
@@ -123,7 +170,15 @@ type Service interface {
 	// implementations.
 	DownloadCommitteeDocument(context.Context, *DownloadCommitteeDocumentPayload) (body io.ReadCloser, err error)
 	// Replace a committee document's name, description and folder (requires the
-	// complete set of mutable fields); the uploaded file is not changed
+	// complete set of mutable fields); the uploaded file is not changed. Update
+	// semantics (PUT): full replace of the document metadata (name, description,
+	// folder_uid); an omitted description or folder_uid is cleared. The server
+	// preserves the uploaded file and its file name, type and size, uid,
+	// committee_uid, uploader and created_at. If-Match is required (declared
+	// required in the schema, so a missing value returns 400), and a stale
+	// revision returns 409 (not 412). Missing If-Match returns 400 here, not 428.
+	// See
+	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeDocument(context.Context, *UpdateCommitteeDocumentPayload) (res *CommitteeDocumentWithReadonlyAttributes, err error)
 	// Delete a document from a committee
 	DeleteCommitteeDocument(context.Context, *DeleteCommitteeDocumentPayload) (err error)
@@ -157,7 +212,13 @@ type Service interface {
 	// the caller echoes the revision from GET /current; a stale revision returns
 	// 409 with the current revision so the client can refetch and retry. Returns
 	// 404 when no brief exists for the window (generate one first), 400 when
-	// brief_text is empty.
+	// brief_text is empty. Update semantics (PUT, targeted replacement): replaces
+	// only brief_text and moves the brief to the "edited" state; source_refs and
+	// all generator-owned fields are preserved. If-Match and ETag are not used:
+	// the concurrency token is the required revision field in the request body
+	// (the value from GET /current), a stale value returns 409 (not 412) with the
+	// current revision, and a missing or zero revision returns 400 (not 428). See
+	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCurrentWeeklyBrief(context.Context, *UpdateCurrentWeeklyBriefPayload) (res *GroupWeeklyBriefWithReadonlyAttributes, err error)
 	// Post the current weekly brief to the committee's configured Slack Incoming
 	// Webhook URL. Only Slack Incoming Webhooks (hooks.slack.com) are currently

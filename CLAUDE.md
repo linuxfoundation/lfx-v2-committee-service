@@ -55,6 +55,14 @@ make fmt       # go fmt + gofmt -s -w
 
 Run `make apigen` after editing any file under `cmd/committee-api/design/`. Never hand-edit `gen/`.
 
+## Update semantics (PUT, PATCH, ETag)
+
+Platform policy: <https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md>.
+
+A new or changed PUT or PATCH must state full-replace or merge in its Goa description and declare its If-Match behavior (412 for a stale value, 428 for a missing one on v2-owned resources).
+
+This repo's stale-revision status code is whatever it really is: committee and project services return 409 for a stale revision (and 400 for a missing If-Match), and that divergence from the policy is deliberate and must not be changed in a docs or design-description PR.
+
 ## Go version
 
 This repo targets Go 1.27.x (currently 1.27.4, the latest patch). This
