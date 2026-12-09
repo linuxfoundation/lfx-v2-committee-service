@@ -41,18 +41,22 @@ type Service interface {
 	GetCommitteeSettings(context.Context, *GetCommitteeSettingsPayload) (res *GetCommitteeSettingsResult, err error)
 	// Update Committee Settings. Update semantics (PUT): replacement of the
 	// settings fields, except that today an omitted writers, auditors,
-	// chat_webhook_url, last_reviewed_at or last_reviewed_by keeps its stored
-	// value, so those fields merge rather than replace (an explicit empty list
-	// clears writers or auditors and an empty string clears chat_webhook_url).
-	// Changing last_reviewed_at or last_reviewed_by through this PUT returns 403
-	// unless the caller is the verified review-import principal and the request
-	// also sends X-Sync: true; reviews are recorded through the
-	// record-committee-review action. Stored writer and auditor identities are
-	// preserved for entries that match. The server also preserves uid and
-	// created_at. If-Match is required in practice: the header is declared
-	// optional in the schema, but the handler rejects a missing or non-numeric
-	// value with 400, and a stale revision returns 409 (not 412). Missing If-Match
-	// returns 400 here, not 428. See
+	// chat_webhook_url or review pair (last_reviewed_at and last_reviewed_by)
+	// keeps its stored value, so those fields merge rather than replace (an
+	// explicit empty list clears writers or auditors and an empty string clears
+	// chat_webhook_url). The review fields are not independent: a value that
+	// differs from the stored one is accepted only from the verified review-import
+	// principal with X-Sync: true (any other caller gets 403), and the importer
+	// must send both last_reviewed_at (RFC3339) and last_reviewed_by (an LF
+	// username), otherwise 400. The importer clears the pair by sending
+	// last_reviewed_by as an empty string with last_reviewed_at omitted, which
+	// clears both. Echoing the stored values unchanged is allowed for any caller.
+	// Reviews are recorded through the record-committee-review action. Stored
+	// writer and auditor identities are preserved for entries that match. The
+	// server also preserves uid and created_at. If-Match is required in practice:
+	// the header is declared optional in the schema, but the handler rejects a
+	// missing or non-numeric value with 400, and a stale revision returns 409 (not
+	// 412). Missing If-Match returns 400 here, not 428. See
 	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeSettings(context.Context, *UpdateCommitteeSettingsPayload) (res *CommitteeSettingsWithReadonlyAttributes, err error)
 	// Record a committee membership review by the authenticated user
@@ -108,10 +112,11 @@ type Service interface {
 	// unchanged and cleared when the email changed. With X-Skip-Enrichment: true
 	// no lookup runs and the submitted username is stored as sent, with no
 	// stored-value fallback, so omitting it clears it even when the email is
-	// unchanged (a changed username must still exist). If-Match is required in
-	// practice: the header is declared optional in the schema, but the handler
-	// rejects a missing or non-numeric value with 400, and a stale revision
-	// returns 409 (not 412). Missing If-Match returns 400 here, not 428. See
+	// unchanged (no existence check is performed on it today). If-Match is
+	// required in practice: the header is declared optional in the schema, but the
+	// handler rejects a missing or non-numeric value with 400, and a stale
+	// revision returns 409 (not 412). Missing If-Match returns 400 here, not 428.
+	// See
 	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeMember(context.Context, *UpdateCommitteeMemberPayload) (res *CommitteeMemberFullWithReadonlyAttributes, err error)
 	// Remove a member from a committee
