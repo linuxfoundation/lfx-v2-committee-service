@@ -105,7 +105,7 @@ var _ = dsl.Service("committee-service", func() {
 
 	dsl.Method("update-committee-base", func() {
 		dsl.Description("Update Committee. " +
-			"Update semantics (PUT): full replace of the committee base fields: an omitted optional field is cleared, not kept. " +
+			"Update semantics (PUT): full replace of the committee base fields: an omitted optional field is cleared, not kept, except that for a public committee an omitted or empty display_name keeps a stored distinct alias and otherwise defaults to the name. " +
 			"The server preserves uid, created_at, the computed total_members, total_voting_repos and has_mailing_list, the SSO group name unless the name or SSO/public state changes, and an omitted charter (a charter is changed only by sending a different url). " +
 			"If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). " +
 			"Missing If-Match returns 400 here, not 428. " +
@@ -225,7 +225,7 @@ var _ = dsl.Service("committee-service", func() {
 
 	dsl.Method("update-committee-settings", func() {
 		dsl.Description("Update Committee Settings. " +
-			"Update semantics (PUT): replacement of the settings fields, except that today an omitted writers, auditors, chat_webhook_url, last_reviewed_at or last_reviewed_by keeps its stored value (an explicit empty list or empty string clears it), so those fields merge rather than replace. Stored writer and auditor identities are preserved for entries that match. " +
+			"Update semantics (PUT): replacement of the settings fields, except that today an omitted writers, auditors, chat_webhook_url, last_reviewed_at or last_reviewed_by keeps its stored value, so those fields merge rather than replace (an explicit empty list clears writers or auditors and an empty string clears chat_webhook_url). Changing last_reviewed_at or last_reviewed_by through this PUT returns 403 unless the caller is the verified review-import principal; reviews are recorded through the record-committee-review action. Stored writer and auditor identities are preserved for entries that match. " +
 			"The server also preserves uid and created_at. " +
 			"If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). " +
 			"Missing If-Match returns 400 here, not 428. " +
@@ -563,7 +563,7 @@ var _ = dsl.Service("committee-service", func() {
 	// Heimdall ruleset + the service-side entitlement guard. {uid} is the 18-char SFID.
 	dsl.Method("reassign-org-committee-seat", func() {
 		dsl.Description("Reassign a Membership-Entitlement committee seat to a new holder (Org Lens Board & Committee tab). " +
-			"Update semantics (PUT, targeted action): not a replace or merge of the member record. The seat's committee, role, voting status, appointment type and organization are preserved, and the previous holder is replaced by a newly created member (a new member uid) while the old member is deleted. " +
+			"Update semantics (PUT, targeted action): not a replace or merge of the member record. The seat's committee, role, status, voting status, appointment type and organization are preserved, and the previous holder is replaced by a newly created member (a new member uid) while the old member is deleted. " +
 			"If-Match is not applicable: the service reads the seat's current revision itself, and a concurrent modification returns 409. " +
 			"See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md")
 
