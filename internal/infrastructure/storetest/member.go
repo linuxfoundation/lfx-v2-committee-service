@@ -299,7 +299,8 @@ func runMemberContract(t *testing.T, newStore CommitteeFactory) {
 		} {
 			member, revision, err := store.GetMember(ctx, "m-1")
 			require.NoError(t, err, tc.name)
-			jobTitle := member.JobTitle
+			want := *member
+			want.DataIssues = tc.want
 
 			member.DataIssues = tc.set
 			_, err = store.UpdateMember(ctx, member, revision)
@@ -307,8 +308,7 @@ func runMemberContract(t *testing.T, newStore CommitteeFactory) {
 
 			got, newRevision, err := store.GetMember(ctx, "m-1")
 			require.NoError(t, err, tc.name)
-			assert.Equal(t, tc.want, got.DataIssues, tc.name)
-			assert.Equal(t, jobTitle, got.JobTitle, "%s: the other fields are unchanged", tc.name)
+			assert.Equal(t, normalizeMember(&want), normalizeMember(got), "%s: only data_issues changes", tc.name)
 			assert.NotEqual(t, revision, newRevision, "%s: the write takes a new revision", tc.name)
 		}
 	})
