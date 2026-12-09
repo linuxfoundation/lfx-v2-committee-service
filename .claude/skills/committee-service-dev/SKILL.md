@@ -71,7 +71,7 @@ interfaces in `internal/domain/port/`.
 - Never hand-edit files under `gen/` (Goa output).
 - Change Goa design files under `cmd/committee-api/design/` first, then run
   `make apigen`. Commit generated output with the design change.
-- A new or changed PUT or PATCH must state full-replace or merge in its Goa description and declare its If-Match behavior (412 for a stale value, 428 for a missing one on v2-owned resources); this repo returns 409 for stale and 400 for missing today, see CLAUDE.md "Update semantics (PUT, PATCH, ETag)".
+- A new or changed PUT or PATCH must state in its Goa description whether it is a full replace, a merge, or a targeted action (and describe a targeted action's actual effects), and must declare its If-Match behavior. New endpoints on v2-owned resources use 412 for a stale value and 428 for a missing one; an existing endpoint states the status codes it returns today (this service returns 409 and 400, which is deliberate). See CLAUDE.md "Update semantics (PUT, PATCH, ETag)".
 - `cmd/committee-api/service/*` (presentation layer) implements the Goa
   service interface and adapts to domain types; keep business logic in
   `internal/service/`, not in this layer.

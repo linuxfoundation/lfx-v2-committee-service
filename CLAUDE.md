@@ -59,9 +59,9 @@ Run `make apigen` after editing any file under `cmd/committee-api/design/`. Neve
 
 Platform policy: <https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md>.
 
-A new or changed PUT or PATCH must state full-replace or merge in its Goa description and declare its If-Match behavior (412 for a stale value, 428 for a missing one on v2-owned resources).
+A new or changed PUT or PATCH must state in its Goa description whether it is a full replace, a merge, or a targeted action (and describe a targeted action's actual effects), and must declare its If-Match behavior. New endpoints on v2-owned resources use 412 for a stale value and 428 for a missing one; an existing endpoint states the status codes it returns today (this service returns 409 and 400, which is deliberate).
 
-This repo's stale-revision status code is whatever it really is: committee and project services return 409 for a stale revision (and 400 for a missing If-Match), and that divergence from the policy is deliberate and must not be changed in a docs or design-description PR.
+This repo's stale-revision status code is whatever it really is: this service returns 409 for a stale revision and 400 for a missing If-Match, and that divergence from the policy is deliberate and must not be changed in a docs or design-description PR.
 
 ## Go version
 
