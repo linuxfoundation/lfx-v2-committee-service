@@ -347,8 +347,8 @@ func DecodeUpdateCommitteeBaseRequest(mux goahttp.Muxer, decoder func(*http.Requ
 			version = &versionRaw
 		}
 		if version != nil {
-			if !(*version == "1") {
-				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1"}))
+			if !(*version == "1" || *version == "2") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1", "2"}))
 			}
 		}
 		bearerTokenRaw := r.Header.Get("Authorization")
@@ -780,8 +780,8 @@ func DecodeUpdateCommitteeSettingsRequest(mux goahttp.Muxer, decoder func(*http.
 			version = &versionRaw
 		}
 		if version != nil {
-			if !(*version == "1") {
-				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1"}))
+			if !(*version == "1" || *version == "2") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1", "2"}))
 			}
 		}
 		bearerTokenRaw := r.Header.Get("Authorization")

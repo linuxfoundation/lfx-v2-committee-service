@@ -570,6 +570,17 @@ func WritersAttribute() {
 	})
 }
 
+// UpdateVersionAttribute is the version attribute of the committee base and settings PUT
+// endpoints. Version 1 (the default) keeps the legacy behavior in which a few omitted
+// fields keep their stored values. Version 2 is a true full replace for the fields it
+// lists.
+func UpdateVersionAttribute() {
+	dsl.Attribute("version", dsl.String, "Version of the API. Version 1 (the default) keeps the legacy behavior in which an omitted charter and, for a public committee, an omitted display_name keep their stored values (base), and omitted writers and auditors keep their stored lists (settings). Version 2 is a true full replace: an omitted charter, writers or auditors is cleared and an omitted display_name on a public committee defaults to the name, so send the whole document, including each field you want to keep. At both versions an omitted chat_webhook_url (write-only, never returned by GET) and an omitted review pair (last_reviewed_at and last_reviewed_by, owned by the review import) keep their stored values.", func() {
+		dsl.Example("1")
+		dsl.Enum("1", "2")
+	})
+}
+
 // VersionAttribute is the DSL attribute for API version.
 func VersionAttribute() {
 	dsl.Attribute("version", dsl.String, "Version of the API", func() {

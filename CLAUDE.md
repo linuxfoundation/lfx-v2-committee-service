@@ -63,6 +63,8 @@ A new or changed PUT or PATCH must state in its Goa description whether it is a 
 
 This repo's stale-revision status code is whatever it really is: this service returns 409 for a stale revision and 400 for a missing If-Match, and that divergence from the policy is deliberate and must not be changed in a docs or design-description PR.
 
+The committee base and settings `PUT`s take an API version (`v` query parameter). Version 1, the default, keeps the legacy behavior in which a few omitted fields keep their stored values (an omitted charter and a public committee's omitted `display_name` on base; omitted `writers` and `auditors` on settings). Version 2 is a true full replace for those fields: an omitted charter, writers or auditors is cleared and a public committee's omitted `display_name` defaults to the name, so a `GET` body can be sent back unchanged. At both versions the write-only `chat_webhook_url` and the review pair (`last_reviewed_at`, `last_reviewed_by`) keep their stored values when omitted. The version branch lives in `isStrictReplace` in `cmd/committee-api/service/committee_service.go`; do not change what version 1 does. The member `PUT` is already a full replace and has no version branch.
+
 ## Go version
 
 This repo targets Go 1.27.x (currently 1.27.5, the latest patch). This

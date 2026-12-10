@@ -5780,3 +5780,110 @@ func TestUpdateCommitteeMember_OrganizationIDCarryOver(t *testing.T) {
 		})
 	}
 }
+
+// capturingUpdateWriter records the committee base and settings handed to the use case.
+type capturingUpdateWriter struct {
+	internalservice.CommitteeWriter
+	base     *model.Committee
+	settings *model.CommitteeSettings
+}
+
+func (w *capturingUpdateWriter) Update(_ context.Context, committee *model.Committee, _ uint64, _ bool) (*model.Committee, error) {
+	w.base = committee
+	return committee, nil
+}
+
+func (w *capturingUpdateWriter) UpdateSettings(_ context.Context, settings *model.CommitteeSettings, _ uint64, _ bool) (*model.CommitteeSettings, error) {
+	w.settings = settings
+	return settings, nil
+}
+
+func TestIsStrictReplace(t *testing.T) {
+	assert.False(t, isStrictReplace(nil), "an absent version is the legacy behavior")
+	assert.False(t, isStrictReplace(strPtr("1")))
+	assert.True(t, isStrictReplace(strPtr("2")))
+}
+
+func TestUpdateCommitteeBase_VersionSelectsReplaceSemantics(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		version         *string
+		public          bool
+		displayName     *string
+		charter         *committeeservice.CharterWrite
+		wantCharterNil  bool
+		wantCharterURL  string
+		wantDisplayName string
+	}{
+		{name: "v1 omitted charter is left for the use case to keep", version: nil, wantCharterNil: true},
+		{name: "v1 explicit version keeps omitted charter", version: strPtr("1"), wantCharterNil: true},
+		{name: "v2 omitted charter becomes an explicit clear", version: strPtr("2"), wantCharterURL: ""},
+		{name: "v2 sent charter is passed through", version: strPtr("2"), charter: &committeeservice.CharterWrite{URL: "https://example.com/charter.pdf"}, wantCharterURL: "https://example.com/charter.pdf"},
+		{name: "v1 public omitted display_name stays empty so the use case keeps an alias", version: nil, public: true, wantCharterNil: true, wantDisplayName: ""},
+		{name: "v2 public omitted display_name defaults to the name", version: strPtr("2"), public: true, wantDisplayName: "Example Committee"},
+		{name: "v2 public sent display_name is kept", version: strPtr("2"), public: true, displayName: strPtr("Alias"), wantDisplayName: "Alias"},
+		{name: "v2 private omitted display_name stays empty", version: strPtr("2"), public: false, wantDisplayName: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writer := &capturingUpdateWriter{}
+			svc := &committeeServicesrvc{committeeWriterOrchestrator: writer}
+			uid, etag := "committee-uid", "1"
+			_, err := svc.UpdateCommitteeBase(context.Background(), &committeeservice.UpdateCommitteeBasePayload{
+				UID: &uid, IfMatch: &etag, Version: tc.version, Name: "Example Committee", Public: tc.public,
+				DisplayName: tc.displayName, Charter: tc.charter,
+			})
+			require.NoError(t, err)
+			require.NotNil(t, writer.base)
+			if tc.wantCharterNil {
+				assert.Nil(t, writer.base.Charter)
+			} else {
+				require.NotNil(t, writer.base.Charter)
+				assert.Equal(t, tc.wantCharterURL, writer.base.Charter.URL)
+			}
+			assert.Equal(t, tc.wantDisplayName, writer.base.DisplayName)
+		})
+	}
+}
+
+func TestUpdateCommitteeSettings_VersionSelectsReplaceSemantics(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		version      *string
+		writers      []*committeeservice.CommitteeUser
+		wantWriters  bool // the use case receives a non-nil list
+		wantNilLists bool // the use case receives nil lists and keeps the stored ones
+	}{
+		{name: "v1 omitted writers and auditors stay nil so the use case keeps them", version: nil, wantNilLists: true},
+		{name: "v1 explicit version keeps omitted lists", version: strPtr("1"), wantNilLists: true},
+		{name: "v2 omitted writers and auditors become explicit empty lists", version: strPtr("2"), wantWriters: true},
+		{name: "v2 sent writers are passed through", version: strPtr("2"), writers: []*committeeservice.CommitteeUser{{Username: strPtr("first-last")}}, wantWriters: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writer := &capturingUpdateWriter{}
+			svc := &committeeServicesrvc{
+				committeeReaderOrchestrator: reviewSettingsReader{current: &model.CommitteeSettings{UID: "committee-uid"}},
+				committeeWriterOrchestrator: writer,
+				userReader:                  newMockUserReader(),
+			}
+			uid, etag := "committee-uid", "1"
+			_, err := svc.UpdateCommitteeSettings(context.Background(), &committeeservice.UpdateCommitteeSettingsPayload{
+				UID: &uid, IfMatch: &etag, Version: tc.version, Writers: tc.writers,
+			})
+			require.NoError(t, err)
+			require.NotNil(t, writer.settings)
+			if tc.wantNilLists {
+				assert.Nil(t, writer.settings.Writers)
+				assert.Nil(t, writer.settings.Auditors)
+				return
+			}
+			assert.NotNil(t, writer.settings.Writers)
+			assert.Equal(t, len(tc.writers), len(writer.settings.Writers))
+			assert.NotNil(t, writer.settings.Auditors)
+			assert.Empty(t, writer.settings.Auditors)
+			// The write-only webhook and the review pair are never touched by the version.
+			assert.Nil(t, writer.settings.ChatWebhookURL)
+			assert.Nil(t, writer.settings.LastReviewedAt)
+			assert.Nil(t, writer.settings.LastReviewedBy)
+		})
+	}
+}
