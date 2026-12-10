@@ -5866,6 +5866,10 @@ func TestUpdateCommitteeSettings_VersionSelectsReplaceSemantics(t *testing.T) {
 			})
 			require.NoError(t, err)
 			require.NotNil(t, writer.written)
+			// The write-only webhook and the review pair are never touched by the version.
+			assert.Nil(t, writer.written.ChatWebhookURL)
+			assert.Nil(t, writer.written.LastReviewedAt)
+			assert.Nil(t, writer.written.LastReviewedBy)
 			if tc.wantNilLists {
 				assert.Nil(t, writer.written.Writers)
 				assert.Nil(t, writer.written.Auditors)
@@ -5875,10 +5879,6 @@ func TestUpdateCommitteeSettings_VersionSelectsReplaceSemantics(t *testing.T) {
 			assert.Equal(t, len(tc.writers), len(writer.written.Writers))
 			assert.NotNil(t, writer.written.Auditors)
 			assert.Empty(t, writer.written.Auditors)
-			// The write-only webhook and the review pair are never touched by the version.
-			assert.Nil(t, writer.written.ChatWebhookURL)
-			assert.Nil(t, writer.written.LastReviewedAt)
-			assert.Nil(t, writer.written.LastReviewedBy)
 		})
 	}
 }
