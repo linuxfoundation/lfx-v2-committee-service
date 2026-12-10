@@ -5781,21 +5781,16 @@ func TestUpdateCommitteeMember_OrganizationIDCarryOver(t *testing.T) {
 	}
 }
 
-// capturingUpdateWriter records the committee base and settings handed to the use case.
-type capturingUpdateWriter struct {
+// capturingBaseWriter records the committee base handed to the use case. Settings updates are
+// captured by reviewSettingsWriter.
+type capturingBaseWriter struct {
 	internalservice.CommitteeWriter
-	base     *model.Committee
-	settings *model.CommitteeSettings
+	base *model.Committee
 }
 
-func (w *capturingUpdateWriter) Update(_ context.Context, committee *model.Committee, _ uint64, _ bool) (*model.Committee, error) {
+func (w *capturingBaseWriter) Update(_ context.Context, committee *model.Committee, _ uint64, _ bool) (*model.Committee, error) {
 	w.base = committee
 	return committee, nil
-}
-
-func (w *capturingUpdateWriter) UpdateSettings(_ context.Context, settings *model.CommitteeSettings, _ uint64, _ bool) (*model.CommitteeSettings, error) {
-	w.settings = settings
-	return settings, nil
 }
 
 func TestIsStrictReplace(t *testing.T) {
@@ -5825,7 +5820,7 @@ func TestUpdateCommitteeBase_VersionSelectsReplaceSemantics(t *testing.T) {
 		{name: "v2 private omitted display_name stays empty", version: strPtr("2"), public: false, wantDisplayName: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			writer := &capturingUpdateWriter{}
+			writer := &capturingBaseWriter{}
 			svc := &committeeServicesrvc{committeeWriterOrchestrator: writer}
 			uid, etag := "committee-uid", "1"
 			_, err := svc.UpdateCommitteeBase(context.Background(), &committeeservice.UpdateCommitteeBasePayload{
@@ -5859,7 +5854,7 @@ func TestUpdateCommitteeSettings_VersionSelectsReplaceSemantics(t *testing.T) {
 		{name: "v2 sent writers are passed through", version: strPtr("2"), writers: []*committeeservice.CommitteeUser{{Username: strPtr("first-last")}}, wantWriters: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			writer := &capturingUpdateWriter{}
+			writer := &reviewSettingsWriter{}
 			svc := &committeeServicesrvc{
 				committeeReaderOrchestrator: reviewSettingsReader{current: &model.CommitteeSettings{UID: "committee-uid"}},
 				committeeWriterOrchestrator: writer,
@@ -5870,20 +5865,20 @@ func TestUpdateCommitteeSettings_VersionSelectsReplaceSemantics(t *testing.T) {
 				UID: &uid, IfMatch: &etag, Version: tc.version, Writers: tc.writers,
 			})
 			require.NoError(t, err)
-			require.NotNil(t, writer.settings)
+			require.NotNil(t, writer.written)
 			if tc.wantNilLists {
-				assert.Nil(t, writer.settings.Writers)
-				assert.Nil(t, writer.settings.Auditors)
+				assert.Nil(t, writer.written.Writers)
+				assert.Nil(t, writer.written.Auditors)
 				return
 			}
-			assert.NotNil(t, writer.settings.Writers)
-			assert.Equal(t, len(tc.writers), len(writer.settings.Writers))
-			assert.NotNil(t, writer.settings.Auditors)
-			assert.Empty(t, writer.settings.Auditors)
+			assert.NotNil(t, writer.written.Writers)
+			assert.Equal(t, len(tc.writers), len(writer.written.Writers))
+			assert.NotNil(t, writer.written.Auditors)
+			assert.Empty(t, writer.written.Auditors)
 			// The write-only webhook and the review pair are never touched by the version.
-			assert.Nil(t, writer.settings.ChatWebhookURL)
-			assert.Nil(t, writer.settings.LastReviewedAt)
-			assert.Nil(t, writer.settings.LastReviewedBy)
+			assert.Nil(t, writer.written.ChatWebhookURL)
+			assert.Nil(t, writer.written.LastReviewedAt)
+			assert.Nil(t, writer.written.LastReviewedBy)
 		})
 	}
 }
