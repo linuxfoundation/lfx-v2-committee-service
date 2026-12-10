@@ -147,7 +147,7 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-base committee-service
-            description: Update Committee
+            description: 'Update Committee. Update semantics (PUT): full replace of the committee base fields: an omitted optional field is cleared, not kept, except for fields that reset to their schema default (join_mode resets to invite_only) and for a public committee''s omitted or empty display_name, which keeps a stored distinct alias and otherwise defaults to the name. The server preserves uid, created_at, the computed total_members, total_voting_repos and has_mailing_list, the SSO group name unless the name or SSO/public state changes, and an omitted charter (a charter is changed only by sending a different url). If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
             operationId: committee-service#update-committee-base
             parameters:
                 - name: v
@@ -820,7 +820,7 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-document committee-service
-            description: Replace a committee document's name, description and folder (requires the complete set of mutable fields); the uploaded file is not changed
+            description: 'Replace a committee document''s name, description and folder (requires the complete set of mutable fields); the uploaded file is not changed. Update semantics (PUT): full replace of the document metadata (name, description, folder_uid); an omitted description or folder_uid is cleared. The server preserves the uploaded file and its file name, type and size, uid, committee_uid, uploader and created_at. If-Match is required (declared required in the schema, so a missing value returns 400), and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
             operationId: committee-service#update-committee-document
             parameters:
                 - name: v
@@ -1239,7 +1239,7 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-link-folder committee-service
-            description: Rename a committee link folder. The name must be unique within the committee; links and documents refer to the folder by UID, so none of them changes.
+            description: 'Rename a committee link folder. The name must be unique within the committee; links and documents refer to the folder by UID, so none of them changes. Update semantics (PUT): full replace of the folder''s only mutable field, name; uid, committee_uid and created_at are preserved. If-Match is required (declared required in the schema, so a missing value returns 400), and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
             operationId: committee-service#update-committee-link-folder
             parameters:
                 - name: v
@@ -2119,7 +2119,7 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-link committee-service
-            description: Replace a committee link's name, URL, description and folder (requires the complete set of mutable fields)
+            description: 'Replace a committee link''s name, URL, description and folder (requires the complete set of mutable fields). Update semantics (PUT): full replace of name, url, description and folder_uid; an omitted description or folder_uid is cleared. The server preserves uid, committee_uid, created_at and created_by. If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
             operationId: committee-service#update-committee-link
             parameters:
                 - name: v
@@ -2506,7 +2506,7 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-member committee-service
-            description: Replace an existing committee member (requires complete resource). The committee's organization requirement and its rejection of voting status "None" are enforced only when the update changes the member's organization or voting status, so an edit to other fields succeeds for a member whose existing data no longer meets them; such problems are reported in the member's read-only data_issues. When the payload sends an organization whose id is absent or null and whose name and website, trimmed, equal the stored ones, the stored organization id is kept; an explicit empty id clears it, a different name or website with no id clears it, and an update with no organization object replaces the organization as it does any other field.
+            description: 'Replace an existing committee member (requires complete resource). The committee''s organization requirement and its rejection of voting status "None" are enforced only when the update changes the member''s organization or voting status, so an edit to other fields succeeds for a member whose existing data no longer meets them; such problems are reported in the member''s read-only data_issues. When the payload sends an organization whose id is absent or null and whose name and website, trimmed, equal the stored ones, the stored organization id is kept; an explicit empty id clears it, a different name or website with no id clears it, and an update with no organization object replaces the organization as it does any other field. Update semantics (PUT): full replace of the member fields: an omitted optional field is cleared, not kept, except for fields that reset to their schema default (an omitted status becomes Active, so it can reactivate an inactive member, and an omitted appointed_by becomes None) and, unless X-Skip-Enrichment is true, an empty first_name or last_name, which is filled from the user''s auth profile when one is found. The server preserves uid and created_at, derives the committee name, category and project from the committee, and handles username by mode. With enrichment on (the default), the submitted username is ignored and replaced by the identity resolved from the submitted email, whether the username is omitted, empty or set; if the email resolves to no identity the stored username is kept when the email is unchanged and cleared when the email changed. With X-Skip-Enrichment: true no lookup runs and the submitted username is stored as sent, with no stored-value fallback, so omitting it clears it even when the email is unchanged (no existence check is performed on it today). If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
             operationId: committee-service#update-committee-member
             parameters:
                 - name: v
@@ -2907,7 +2907,7 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-settings committee-service
-            description: Update Committee Settings
+            description: 'Update Committee Settings. Update semantics (PUT): replacement of the settings fields, except that today an omitted writers, auditors, chat_webhook_url or review pair (last_reviewed_at and last_reviewed_by) keeps its stored value, so those fields merge rather than replace (an explicit empty list clears writers or auditors and an empty string clears chat_webhook_url). The review fields are not independent: a value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (any other caller gets 403), and the importer must send both last_reviewed_at (RFC3339) and last_reviewed_by (an LF username), otherwise 400. The importer clears the pair by sending last_reviewed_by as an empty string with last_reviewed_at omitted, which clears both. Echoing the stored values unchanged is allowed for any caller. Reviews are recorded through the record-committee-review action. For writers and auditors that include an email, the username is always replaced by the one resolved from that email, and is cleared when the email resolves to no user, even if the request echoes the stored username; stored read-only fields (such as name and avatar) are carried over only for entries that still match a stored writer or auditor by username, or by email when no username remains. The server also preserves uid and created_at. If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
             operationId: committee-service#update-committee-settings
             parameters:
                 - name: v
@@ -3060,7 +3060,7 @@ paths:
             tags:
                 - committee-service
             summary: update-current-weekly-brief committee-service
-            description: 'Save chair-edited brief text for the UTC Sun→Sat window selected by the service (Sunday–Friday → the previous, completed week; Saturday → the current, not-yet-completed week). Overwrites brief_text and transitions the brief to the "edited" state, preserving source_refs. Optimistic concurrency: the caller echoes the revision from GET /current; a stale revision returns 409 with the current revision so the client can refetch and retry. Returns 404 when no brief exists for the window (generate one first), 400 when brief_text is empty.'
+            description: 'Save chair-edited brief text for the UTC Sun→Sat window selected by the service (Sunday–Friday → the previous, completed week; Saturday → the current, not-yet-completed week). Overwrites brief_text and transitions the brief to the "edited" state, preserving source_refs. Optimistic concurrency: the caller echoes the revision from GET /current; a stale revision returns 409 with the current revision so the client can refetch and retry. Returns 404 when no brief exists for the window (generate one first), 400 when brief_text is empty. Update semantics (PUT, targeted replacement): replaces only brief_text and moves the brief to the "edited" state; source_refs and all generator-owned fields are preserved. If-Match and ETag are not used: the concurrency token is the required revision field in the request body (the value from GET /current), a stale value returns 409 (not 412) with the current revision, and a missing or zero revision returns 400 (not 428). See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
             operationId: committee-service#update-current-weekly-brief
             parameters:
                 - name: v
@@ -3452,7 +3452,7 @@ paths:
             tags:
                 - committee-service
             summary: reassign-org-committee-seat committee-service
-            description: Reassign a Membership-Entitlement committee seat to a new holder (Org Lens Board & Committee tab)
+            description: 'Reassign a Membership-Entitlement committee seat to a new holder (Org Lens Board & Committee tab). Update semantics (PUT, targeted action): not a replace or merge of the member record. The seat''s committee, role, status, voting status, appointment type and organization are carried over (the organization id is revalidated when the new member is created and is cleared if it does not resolve to a B2B organization, so the seat can lose its organization id while keeping the organization name and website), and the previous holder is replaced by a newly created member (a new member uid) while the old member is deleted. If-Match is not applicable: the service reads the seat''s current revision itself, and a concurrent modification returns 409. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
             operationId: committee-service#reassign-org-committee-seat
             parameters:
                 - name: v
