@@ -452,8 +452,8 @@ func BuildUpdateCommitteeBasePayload(committeeServiceUpdateCommitteeBaseBody str
 	{
 		if committeeServiceUpdateCommitteeBaseVersion != "" {
 			version = &committeeServiceUpdateCommitteeBaseVersion
-			if !(*version == "1") {
-				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1"}))
+			if !(*version == "1" || *version == "2") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1", "2"}))
 			}
 			if err != nil {
 				return nil, err
@@ -725,8 +725,8 @@ func BuildUpdateCommitteeSettingsPayload(committeeServiceUpdateCommitteeSettings
 	{
 		if committeeServiceUpdateCommitteeSettingsVersion != "" {
 			version = &committeeServiceUpdateCommitteeSettingsVersion
-			if !(*version == "1") {
-				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1"}))
+			if !(*version == "1" || *version == "2") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("version", *version, []any{"1", "2"}))
 			}
 			if err != nil {
 				return nil, err

@@ -160,6 +160,13 @@ func (s *committeeServicesrvc) GetCommitteeBase(ctx context.Context, p *committe
 	return res, nil
 }
 
+// isStrictReplace reports whether a base or settings PUT was sent at API version 2,
+// which is a true full replace. An absent or "1" version is the legacy behavior in
+// which a few omitted fields keep their stored values.
+func isStrictReplace(version *string) bool {
+	return version != nil && *version == "2"
+}
+
 // Update Committee
 func (s *committeeServicesrvc) UpdateCommitteeBase(ctx context.Context, p *committeeservice.UpdateCommitteeBasePayload) (res *committeeservice.CommitteeBaseWithReadonlyAttributes, err error) {
 	slog.DebugContext(ctx, "committeeService.update-committee-base",
@@ -180,6 +187,19 @@ func (s *committeeServicesrvc) UpdateCommitteeBase(ctx context.Context, p *commi
 
 	// Convert payload to domain model
 	committee := s.convertPayloadToUpdateBase(p)
+
+	// At API version 2 the PUT is a true full replace, so the two silent keeps of
+	// version 1 are turned into explicit values before the use case runs: an omitted
+	// charter becomes an explicit clear, and an omitted display_name on a public
+	// committee defaults to the name instead of keeping a stored alias.
+	if isStrictReplace(p.Version) {
+		if committee.Charter == nil {
+			committee.Charter = &model.Charter{URL: ""}
+		}
+		if committee.Public && committee.DisplayName == "" {
+			committee.DisplayName = committee.Name
+		}
+	}
 
 	// Execute use case
 	updatedCommittee, err := s.committeeWriterOrchestrator.Update(ctx, committee, parsedRevision, p.XSync)
@@ -291,6 +311,19 @@ func (s *committeeServicesrvc) UpdateCommitteeSettings(ctx context.Context, p *c
 
 	// Convert payload to domain model, seeding each user from the existing record.
 	settings := s.convertPayloadToUpdateSettings(p, existingSettings)
+
+	// At API version 2 an omitted writers or auditors list is cleared like any other
+	// omitted field. The use case keeps a nil list, so make the clear explicit. The
+	// write-only chat_webhook_url and the review pair keep their stored values at
+	// every version.
+	if isStrictReplace(p.Version) {
+		if settings.Writers == nil {
+			settings.Writers = []model.CommitteeUser{}
+		}
+		if settings.Auditors == nil {
+			settings.Auditors = []model.CommitteeUser{}
+		}
+	}
 
 	// Execute use case
 	updatedSettings, err := s.committeeWriterOrchestrator.UpdateSettings(ctx, settings, parsedRevision, p.XSync)
