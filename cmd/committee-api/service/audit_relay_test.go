@@ -38,6 +38,8 @@ func TestStartCommitteeAuditRelay(t *testing.T) {
 	t.Setenv("COMMITTEE_AUDIT_TOKEN_FILE", path)
 	t.Setenv("COMMITTEE_AUDIT_SIGNER_KEY_FILE", "")
 	t.Setenv("COMMITTEE_AUDIT_SIGNER_KEY_ID", "")
+	t.Setenv("COMMITTEE_AUDIT_TOKEN_URL", "")
+	t.Setenv("COMMITTEE_AUDIT_TOKEN_SA_FILE", "")
 	// Canceled lifecycle prevents workers using these sentinel infrastructure
 	// pointers, while still exercising all synchronous startup validation.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -76,6 +78,31 @@ func TestStartCommitteeAuditRelay(t *testing.T) {
 				if name == "invalid signing key" {
 					require.NoError(t, os.WriteFile(path, []byte("not-a-key"), 0600))
 				}
+				var wg sync.WaitGroup
+				require.Error(t, StartCommitteeAuditRelay(ctx, &wg))
+				wg.Wait()
+			})
+		}
+	})
+	t.Run("token endpoint mode", func(t *testing.T) {
+		saPath := filepath.Join(t.TempDir(), "token")
+		require.NoError(t, os.WriteFile(saPath, []byte("sa-token"), 0600))
+		t.Setenv("COMMITTEE_AUDIT_TOKEN_FILE", "")
+		t.Setenv("COMMITTEE_AUDIT_TOKEN_URL", "http://127.0.0.1:1/internal/service-token")
+		t.Setenv("COMMITTEE_AUDIT_TOKEN_SA_FILE", saPath)
+		var wg sync.WaitGroup
+		require.NoError(t, StartCommitteeAuditRelay(ctx, &wg), "the token is requested at delivery; Heimdall is not needed to start")
+		wg.Wait()
+
+		for name, env := range map[string][2]string{
+			"token file too":    {"COMMITTEE_AUDIT_TOKEN_FILE", path},
+			"signing key too":   {"COMMITTEE_AUDIT_SIGNER_KEY_FILE", path},
+			"missing SA file":   {"COMMITTEE_AUDIT_TOKEN_SA_FILE", ""},
+			"invalid token URL": {"COMMITTEE_AUDIT_TOKEN_URL", "not-a-url"},
+			"user principal":    {"COMMITTEE_AUDIT_PRINCIPAL", "first-last"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Setenv(env[0], env[1])
 				var wg sync.WaitGroup
 				require.Error(t, StartCommitteeAuditRelay(ctx, &wg))
 				wg.Wait()

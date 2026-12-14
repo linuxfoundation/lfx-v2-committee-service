@@ -30,8 +30,12 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      {{- if and .Values.audit.authorizationSecretName .Values.audit.signerSecretName }}
-      {{- fail "set only one of audit.authorizationSecretName and audit.signerSecretName" }}
+      {{- $auditSources := 0 }}
+      {{- if .Values.audit.authorizationSecretName }}{{- $auditSources = add $auditSources 1 }}{{- end }}
+      {{- if .Values.audit.signerSecretName }}{{- $auditSources = add $auditSources 1 }}{{- end }}
+      {{- if .Values.audit.tokenURL }}{{- $auditSources = add $auditSources 1 }}{{- end }}
+      {{- if gt (int $auditSources) 1 }}
+      {{- fail "set only one of audit.authorizationSecretName, audit.signerSecretName and audit.tokenURL" }}
       {{- end }}
       {{- if .Values.audit.signerSecretName }}
       securityContext:
@@ -54,6 +58,12 @@ spec:
             {{- if .Values.audit.signerSecretName }}
             - name: COMMITTEE_AUDIT_SIGNER_KEY_FILE
               value: /var/run/committee-audit-signer/key.pem
+            {{- end }}
+            {{- if .Values.audit.tokenURL }}
+            - name: COMMITTEE_AUDIT_TOKEN_URL
+              value: {{ .Values.audit.tokenURL | quote }}
+            - name: COMMITTEE_AUDIT_TOKEN_SA_FILE
+              value: /var/run/committee-audit-sa/token
             {{- end }}
           {{- $caConfigMap := .Values.database.caBundle.existingConfigMap | toString | trim }}
           {{- $caMountPath := .Values.database.caBundle.mountPath | toString | trim | trimSuffix "/" }}
@@ -171,7 +181,7 @@ spec:
             periodSeconds: 1
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or (ne $promptDir "") .Values.audit.authorizationSecretName .Values.audit.signerSecretName $caConfigMap }}
+          {{- if or (ne $promptDir "") .Values.audit.authorizationSecretName .Values.audit.signerSecretName .Values.audit.tokenURL $caConfigMap }}
           volumeMounts:
             {{- if .Values.audit.authorizationSecretName }}
             - name: committee-audit-authorization
@@ -181,6 +191,11 @@ spec:
             {{- if .Values.audit.signerSecretName }}
             - name: committee-audit-signer
               mountPath: /var/run/committee-audit-signer
+              readOnly: true
+            {{- end }}
+            {{- if .Values.audit.tokenURL }}
+            - name: committee-audit-sa-token
+              mountPath: /var/run/committee-audit-sa
               readOnly: true
             {{- end }}
             {{- if ne $promptDir "" }}
@@ -194,7 +209,7 @@ spec:
               readOnly: true
             {{- end }}
           {{- end }}
-      {{- if or (ne $promptDir "") .Values.audit.authorizationSecretName .Values.audit.signerSecretName $caConfigMap }}
+      {{- if or (ne $promptDir "") .Values.audit.authorizationSecretName .Values.audit.signerSecretName .Values.audit.tokenURL $caConfigMap }}
       volumes:
         {{- if .Values.audit.authorizationSecretName }}
         - name: committee-audit-authorization
@@ -213,6 +228,16 @@ spec:
             items:
               - key: {{ default "key.pem" .Values.audit.signerSecretKey | quote }}
                 path: key.pem
+        {{- end }}
+        {{- if .Values.audit.tokenURL }}
+        - name: committee-audit-sa-token
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  audience: {{ .Values.audit.tokenServiceAccountAudience | quote }}
+                  expirationSeconds: {{ .Values.audit.tokenExpirationSeconds }}
+                  path: token
         {{- end }}
         {{- if ne $promptDir "" }}
         - name: weekly-brief-prompts
