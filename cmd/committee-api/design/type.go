@@ -173,7 +173,7 @@ func ProjectSlugAttribute() {
 
 // NameAttribute is the DSL attribute for committee name.
 func NameAttribute() {
-	dsl.Attribute("name", dsl.String, "The name of the committee. Required on create and update.", func() {
+	dsl.Attribute("name", dsl.String, "The name of the committee. Required on create and update (the key must be present; an empty string passes validation and is stored).", func() {
 		dsl.MaxLength(100)
 		dsl.Example("Technical Steering Committee")
 	})

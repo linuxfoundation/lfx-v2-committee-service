@@ -22,7 +22,8 @@ type CreateCommitteeRequestBody struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// The category of the committee. Required on create and update.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
@@ -155,7 +156,8 @@ type UpdateCommitteeBaseRequestBody struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// The category of the committee. Required on create and update.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
@@ -600,7 +602,8 @@ type CreateCommitteeResponseBody struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// The category of the committee. Required on create and update.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
@@ -751,7 +754,8 @@ type UpdateCommitteeBaseResponseBody struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// The category of the committee. Required on create and update.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
@@ -3724,7 +3728,8 @@ type CommitteeBaseWithReadonlyAttributesResponseBody struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// The category of the committee. Required on create and update.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`

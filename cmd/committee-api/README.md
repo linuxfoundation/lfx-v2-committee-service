@@ -22,7 +22,7 @@ This service contains the following API endpoints:
 
 - `/committees/{uid}/settings`
   - `GET`: retrieve committee settings by committee UID (includes sensitive data like writers, auditors, business email requirements)
-  - `PUT`: update committee settings; ordinary callers cannot change review metadata. Writers, auditors, `chat_webhook_url` and the review pair are preserved when omitted; the other settings reset to their defaults (see the per-field table in the OpenAPI description)
+  - `PUT`: update committee settings; ordinary callers cannot change review metadata. Writers, auditors, `chat_webhook_url` and the review pair are preserved when omitted; `business_email_required` must be supplied (omitting it or sending null returns 400); the other settings reset to their defaults (see the per-field table in the OpenAPI description)
 
   Review metadata is not accepted on committee creation. On settings PUT, omitted
   or unchanged `last_reviewed_at`/`last_reviewed_by` preserve the existing pair.

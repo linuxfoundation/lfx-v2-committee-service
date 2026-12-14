@@ -115,7 +115,8 @@ var _ = dsl.Service("committee-service", func() {
 			"Per-field contract for PUT /committees/{uid}:\n\n" +
 			"| Field | Class | When omitted (or null) | How to clear or reset |\n" +
 			"|---|---|---|---|\n" +
-			"| name, category, project_uid | Required | 400 | Not clearable. project_uid may be changed to another existing project. |\n" +
+			"| name | Required | 400 | The key must be present. An empty string passes validation and is stored, so do not rely on it to clear the name. |\n" +
+			"| category, project_uid | Required | 400 | Not clearable: an empty string is rejected with 400 (category enum, project_uid UUID). project_uid may be changed to another existing project. |\n" +
 			"| description | Cleared when omitted | stored as an empty string | Send \"\" (same result). |\n" +
 			"| website, repository, mailing_list, parent_uid | Cleared when omitted | cleared | Omit them: an empty string is rejected with 400 (URL, email and UUID validation). |\n" +
 			"| chat_channel | Cleared when omitted | cleared | Omit it, or send \"\" (same result). |\n" +

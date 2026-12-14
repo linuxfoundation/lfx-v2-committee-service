@@ -239,10 +239,20 @@ func TestRequestDecoder_UpdateNullIsOmitted(t *testing.T) {
 			t.Fatalf("null charter must stay nil (preserve) and null join_mode must default: %+v", pn)
 		}
 
-		var nullRequired committeeservicesvr.UpdateCommitteeBaseRequestBody
-		decode(t, `{"project_uid":null,"name":null,"category":null}`, &nullRequired)
-		if err := committeeservicesvr.ValidateUpdateCommitteeBaseRequestBody(&nullRequired); err == nil {
-			t.Fatal("null required fields must be rejected as missing")
+		const projectUID = `"project_uid":"7cad5a8d-19d0-41a4-81a6-043453daf9ee"`
+		for name, body := range map[string]string{
+			"project_uid": `{"project_uid":null,"name":"Example Committee","category":"Other"}`,
+			"name":        `{` + projectUID + `,"name":null,"category":"Other"}`,
+			"category":    `{` + projectUID + `,"name":"Example Committee","category":null}`,
+			"all three":   `{"project_uid":null,"name":null,"category":null}`,
+		} {
+			t.Run("null required "+name, func(t *testing.T) {
+				var nullRequired committeeservicesvr.UpdateCommitteeBaseRequestBody
+				decode(t, body, &nullRequired)
+				if err := committeeservicesvr.ValidateUpdateCommitteeBaseRequestBody(&nullRequired); err == nil {
+					t.Fatalf("null %s must be rejected as missing", name)
+				}
+			})
 		}
 
 		for _, field := range []string{`"website":""`, `"repository":""`, `"mailing_list":""`, `"parent_uid":""`, `"join_mode":""`, `"charter":{}`} {

@@ -51,8 +51,11 @@ type Service interface {
 
 	// | Field | Class | When omitted (or null) | How to clear or reset |
 	// |---|---|---|---|
-	// | name, category, project_uid | Required | 400 | Not clearable. project_uid
-	// may be changed to another existing project. |
+	// | name | Required | 400 | The key must be present. An empty string passes
+	// validation and is stored, so do not rely on it to clear the name. |
+	// | category, project_uid | Required | 400 | Not clearable: an empty string is
+	// rejected with 400 (category enum, project_uid UUID). project_uid may be
+	// changed to another existing project. |
 	// | description | Cleared when omitted | stored as an empty string | Send ""
 	// (same result). |
 	// | website, repository, mailing_list, parent_uid | Cleared when omitted |
@@ -491,7 +494,8 @@ type CommitteeBaseWithReadonlyAttributes struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID *string
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string
 	// The category of the committee. Required on create and update.
 	Category *string
@@ -628,7 +632,8 @@ type CommitteeFullWithReadonlyAttributes struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID *string
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string
 	// The category of the committee. Required on create and update.
 	Category *string
@@ -1195,7 +1200,8 @@ type CreateCommitteePayload struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID string
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name string
 	// The category of the committee. Required on create and update.
 	Category string
@@ -2109,7 +2115,8 @@ type UpdateCommitteeBasePayload struct {
 	// directly. In committee create and update payloads: required; the project
 	// must exist, and on update it may be changed.
 	ProjectUID string
-	// The name of the committee. Required on create and update.
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name string
 	// The category of the committee. Required on create and update.
 	Category string
