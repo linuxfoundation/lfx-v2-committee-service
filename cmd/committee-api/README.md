@@ -17,12 +17,12 @@ This service contains the following API endpoints:
 - `/committees`
   - `POST`: create a new committee with base information and settings
   - `GET /{uid}`: retrieve committee base information by UID (includes public data like name, category, description, voting settings, etc.)
-  - `PUT /{uid}`: update committee base information
+  - `PUT /{uid}`: update committee base information (a full replace; the OpenAPI description of the operation has a per-field table of what is required, cleared, reset to a default or preserved when omitted, and JSON `null` is treated as omitted)
   - `DELETE /{uid}`: delete a committee by UID
 
 - `/committees/{uid}/settings`
   - `GET`: retrieve committee settings by committee UID (includes sensitive data like writers, auditors, business email requirements)
-  - `PUT`: update committee settings; ordinary callers cannot change review metadata
+  - `PUT`: update committee settings; ordinary callers cannot change review metadata. Writers, auditors, `chat_webhook_url` and the review pair are preserved when omitted; `business_email_required` must be supplied (omitting it or sending null returns 400); the other settings reset to their defaults (see the per-field table in the OpenAPI description)
 
   Review metadata is not accepted on committee creation. On settings PUT, omitted
   or unchanged `last_reviewed_at`/`last_reviewed_by` preserve the existing pair.
@@ -95,6 +95,40 @@ such as `PROJECT_UID` return HTTP 400, including Unicode-escaped equivalents.
 This keeps the project decoded by the service consistent with the project
 authorized by Heimdall's case-sensitive body lookup. Existing Goa field and UUID
 validation still applies. Other endpoints retain their existing decoding behavior.
+
+## Committee update request semantics
+
+`PUT /committees/{uid}` and `PUT /committees/{uid}/settings` are full replaces:
+a writable field that is omitted is cleared or reset, not kept, unless it is
+listed below as preserved. JSON `null` is treated exactly like an omitted field,
+and a key that is not in the payload (the read-only fields) is ignored rather
+than rejected. This describes the current, unversioned behavior.
+
+- **Base.** `name`, `category` and `project_uid` must be present. Omitted
+  `description`, `chat_channel`, `website`, `repository`, `mailing_list`,
+  `parent_uid`, `scope`, `deliverables`, `key_dates` and `external_sources` are
+  cleared. `enable_voting`, `sso_group_enabled`, `requires_review` and `public`
+  reset to `false`, `join_mode` to `invite_only`, and `calendar.public` to
+  `false`. An empty string is rejected with 400 for `website`, `repository`,
+  `mailing_list`, `parent_uid` and `join_mode`, so omitting is the only way to
+  clear the first four.
+- **Base exceptions.** An omitted `charter` keeps the stored charter; send
+  `{"url": ""}` to clear it (the record is kept with an empty URL and the change
+  is stamped). On a public committee an omitted or empty `display_name` keeps a
+  stored alias that differs from the name and otherwise takes the name; on a
+  non-public committee it is cleared. `sso_group_name`, `created_at` and the
+  computed counts are server-managed.
+- **Settings.** `business_email_required` must be present. Omitted
+  `member_visibility` resets to `hidden`, and `show_meeting_attendees` and
+  `members_can_view_social_listening` reset to `false`.
+- **Settings preserved when omitted.** `writers` and `auditors` (send `[]` to
+  clear), `chat_webhook_url` (send `""` to clear; it is write-only and never
+  returned, so a GET then PUT round trip keeps it) and the
+  `last_reviewed_at`/`last_reviewed_by` pair, whose changes are restricted as
+  described under the settings endpoint above.
+
+The per-field tables in the OpenAPI descriptions of the two operations are the
+source of truth for what each field requires, clears, resets or preserves.
 
 ## HTTP request limits
 

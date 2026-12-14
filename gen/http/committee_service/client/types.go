@@ -19,73 +19,133 @@ import (
 // "create-committee" endpoint HTTP request body.
 type CreateCommitteeRequestBody struct {
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID string `form:"project_uid" json:"project_uid" xml:"project_uid"`
-	// The name of the committee
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name string `form:"name" json:"name" xml:"name"`
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category string `form:"category" json:"category" xml:"category"`
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string `form:"website,omitempty" json:"website,omitempty" xml:"website,omitempty"`
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string `form:"mailing_list,omitempty" json:"mailing_list,omitempty" xml:"mailing_list,omitempty"`
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string `form:"chat_channel,omitempty" json:"chat_channel,omitempty" xml:"chat_channel,omitempty"`
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting bool `form:"enable_voting" json:"enable_voting" xml:"enable_voting"`
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled bool `form:"sso_group_enabled" json:"sso_group_enabled" xml:"sso_group_enabled"`
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview bool `form:"requires_review" json:"requires_review" xml:"requires_review"`
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public bool `form:"public" json:"public" xml:"public"`
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public bool `form:"public" json:"public" xml:"public"`
 	} `form:"calendar,omitempty" json:"calendar,omitempty" xml:"calendar,omitempty"`
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string `form:"parent_uid,omitempty" json:"parent_uid,omitempty" xml:"parent_uid,omitempty"`
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode string `form:"join_mode" json:"join_mode" xml:"join_mode"`
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string `form:"repository,omitempty" json:"repository,omitempty" xml:"repository,omitempty"`
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string `form:"deliverables,omitempty" json:"deliverables,omitempty" xml:"deliverables,omitempty"`
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDateRequestBody `form:"key_dates,omitempty" json:"key_dates,omitempty" xml:"key_dates,omitempty"`
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSourceRequestBody `form:"external_sources,omitempty" json:"external_sources,omitempty" xml:"external_sources,omitempty"`
-	// The committee's charter
+	// The committee's charter. Optional. On create, omit it for no charter (an
+	// object with url "" also stores none). On update, omit it or send null to
+	// preserve the stored charter; send {"url": ""} to clear it: the charter
+	// record is kept with an empty url rather than removed, and the clear is
+	// stamped like any other change. A url equal to the stored one changes
+	// nothing; a different url sets or clears the charter and is stamped (version,
+	// updated_at, updated_by). An empty object is rejected with 400.
 	Charter *CharterWriteRequestBody `form:"charter,omitempty" json:"charter,omitempty" xml:"charter,omitempty"`
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired bool `form:"business_email_required" json:"business_email_required" xml:"business_email_required"`
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility string `form:"member_visibility" json:"member_visibility" xml:"member_visibility"`
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees bool `form:"show_meeting_attendees" json:"show_meeting_attendees" xml:"show_meeting_attendees"`
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening bool `form:"members_can_view_social_listening" json:"members_can_view_social_listening" xml:"members_can_view_social_listening"`
 	// Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel.
-	// Write-only: never returned from GET. Only Slack Incoming Webhooks
+	// Optional and write-only: never returned from GET (has_chat_webhook reports
+	// whether one is set). Only Slack Incoming Webhooks
 	// (https://hooks.slack.com/...) are currently accepted; other chat platforms
-	// are not supported. Send an empty string to clear a previously stored value;
-	// omit the field (or send null) to preserve the existing value.
+	// are not supported. On create, omit for none. On settings update, omit the
+	// field (or send null) to preserve the stored value, and send an empty string
+	// to clear it.
 	ChatWebhookURL *string `form:"chat_webhook_url,omitempty" json:"chat_webhook_url,omitempty" xml:"chat_webhook_url,omitempty"`
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUserRequestBody `form:"writers,omitempty" json:"writers,omitempty" xml:"writers,omitempty"`
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUserRequestBody `form:"auditors,omitempty" json:"auditors,omitempty" xml:"auditors,omitempty"`
 }
 
@@ -93,82 +153,153 @@ type CreateCommitteeRequestBody struct {
 // service "update-committee-base" endpoint HTTP request body.
 type UpdateCommitteeBaseRequestBody struct {
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID string `form:"project_uid" json:"project_uid" xml:"project_uid"`
-	// The name of the committee
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name string `form:"name" json:"name" xml:"name"`
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category string `form:"category" json:"category" xml:"category"`
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string `form:"website,omitempty" json:"website,omitempty" xml:"website,omitempty"`
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string `form:"mailing_list,omitempty" json:"mailing_list,omitempty" xml:"mailing_list,omitempty"`
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string `form:"chat_channel,omitempty" json:"chat_channel,omitempty" xml:"chat_channel,omitempty"`
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting bool `form:"enable_voting" json:"enable_voting" xml:"enable_voting"`
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled bool `form:"sso_group_enabled" json:"sso_group_enabled" xml:"sso_group_enabled"`
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview bool `form:"requires_review" json:"requires_review" xml:"requires_review"`
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public bool `form:"public" json:"public" xml:"public"`
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public bool `form:"public" json:"public" xml:"public"`
 	} `form:"calendar,omitempty" json:"calendar,omitempty" xml:"calendar,omitempty"`
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string `form:"parent_uid,omitempty" json:"parent_uid,omitempty" xml:"parent_uid,omitempty"`
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode string `form:"join_mode" json:"join_mode" xml:"join_mode"`
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string `form:"repository,omitempty" json:"repository,omitempty" xml:"repository,omitempty"`
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string `form:"deliverables,omitempty" json:"deliverables,omitempty" xml:"deliverables,omitempty"`
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDateRequestBody `form:"key_dates,omitempty" json:"key_dates,omitempty" xml:"key_dates,omitempty"`
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSourceRequestBody `form:"external_sources,omitempty" json:"external_sources,omitempty" xml:"external_sources,omitempty"`
-	// The committee's charter
+	// The committee's charter. Optional. On create, omit it for no charter (an
+	// object with url "" also stores none). On update, omit it or send null to
+	// preserve the stored charter; send {"url": ""} to clear it: the charter
+	// record is kept with an empty url rather than removed, and the clear is
+	// stamped like any other change. A url equal to the stored one changes
+	// nothing; a different url sets or clears the charter and is stamped (version,
+	// updated_at, updated_by). An empty object is rejected with 400.
 	Charter *CharterWriteRequestBody `form:"charter,omitempty" json:"charter,omitempty" xml:"charter,omitempty"`
 }
 
 // UpdateCommitteeSettingsRequestBody is the type of the "committee-service"
 // service "update-committee-settings" endpoint HTTP request body.
 type UpdateCommitteeSettingsRequestBody struct {
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired bool `form:"business_email_required" json:"business_email_required" xml:"business_email_required"`
-	// The timestamp when the committee was last reviewed in RFC3339 format
+	// The timestamp when the committee was last reviewed in RFC3339 format.
+	// Optional. Not part of the create payload. On settings update, omit or send
+	// null to preserve the stored value; an empty string is rejected with 400. A
+	// value that differs from the stored one is accepted only from the verified
+	// review-import principal with X-Sync: true (otherwise 403); the importer must
+	// send it together with last_reviewed_by. Humans record a review through POST
+	// /committees/{uid}/review.
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The LF username of the user who last reviewed this committee
+	// The LF username of the user who last reviewed this committee. Optional. Not
+	// part of the create payload. On settings update, omit or send null to
+	// preserve the stored value; a value that differs from the stored one is
+	// accepted only from the verified review-import principal with X-Sync: true
+	// (otherwise 403). That importer clears the pair by sending an empty string
+	// here with last_reviewed_at omitted.
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility string `form:"member_visibility" json:"member_visibility" xml:"member_visibility"`
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees bool `form:"show_meeting_attendees" json:"show_meeting_attendees" xml:"show_meeting_attendees"`
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening bool `form:"members_can_view_social_listening" json:"members_can_view_social_listening" xml:"members_can_view_social_listening"`
 	// Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel.
-	// Write-only: never returned from GET. Only Slack Incoming Webhooks
+	// Optional and write-only: never returned from GET (has_chat_webhook reports
+	// whether one is set). Only Slack Incoming Webhooks
 	// (https://hooks.slack.com/...) are currently accepted; other chat platforms
-	// are not supported. Send an empty string to clear a previously stored value;
-	// omit the field (or send null) to preserve the existing value.
+	// are not supported. On create, omit for none. On settings update, omit the
+	// field (or send null) to preserve the stored value, and send an empty string
+	// to clear it.
 	ChatWebhookURL *string `form:"chat_webhook_url,omitempty" json:"chat_webhook_url,omitempty" xml:"chat_webhook_url,omitempty"`
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUserRequestBody `form:"writers,omitempty" json:"writers,omitempty" xml:"writers,omitempty"`
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUserRequestBody `form:"auditors,omitempty" json:"auditors,omitempty" xml:"auditors,omitempty"`
 }
 
@@ -468,75 +599,141 @@ type CreateCommitteeResponseBody struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string `form:"uid,omitempty" json:"uid,omitempty" xml:"uid,omitempty"`
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
-	// The name of the committee
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string `form:"website,omitempty" json:"website,omitempty" xml:"website,omitempty"`
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string `form:"mailing_list,omitempty" json:"mailing_list,omitempty" xml:"mailing_list,omitempty"`
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string `form:"chat_channel,omitempty" json:"chat_channel,omitempty" xml:"chat_channel,omitempty"`
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting *bool `form:"enable_voting,omitempty" json:"enable_voting,omitempty" xml:"enable_voting,omitempty"`
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled *bool `form:"sso_group_enabled,omitempty" json:"sso_group_enabled,omitempty" xml:"sso_group_enabled,omitempty"`
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview *bool `form:"requires_review,omitempty" json:"requires_review,omitempty" xml:"requires_review,omitempty"`
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public *bool `form:"public,omitempty" json:"public,omitempty" xml:"public,omitempty"`
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public *bool `form:"public" json:"public" xml:"public"`
 	} `form:"calendar,omitempty" json:"calendar,omitempty" xml:"calendar,omitempty"`
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string `form:"parent_uid,omitempty" json:"parent_uid,omitempty" xml:"parent_uid,omitempty"`
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode *string `form:"join_mode,omitempty" json:"join_mode,omitempty" xml:"join_mode,omitempty"`
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string `form:"repository,omitempty" json:"repository,omitempty" xml:"repository,omitempty"`
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string `form:"deliverables,omitempty" json:"deliverables,omitempty" xml:"deliverables,omitempty"`
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDateResponseBody `form:"key_dates,omitempty" json:"key_dates,omitempty" xml:"key_dates,omitempty"`
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSourceResponseBody `form:"external_sources,omitempty" json:"external_sources,omitempty" xml:"external_sources,omitempty"`
-	// The name of the SSO group - read-only
+	// The name of the SSO group - read-only: server-generated and ignored if sent.
+	// On update it is kept unless the committee name changes (or SSO or public is
+	// newly enabled on a committee with no stored name) while sso_group_enabled or
+	// public is true, in which case a new name is generated.
 	SsoGroupName *string `form:"sso_group_name,omitempty" json:"sso_group_name,omitempty" xml:"sso_group_name,omitempty"`
 	// The total number of members in this committee
 	TotalMembers *int `form:"total_members,omitempty" json:"total_members,omitempty" xml:"total_members,omitempty"`
 	// The total number of repositories with voting permissions for this committee
 	TotalVotingRepos *int `form:"total_voting_repos,omitempty" json:"total_voting_repos,omitempty" xml:"total_voting_repos,omitempty"`
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired *bool `form:"business_email_required,omitempty" json:"business_email_required,omitempty" xml:"business_email_required,omitempty"`
-	// The timestamp when the committee was last reviewed in RFC3339 format
+	// The timestamp when the committee was last reviewed in RFC3339 format.
+	// Optional. Not part of the create payload. On settings update, omit or send
+	// null to preserve the stored value; an empty string is rejected with 400. A
+	// value that differs from the stored one is accepted only from the verified
+	// review-import principal with X-Sync: true (otherwise 403); the importer must
+	// send it together with last_reviewed_by. Humans record a review through POST
+	// /committees/{uid}/review.
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The LF username of the user who last reviewed this committee
+	// The LF username of the user who last reviewed this committee. Optional. Not
+	// part of the create payload. On settings update, omit or send null to
+	// preserve the stored value; a value that differs from the stored one is
+	// accepted only from the verified review-import principal with X-Sync: true
+	// (otherwise 403). That importer clears the pair by sending an empty string
+	// here with last_reviewed_at omitted.
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility *string `form:"member_visibility,omitempty" json:"member_visibility,omitempty" xml:"member_visibility,omitempty"`
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees *bool `form:"show_meeting_attendees,omitempty" json:"show_meeting_attendees,omitempty" xml:"show_meeting_attendees,omitempty"`
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening *bool `form:"members_can_view_social_listening,omitempty" json:"members_can_view_social_listening,omitempty" xml:"members_can_view_social_listening,omitempty"`
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUserResponseBody `form:"writers,omitempty" json:"writers,omitempty" xml:"writers,omitempty"`
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUserResponseBody `form:"auditors,omitempty" json:"auditors,omitempty" xml:"auditors,omitempty"`
 	// Whether the committee has any associated mailing lists
 	HasMailingList *bool `form:"has_mailing_list,omitempty" json:"has_mailing_list,omitempty" xml:"has_mailing_list,omitempty"`
@@ -554,54 +751,98 @@ type UpdateCommitteeBaseResponseBody struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string `form:"uid,omitempty" json:"uid,omitempty" xml:"uid,omitempty"`
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
-	// The name of the committee
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string `form:"website,omitempty" json:"website,omitempty" xml:"website,omitempty"`
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string `form:"mailing_list,omitempty" json:"mailing_list,omitempty" xml:"mailing_list,omitempty"`
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string `form:"chat_channel,omitempty" json:"chat_channel,omitempty" xml:"chat_channel,omitempty"`
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting *bool `form:"enable_voting,omitempty" json:"enable_voting,omitempty" xml:"enable_voting,omitempty"`
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled *bool `form:"sso_group_enabled,omitempty" json:"sso_group_enabled,omitempty" xml:"sso_group_enabled,omitempty"`
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview *bool `form:"requires_review,omitempty" json:"requires_review,omitempty" xml:"requires_review,omitempty"`
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public *bool `form:"public,omitempty" json:"public,omitempty" xml:"public,omitempty"`
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public *bool `form:"public" json:"public" xml:"public"`
 	} `form:"calendar,omitempty" json:"calendar,omitempty" xml:"calendar,omitempty"`
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string `form:"parent_uid,omitempty" json:"parent_uid,omitempty" xml:"parent_uid,omitempty"`
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode *string `form:"join_mode,omitempty" json:"join_mode,omitempty" xml:"join_mode,omitempty"`
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string `form:"repository,omitempty" json:"repository,omitempty" xml:"repository,omitempty"`
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string `form:"deliverables,omitempty" json:"deliverables,omitempty" xml:"deliverables,omitempty"`
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDateResponseBody `form:"key_dates,omitempty" json:"key_dates,omitempty" xml:"key_dates,omitempty"`
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSourceResponseBody `form:"external_sources,omitempty" json:"external_sources,omitempty" xml:"external_sources,omitempty"`
 	// The name of the project this committee belongs to
 	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
-	// The name of the SSO group - read-only
+	// The name of the SSO group - read-only: server-generated and ignored if sent.
+	// On update it is kept unless the committee name changes (or SSO or public is
+	// newly enabled on a committee with no stored name) while sso_group_enabled or
+	// public is true, in which case a new name is generated.
 	SsoGroupName *string `form:"sso_group_name,omitempty" json:"sso_group_name,omitempty" xml:"sso_group_name,omitempty"`
 	// The total number of members in this committee
 	TotalMembers *int `form:"total_members,omitempty" json:"total_members,omitempty" xml:"total_members,omitempty"`
@@ -622,24 +863,46 @@ type GetCommitteeSettingsResponseBody CommitteeSettingsWithReadonlyAttributesRes
 type UpdateCommitteeSettingsResponseBody struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string `form:"uid,omitempty" json:"uid,omitempty" xml:"uid,omitempty"`
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired *bool `form:"business_email_required,omitempty" json:"business_email_required,omitempty" xml:"business_email_required,omitempty"`
-	// The timestamp when the committee was last reviewed in RFC3339 format
+	// The timestamp when the committee was last reviewed in RFC3339 format.
+	// Optional. Not part of the create payload. On settings update, omit or send
+	// null to preserve the stored value; an empty string is rejected with 400. A
+	// value that differs from the stored one is accepted only from the verified
+	// review-import principal with X-Sync: true (otherwise 403); the importer must
+	// send it together with last_reviewed_by. Humans record a review through POST
+	// /committees/{uid}/review.
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The LF username of the user who last reviewed this committee
+	// The LF username of the user who last reviewed this committee. Optional. Not
+	// part of the create payload. On settings update, omit or send null to
+	// preserve the stored value; a value that differs from the stored one is
+	// accepted only from the verified review-import principal with X-Sync: true
+	// (otherwise 403). That importer clears the pair by sending an empty string
+	// here with last_reviewed_at omitted.
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility *string `form:"member_visibility,omitempty" json:"member_visibility,omitempty" xml:"member_visibility,omitempty"`
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees *bool `form:"show_meeting_attendees,omitempty" json:"show_meeting_attendees,omitempty" xml:"show_meeting_attendees,omitempty"`
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening *bool `form:"members_can_view_social_listening,omitempty" json:"members_can_view_social_listening,omitempty" xml:"members_can_view_social_listening,omitempty"`
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUserResponseBody `form:"writers,omitempty" json:"writers,omitempty" xml:"writers,omitempty"`
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUserResponseBody `form:"auditors,omitempty" json:"auditors,omitempty" xml:"auditors,omitempty"`
 	// Whether the committee has a Slack webhook configured for sharing the weekly
 	// brief. True when chat_webhook_url is set to a non-empty value; false
@@ -656,24 +919,46 @@ type UpdateCommitteeSettingsResponseBody struct {
 type RecordCommitteeReviewResponseBody struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string `form:"uid,omitempty" json:"uid,omitempty" xml:"uid,omitempty"`
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired *bool `form:"business_email_required,omitempty" json:"business_email_required,omitempty" xml:"business_email_required,omitempty"`
-	// The timestamp when the committee was last reviewed in RFC3339 format
+	// The timestamp when the committee was last reviewed in RFC3339 format.
+	// Optional. Not part of the create payload. On settings update, omit or send
+	// null to preserve the stored value; an empty string is rejected with 400. A
+	// value that differs from the stored one is accepted only from the verified
+	// review-import principal with X-Sync: true (otherwise 403); the importer must
+	// send it together with last_reviewed_by. Humans record a review through POST
+	// /committees/{uid}/review.
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The LF username of the user who last reviewed this committee
+	// The LF username of the user who last reviewed this committee. Optional. Not
+	// part of the create payload. On settings update, omit or send null to
+	// preserve the stored value; a value that differs from the stored one is
+	// accepted only from the verified review-import principal with X-Sync: true
+	// (otherwise 403). That importer clears the pair by sending an empty string
+	// here with last_reviewed_at omitted.
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility *string `form:"member_visibility,omitempty" json:"member_visibility,omitempty" xml:"member_visibility,omitempty"`
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees *bool `form:"show_meeting_attendees,omitempty" json:"show_meeting_attendees,omitempty" xml:"show_meeting_attendees,omitempty"`
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening *bool `form:"members_can_view_social_listening,omitempty" json:"members_can_view_social_listening,omitempty" xml:"members_can_view_social_listening,omitempty"`
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUserResponseBody `form:"writers,omitempty" json:"writers,omitempty" xml:"writers,omitempty"`
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUserResponseBody `form:"auditors,omitempty" json:"auditors,omitempty" xml:"auditors,omitempty"`
 	// Whether the committee has a Slack webhook configured for sharing the weekly
 	// brief. True when chat_webhook_url is set to a non-empty value; false
@@ -798,7 +1083,8 @@ type ReassignOrgCommitteeSeatResponseBody struct {
 	// The category of the committee this member belongs to
 	CommitteeCategory *string `form:"committee_category,omitempty" json:"committee_category,omitempty" xml:"committee_category,omitempty"`
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
 	// The slug of the project this committee belongs to
 	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
@@ -3486,54 +3772,98 @@ type CommitteeBaseWithReadonlyAttributesResponseBody struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string `form:"uid,omitempty" json:"uid,omitempty" xml:"uid,omitempty"`
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
-	// The name of the committee
+	// The name of the committee. Required on create and update (the key must be
+	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string `form:"website,omitempty" json:"website,omitempty" xml:"website,omitempty"`
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string `form:"mailing_list,omitempty" json:"mailing_list,omitempty" xml:"mailing_list,omitempty"`
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string `form:"chat_channel,omitempty" json:"chat_channel,omitempty" xml:"chat_channel,omitempty"`
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting *bool `form:"enable_voting,omitempty" json:"enable_voting,omitempty" xml:"enable_voting,omitempty"`
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled *bool `form:"sso_group_enabled,omitempty" json:"sso_group_enabled,omitempty" xml:"sso_group_enabled,omitempty"`
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview *bool `form:"requires_review,omitempty" json:"requires_review,omitempty" xml:"requires_review,omitempty"`
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public *bool `form:"public,omitempty" json:"public,omitempty" xml:"public,omitempty"`
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public *bool `form:"public" json:"public" xml:"public"`
 	} `form:"calendar,omitempty" json:"calendar,omitempty" xml:"calendar,omitempty"`
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string `form:"display_name,omitempty" json:"display_name,omitempty" xml:"display_name,omitempty"`
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string `form:"parent_uid,omitempty" json:"parent_uid,omitempty" xml:"parent_uid,omitempty"`
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode *string `form:"join_mode,omitempty" json:"join_mode,omitempty" xml:"join_mode,omitempty"`
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string `form:"repository,omitempty" json:"repository,omitempty" xml:"repository,omitempty"`
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string `form:"deliverables,omitempty" json:"deliverables,omitempty" xml:"deliverables,omitempty"`
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDateResponseBody `form:"key_dates,omitempty" json:"key_dates,omitempty" xml:"key_dates,omitempty"`
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSourceResponseBody `form:"external_sources,omitempty" json:"external_sources,omitempty" xml:"external_sources,omitempty"`
 	// The name of the project this committee belongs to
 	ProjectName *string `form:"project_name,omitempty" json:"project_name,omitempty" xml:"project_name,omitempty"`
-	// The name of the SSO group - read-only
+	// The name of the SSO group - read-only: server-generated and ignored if sent.
+	// On update it is kept unless the committee name changes (or SSO or public is
+	// newly enabled on a committee with no stored name) while sso_group_enabled or
+	// public is true, in which case a new name is generated.
 	SsoGroupName *string `form:"sso_group_name,omitempty" json:"sso_group_name,omitempty" xml:"sso_group_name,omitempty"`
 	// The total number of members in this committee
 	TotalMembers *int `form:"total_members,omitempty" json:"total_members,omitempty" xml:"total_members,omitempty"`
@@ -3550,24 +3880,46 @@ type CommitteeBaseWithReadonlyAttributesResponseBody struct {
 type CommitteeSettingsWithReadonlyAttributesResponseBody struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string `form:"uid,omitempty" json:"uid,omitempty" xml:"uid,omitempty"`
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired *bool `form:"business_email_required,omitempty" json:"business_email_required,omitempty" xml:"business_email_required,omitempty"`
-	// The timestamp when the committee was last reviewed in RFC3339 format
+	// The timestamp when the committee was last reviewed in RFC3339 format.
+	// Optional. Not part of the create payload. On settings update, omit or send
+	// null to preserve the stored value; an empty string is rejected with 400. A
+	// value that differs from the stored one is accepted only from the verified
+	// review-import principal with X-Sync: true (otherwise 403); the importer must
+	// send it together with last_reviewed_by. Humans record a review through POST
+	// /committees/{uid}/review.
 	LastReviewedAt *string `form:"last_reviewed_at,omitempty" json:"last_reviewed_at,omitempty" xml:"last_reviewed_at,omitempty"`
-	// The LF username of the user who last reviewed this committee
+	// The LF username of the user who last reviewed this committee. Optional. Not
+	// part of the create payload. On settings update, omit or send null to
+	// preserve the stored value; a value that differs from the stored one is
+	// accepted only from the verified review-import principal with X-Sync: true
+	// (otherwise 403). That importer clears the pair by sending an empty string
+	// here with last_reviewed_at omitted.
 	LastReviewedBy *string `form:"last_reviewed_by,omitempty" json:"last_reviewed_by,omitempty" xml:"last_reviewed_by,omitempty"`
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility *string `form:"member_visibility,omitempty" json:"member_visibility,omitempty" xml:"member_visibility,omitempty"`
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees *bool `form:"show_meeting_attendees,omitempty" json:"show_meeting_attendees,omitempty" xml:"show_meeting_attendees,omitempty"`
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening *bool `form:"members_can_view_social_listening,omitempty" json:"members_can_view_social_listening,omitempty" xml:"members_can_view_social_listening,omitempty"`
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUserResponseBody `form:"writers,omitempty" json:"writers,omitempty" xml:"writers,omitempty"`
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUserResponseBody `form:"auditors,omitempty" json:"auditors,omitempty" xml:"auditors,omitempty"`
 	// Whether the committee has a Slack webhook configured for sharing the weekly
 	// brief. True when chat_webhook_url is set to a non-empty value; false
@@ -3799,7 +4151,8 @@ type OrgCommitteeSeatResponseBody struct {
 	// The category of the committee this member belongs to
 	CommitteeCategory *string `form:"committee_category,omitempty" json:"committee_category,omitempty" xml:"committee_category,omitempty"`
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID *string `form:"project_uid,omitempty" json:"project_uid,omitempty" xml:"project_uid,omitempty"`
 	// The slug of the project this committee belongs to
 	ProjectSlug *string `form:"project_slug,omitempty" json:"project_slug,omitempty" xml:"project_slug,omitempty"`
@@ -4080,7 +4433,8 @@ func NewCreateCommitteeRequestBody(p *committeeservice.CreateCommitteePayload) *
 	}
 	if p.Calendar != nil {
 		body.Calendar = &struct {
-			// Whether the committee calendar is publicly visible
+			// Whether the committee calendar is publicly visible. Optional, default false.
+			// On update, an omitted value resets it to false.
 			Public bool `form:"public" json:"public" xml:"public"`
 		}{
 			Public: p.Calendar.Public,
@@ -4211,7 +4565,8 @@ func NewUpdateCommitteeBaseRequestBody(p *committeeservice.UpdateCommitteeBasePa
 	}
 	if p.Calendar != nil {
 		body.Calendar = &struct {
-			// Whether the committee calendar is publicly visible
+			// Whether the committee calendar is publicly visible. Optional, default false.
+			// On update, an omitted value resets it to false.
 			Public bool `form:"public" json:"public" xml:"public"`
 		}{
 			Public: p.Calendar.Public,
@@ -4807,7 +5162,8 @@ func NewCreateCommitteeCommitteeFullWithReadonlyAttributesCreated(body *CreateCo
 	}
 	if body.Calendar != nil {
 		v.Calendar = &struct {
-			// Whether the committee calendar is publicly visible
+			// Whether the committee calendar is publicly visible. Optional, default false.
+			// On update, an omitted value resets it to false.
 			Public bool
 		}{}
 		if body.Calendar.Public != nil {
@@ -4980,7 +5336,8 @@ func NewGetCommitteeBaseResultOK(body *GetCommitteeBaseResponseBody, etag *strin
 	}
 	if body.Calendar != nil {
 		v.Calendar = &struct {
-			// Whether the committee calendar is publicly visible
+			// Whether the committee calendar is publicly visible. Optional, default false.
+			// On update, an omitted value resets it to false.
 			Public bool
 		}{}
 		if body.Calendar.Public != nil {
@@ -5114,7 +5471,8 @@ func NewUpdateCommitteeBaseCommitteeBaseWithReadonlyAttributesOK(body *UpdateCom
 	}
 	if body.Calendar != nil {
 		v.Calendar = &struct {
-			// Whether the committee calendar is publicly visible
+			// Whether the committee calendar is publicly visible. Optional, default false.
+			// On update, an omitted value resets it to false.
 			Public bool
 		}{}
 		if body.Calendar.Public != nil {

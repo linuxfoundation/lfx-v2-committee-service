@@ -23,7 +23,11 @@ var _ = dsl.Service("committee-service", func() {
 	// Base committee endpoints
 	// used by public users, readers, and writers.
 	dsl.Method("create-committee", func() {
-		dsl.Description("Create Committee")
+		dsl.Description("Create Committee. " +
+			"Required: name, category and project_uid (the project must exist). Every other field is optional: an omitted field is stored as unset or as its schema default (enable_voting, sso_group_enabled, requires_review, public, business_email_required, show_meeting_attendees and members_can_view_social_listening default to false, join_mode to invite_only, member_visibility to hidden), and JSON null is treated exactly like an omitted field. " +
+			"A public committee with no display_name gets the name as its display name. Omitted writers, auditors and chat_webhook_url mean none. A charter with an empty url stores no charter. " +
+			"Server-managed and not accepted on create: uid, created_at, sso_group_name, total_members, total_voting_repos, has_mailing_list and the review fields (last_reviewed_at, last_reviewed_by, which are recorded through the record-committee-review action). A key that is not in the payload is ignored. " +
+			"See the update-committee-base and update-committee-settings descriptions for what each field does on update.")
 
 		dsl.Security(JWTAuth)
 
@@ -107,6 +111,22 @@ var _ = dsl.Service("committee-service", func() {
 		dsl.Description("Update Committee. " +
 			"Update semantics (PUT): full replace of the committee base fields: an omitted optional field is cleared, not kept, except for fields that reset to their schema default (join_mode resets to invite_only) and for a public committee's omitted or empty display_name, which keeps a stored distinct alias and otherwise defaults to the name. " +
 			"The server preserves uid, created_at, the computed total_members, total_voting_repos and has_mailing_list, the SSO group name unless the name or SSO/public state changes, and an omitted charter (a charter is changed only by sending a different url). " +
+			"JSON null is treated exactly like an omitted field for every field below (a null for a required field is rejected with 400, and a null for a field with a default gets the default). A key that is not in the payload, including the read-only fields listed below, is ignored, not rejected. " +
+			"Per-field contract for PUT /committees/{uid}:\n\n" +
+			"| Field | Class | When omitted (or null) | How to clear or reset |\n" +
+			"|---|---|---|---|\n" +
+			"| name | Required | 400 | The key must be present. An empty string passes validation and is stored, so do not rely on it to clear the name. |\n" +
+			"| category, project_uid | Required | 400 | Not clearable: an empty string is rejected with 400 (category enum, project_uid UUID). project_uid may be changed to another existing project. |\n" +
+			"| description | Cleared when omitted | stored as an empty string | Send \"\" (same result). |\n" +
+			"| website, repository, mailing_list, parent_uid | Cleared when omitted | cleared | Omit them: an empty string is rejected with 400 (URL, email and UUID validation). |\n" +
+			"| chat_channel | Cleared when omitted | cleared | Omit it, or send \"\" (same result). |\n" +
+			"| enable_voting, sso_group_enabled, requires_review, public | Reset to default when omitted | false | Send false. |\n" +
+			"| join_mode | Reset to default when omitted | invite_only | Send another value; an empty string is rejected with 400. |\n" +
+			"| calendar | Reset when omitted | calendar.public becomes false (so does an omitted calendar.public) | Send {\"public\": false}. |\n" +
+			"| display_name | Conditionally cleared | public committee: keeps a stored display name that differs from the stored name, otherwise defaults to the submitted name (an empty string behaves the same); non-public committee: cleared | Non-public: omit it or send \"\". Public: not clearable, it falls back to the name. |\n" +
+			"| scope, deliverables, key_dates, external_sources | Cleared when omitted | cleared | Omit them or send []. |\n" +
+			"| charter | Preserved when omitted | the stored charter is kept | Send {\"url\": \"\"} to clear it: the charter record is kept with an empty url rather than removed, and the clear is stamped (version, updated_at, updated_by). A url equal to the stored one changes nothing. An empty charter object is rejected with 400. |\n" +
+			"| uid (path), created_at, project_name, project_slug, sso_group_name, total_members, total_voting_repos, has_mailing_list | Read-only | ignored if sent; the server keeps or recomputes them | Not writable. |\n\n" +
 			"If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). " +
 			"Missing If-Match returns 400 here, not 428. " +
 			"See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md")
@@ -227,6 +247,17 @@ var _ = dsl.Service("committee-service", func() {
 		dsl.Description("Update Committee Settings. " +
 			"Update semantics (PUT): replacement of the settings fields, except that today an omitted writers, auditors, chat_webhook_url or review pair (last_reviewed_at and last_reviewed_by) keeps its stored value, so those fields merge rather than replace (an explicit empty list clears writers or auditors and an empty string clears chat_webhook_url). The review fields are not independent: a value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (any other caller gets 403), and the importer must send both last_reviewed_at (RFC3339) and last_reviewed_by (an LF username), otherwise 400. The importer clears the pair by sending last_reviewed_by as an empty string with last_reviewed_at omitted, which clears both. Echoing the stored values unchanged is allowed for any caller. Reviews are recorded through the record-committee-review action. For writers and auditors that include an email, the username is always replaced by the one resolved from that email, and is cleared when the email resolves to no user, even if the request echoes the stored username; stored read-only fields (such as name and avatar) are carried over only for entries that still match a stored writer or auditor by username, or by email when no username remains. " +
 			"The server also preserves uid and created_at. " +
+			"JSON null is treated exactly like an omitted field for every field below (a null for business_email_required is rejected with 400, and a null for a field with a default gets the default). A key that is not in the payload, including the read-only fields listed below, is ignored, not rejected. " +
+			"Per-field contract for PUT /committees/{uid}/settings:\n\n" +
+			"| Field | Class | When omitted (or null) | How to clear or reset |\n" +
+			"|---|---|---|---|\n" +
+			"| business_email_required | Required | 400 | Send false. |\n" +
+			"| member_visibility | Reset to default when omitted | hidden | Send hidden. |\n" +
+			"| show_meeting_attendees, members_can_view_social_listening | Reset to default when omitted | false | Send false. |\n" +
+			"| writers, auditors | Preserved when omitted | the stored list is kept | Send []. A non-empty list replaces the stored list. |\n" +
+			"| chat_webhook_url | Preserved when omitted (write-only: never returned, so a GET then PUT round trip sends none and keeps it) | the stored URL is kept | Send \"\". |\n" +
+			"| last_reviewed_at, last_reviewed_by | Preserved when omitted; changes are restricted (see the review rules above) | the stored pair is kept | Only the review-import principal can clear: last_reviewed_by \"\" with last_reviewed_at omitted. |\n" +
+			"| uid (path), created_at, updated_at, has_chat_webhook | Read-only | ignored if sent; the server keeps or recomputes them | Not writable. |\n\n" +
 			"If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). " +
 			"Missing If-Match returns 400 here, not 428. " +
 			"See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md")

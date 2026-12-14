@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -172,4 +173,94 @@ func TestRequestDecoder_BulkCreateCommitteeMembers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRequestDecoder_UpdateNullIsOmitted pins the update contract documented in the Goa design:
+// JSON null decodes exactly like an omitted field (so preserve-when-omitted fields keep the stored
+// value and defaulted fields get their default), null for a required field is rejected, and keys
+// outside the payload, such as read-only fields, are ignored rather than rejected.
+func TestRequestDecoder_UpdateNullIsOmitted(t *testing.T) {
+	decode := func(t *testing.T, body string, v any) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPut, "/committees/x", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		if err := requestDecoder(r).Decode(v); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+	}
+
+	t.Run("settings", func(t *testing.T) {
+		var nulls, omitted committeeservicesvr.UpdateCommitteeSettingsRequestBody
+		decode(t, `{"business_email_required":true,"member_visibility":null,"show_meeting_attendees":null,"members_can_view_social_listening":null,"last_reviewed_at":null,"last_reviewed_by":null,"chat_webhook_url":null,"writers":null,"auditors":null,"has_chat_webhook":true,"created_at":"x"}`, &nulls)
+		decode(t, `{"business_email_required":true}`, &omitted)
+		if err := committeeservicesvr.ValidateUpdateCommitteeSettingsRequestBody(&nulls); err != nil {
+			t.Fatalf("null optional fields and read-only keys must validate: %v", err)
+		}
+		pn := committeeservicesvr.NewUpdateCommitteeSettingsPayload(&nulls, "u", nil, nil, nil, false)
+		po := committeeservicesvr.NewUpdateCommitteeSettingsPayload(&omitted, "u", nil, nil, nil, false)
+		if !reflect.DeepEqual(pn, po) {
+			t.Fatalf("null payload differs from omitted payload:\n null=%+v\n omit=%+v", pn, po)
+		}
+		if pn.Writers != nil || pn.Auditors != nil || pn.ChatWebhookURL != nil || pn.LastReviewedAt != nil || pn.LastReviewedBy != nil {
+			t.Fatalf("null must leave preserve-when-omitted fields nil: %+v", pn)
+		}
+		if pn.MemberVisibility != "hidden" || pn.ShowMeetingAttendees || pn.MembersCanViewSocialListening {
+			t.Fatalf("null must give the schema defaults: %+v", pn)
+		}
+
+		var nullRequired committeeservicesvr.UpdateCommitteeSettingsRequestBody
+		decode(t, `{"business_email_required":null}`, &nullRequired)
+		if err := committeeservicesvr.ValidateUpdateCommitteeSettingsRequestBody(&nullRequired); err == nil {
+			t.Fatal("null business_email_required must be rejected as missing")
+		}
+
+		var empty committeeservicesvr.UpdateCommitteeSettingsRequestBody
+		decode(t, `{"business_email_required":false,"writers":[],"auditors":[],"chat_webhook_url":""}`, &empty)
+		pe := committeeservicesvr.NewUpdateCommitteeSettingsPayload(&empty, "u", nil, nil, nil, false)
+		if pe.Writers == nil || pe.Auditors == nil || pe.ChatWebhookURL == nil || *pe.ChatWebhookURL != "" {
+			t.Fatalf("explicit empty values must stay distinguishable from omitted: %+v", pe)
+		}
+	})
+
+	t.Run("base", func(t *testing.T) {
+		const required = `"project_uid":"7cad5a8d-19d0-41a4-81a6-043453daf9ee","name":"Example Committee","category":"Other"`
+		var nulls, omitted committeeservicesvr.UpdateCommitteeBaseRequestBody
+		decode(t, `{`+required+`,"description":null,"website":null,"mailing_list":null,"chat_channel":null,"enable_voting":null,"sso_group_enabled":null,"requires_review":null,"public":null,"calendar":null,"display_name":null,"parent_uid":null,"join_mode":null,"repository":null,"scope":null,"deliverables":null,"key_dates":null,"external_sources":null,"charter":null,"total_members":5,"sso_group_name":"x"}`, &nulls)
+		decode(t, `{`+required+`}`, &omitted)
+		if err := committeeservicesvr.ValidateUpdateCommitteeBaseRequestBody(&nulls); err != nil {
+			t.Fatalf("null optional fields and read-only keys must validate: %v", err)
+		}
+		pn := committeeservicesvr.NewUpdateCommitteeBasePayload(&nulls, "u", nil, nil, nil, false)
+		po := committeeservicesvr.NewUpdateCommitteeBasePayload(&omitted, "u", nil, nil, nil, false)
+		if !reflect.DeepEqual(pn, po) {
+			t.Fatalf("null payload differs from omitted payload:\n null=%+v\n omit=%+v", pn, po)
+		}
+		if pn.Charter != nil || pn.JoinMode != "invite_only" {
+			t.Fatalf("null charter must stay nil (preserve) and null join_mode must default: %+v", pn)
+		}
+
+		const projectUID = `"project_uid":"7cad5a8d-19d0-41a4-81a6-043453daf9ee"`
+		for name, body := range map[string]string{
+			"project_uid": `{"project_uid":null,"name":"Example Committee","category":"Other"}`,
+			"name":        `{` + projectUID + `,"name":null,"category":"Other"}`,
+			"category":    `{` + projectUID + `,"name":"Example Committee","category":null}`,
+			"all three":   `{"project_uid":null,"name":null,"category":null}`,
+		} {
+			t.Run("null required "+name, func(t *testing.T) {
+				var nullRequired committeeservicesvr.UpdateCommitteeBaseRequestBody
+				decode(t, body, &nullRequired)
+				if err := committeeservicesvr.ValidateUpdateCommitteeBaseRequestBody(&nullRequired); err == nil {
+					t.Fatalf("null %s must be rejected as missing", name)
+				}
+			})
+		}
+
+		for _, field := range []string{`"website":""`, `"repository":""`, `"mailing_list":""`, `"parent_uid":""`, `"join_mode":""`, `"charter":{}`} {
+			var body committeeservicesvr.UpdateCommitteeBaseRequestBody
+			decode(t, `{`+required+`,`+field+`}`, &body)
+			if err := committeeservicesvr.ValidateUpdateCommitteeBaseRequestBody(&body); err == nil {
+				t.Errorf("%s must be rejected", field)
+			}
+		}
+	})
 }

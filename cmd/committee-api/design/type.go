@@ -149,7 +149,7 @@ func CommitteeUIDAttribute() {
 
 // ProjectUIDAttribute is the DSL attribute for project UID.
 func ProjectUIDAttribute() {
-	dsl.Attribute("project_uid", dsl.String, "Project UID this committee belongs to -- v2 uid, not related to v1 id directly", func() {
+	dsl.Attribute("project_uid", dsl.String, "Project UID this committee belongs to -- v2 uid, not related to v1 id directly. In committee create and update payloads: required; the project must exist, and on update it may be changed.", func() {
 		// Read-only attribute
 		dsl.Example("7cad5a8d-19d0-41a4-81a6-043453daf9ee")
 		dsl.Format(dsl.FormatUUID)
@@ -173,7 +173,7 @@ func ProjectSlugAttribute() {
 
 // NameAttribute is the DSL attribute for committee name.
 func NameAttribute() {
-	dsl.Attribute("name", dsl.String, "The name of the committee", func() {
+	dsl.Attribute("name", dsl.String, "The name of the committee. Required on create and update (the key must be present; an empty string passes validation and is stored).", func() {
 		dsl.MaxLength(100)
 		dsl.Example("Technical Steering Committee")
 	})
@@ -181,7 +181,7 @@ func NameAttribute() {
 
 // CategoryAttribute is the DSL attribute for committee category.
 func CategoryAttribute() {
-	dsl.Attribute("category", dsl.String, "The category of the committee", func() {
+	dsl.Attribute("category", dsl.String, "The category of the committee. Required on create and update.", func() {
 		dsl.Enum(
 			"Ambassador",
 			"Board",
@@ -211,7 +211,7 @@ func CategoryAttribute() {
 
 // DescriptionAttribute is the DSL attribute for committee description.
 func DescriptionAttribute() {
-	dsl.Attribute("description", dsl.String, "The description of the committee", func() {
+	dsl.Attribute("description", dsl.String, "The description of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (stored as an empty string; sending \"\" is equivalent).", func() {
 		dsl.MaxLength(2000)
 		dsl.Example("Main technical oversight committee for the project")
 	})
@@ -230,7 +230,7 @@ const slackWebhookURLPattern = `^$|^https://hooks\.slack\.com/[^\s]*$`
 
 // WebsiteAttribute is the DSL attribute for committee website.
 func WebsiteAttribute() {
-	dsl.Attribute("website", dsl.String, "The website URL of the committee", func() {
+	dsl.Attribute("website", dsl.String, "The website URL of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).", func() {
 		dsl.Format(dsl.FormatURI)
 		dsl.Pattern(urlPattern)
 		dsl.Example("https://committee.example.org")
@@ -239,7 +239,7 @@ func WebsiteAttribute() {
 
 // RepositoryAttribute is the DSL attribute for committee repository URL.
 func RepositoryAttribute() {
-	dsl.Attribute("repository", dsl.String, "The URL of the committee's code repository", func() {
+	dsl.Attribute("repository", dsl.String, "The URL of the committee's code repository. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).", func() {
 		dsl.Format(dsl.FormatURI)
 		dsl.Pattern(urlPattern)
 		dsl.Example("https://github.com/example/repo")
@@ -248,7 +248,7 @@ func RepositoryAttribute() {
 
 // ScopeAttribute is the DSL attribute for committee scope bullet points.
 func ScopeAttribute() {
-	dsl.Attribute("scope", dsl.ArrayOf(dsl.String), "The scope of the committee, as a list of bullet points", func() {
+	dsl.Attribute("scope", dsl.ArrayOf(dsl.String), "The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).", func() {
 		dsl.MaxLength(50)
 		dsl.Elem(func() {
 			dsl.MaxLength(500)
@@ -259,7 +259,7 @@ func ScopeAttribute() {
 
 // DeliverablesAttribute is the DSL attribute for committee deliverables bullet points.
 func DeliverablesAttribute() {
-	dsl.Attribute("deliverables", dsl.ArrayOf(dsl.String), "The deliverables of the committee, as a list of bullet points", func() {
+	dsl.Attribute("deliverables", dsl.ArrayOf(dsl.String), "The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).", func() {
 		dsl.MaxLength(50)
 		dsl.Elem(func() {
 			dsl.MaxLength(500)
@@ -287,7 +287,7 @@ var KeyDateType = dsl.Type("key-date", func() {
 
 // KeyDatesAttribute is the DSL attribute for a committee's key-dates timeline.
 func KeyDatesAttribute() {
-	dsl.Attribute("key_dates", dsl.ArrayOf(KeyDateType), "Timeline of important dates for the committee", func() {
+	dsl.Attribute("key_dates", dsl.ArrayOf(KeyDateType), "Timeline of important dates for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).", func() {
 		dsl.MaxLength(50)
 		dsl.Example([]map[string]interface{}{
 			{"date": "2026-04", "label": "Charter renewal"},
@@ -344,7 +344,7 @@ func CharterAttribute() {
 
 // CharterWriteAttribute is the DSL attribute for a committee's charter, payload side.
 func CharterWriteAttribute() {
-	dsl.Attribute("charter", CharterWriteType, "The committee's charter")
+	dsl.Attribute("charter", CharterWriteType, "The committee's charter. Optional. On create, omit it for no charter (an object with url \"\" also stores none). On update, omit it or send null to preserve the stored charter; send {\"url\": \"\"} to clear it: the charter record is kept with an empty url rather than removed, and the clear is stamped like any other change. A url equal to the stored one changes nothing; a different url sets or clears the charter and is stamped (version, updated_at, updated_by). An empty object is rejected with 400.")
 }
 
 // ExternalSourceType is the DSL type for a single external source linked to a committee.
@@ -389,7 +389,7 @@ var ExternalSourceType = dsl.Type("external-source", func() {
 
 // ExternalSourcesAttribute is the DSL attribute for a committee's linked external sources.
 func ExternalSourcesAttribute() {
-	dsl.Attribute("external_sources", dsl.ArrayOf(ExternalSourceType), "External source-labeled entities linked to this committee (e.g. OCG groups or events)", func() {
+	dsl.Attribute("external_sources", dsl.ArrayOf(ExternalSourceType), "External source-labeled entities linked to this committee (e.g. OCG groups or events). Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).", func() {
 		dsl.MaxLength(50)
 		dsl.Example([]map[string]interface{}{
 			{
@@ -404,7 +404,7 @@ func ExternalSourcesAttribute() {
 
 // EnableVotingAttribute is the DSL attribute for enabling voting.
 func EnableVotingAttribute() {
-	dsl.Attribute("enable_voting", dsl.Boolean, "Whether voting is enabled for this committee", func() {
+	dsl.Attribute("enable_voting", dsl.Boolean, "Whether voting is enabled for this committee. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.", func() {
 		dsl.Default(false)
 		dsl.Example(true)
 	})
@@ -412,7 +412,7 @@ func EnableVotingAttribute() {
 
 // BusinessEmailRequiredAttribute is the DSL attribute for business email requirement.
 func BusinessEmailRequiredAttribute() {
-	dsl.Attribute("business_email_required", dsl.Boolean, "Whether business email is required for committee members", func() {
+	dsl.Attribute("business_email_required", dsl.Boolean, "Whether business email is required for committee members. Required on settings update (a null or missing value is rejected with 400); optional on create, default false.", func() {
 		dsl.Default(false)
 		dsl.Example(false)
 	})
@@ -420,7 +420,7 @@ func BusinessEmailRequiredAttribute() {
 
 // SSOGroupEnabledAttribute is the DSL attribute for SSO group enablement.
 func SSOGroupEnabledAttribute() {
-	dsl.Attribute("sso_group_enabled", dsl.Boolean, "Whether SSO group integration is enabled", func() {
+	dsl.Attribute("sso_group_enabled", dsl.Boolean, "Whether SSO group integration is enabled. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.", func() {
 		dsl.Default(false)
 		dsl.Example(true)
 	})
@@ -428,14 +428,14 @@ func SSOGroupEnabledAttribute() {
 
 // SSOGroupNameAttribute is the DSL attribute for SSO group name.
 func SSOGroupNameAttribute() {
-	dsl.Attribute("sso_group_name", dsl.String, "The name of the SSO group - read-only", func() {
+	dsl.Attribute("sso_group_name", dsl.String, "The name of the SSO group - read-only: server-generated and ignored if sent. On update it is kept unless the committee name changes (or SSO or public is newly enabled on a committee with no stored name) while sso_group_enabled or public is true, in which case a new name is generated.", func() {
 		dsl.Example("lfx-committee-group")
 	})
 }
 
 // RequiresReviewAttribute is the DSL attribute for committee review requirement.
 func RequiresReviewAttribute() {
-	dsl.Attribute("requires_review", dsl.Boolean, "Whether this committee is expected to be reviewed", func() {
+	dsl.Attribute("requires_review", dsl.Boolean, "Whether this committee is expected to be reviewed. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.", func() {
 		dsl.Default(false)
 		dsl.Example(true)
 	})
@@ -443,7 +443,7 @@ func RequiresReviewAttribute() {
 
 // PublicAttribute is the DSL attribute for public visibility.
 func PublicAttribute() {
-	dsl.Attribute("public", dsl.Boolean, "General committee visibility/access permissions", func() {
+	dsl.Attribute("public", dsl.Boolean, "General committee visibility/access permissions. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it. A public committee with no display_name gets the name as its display name.", func() {
 		dsl.Default(false)
 		dsl.Example(true)
 	})
@@ -452,14 +452,14 @@ func PublicAttribute() {
 // CalendarAttribute is the DSL attribute for calendar settings.
 func CalendarAttribute() {
 	dsl.Attribute("calendar", func() {
-		dsl.Description("Settings related to the committee calendar")
+		dsl.Description("Settings related to the committee calendar. Optional. On update (PUT is a full replace), omit or send null to reset calendar.public to false.")
 		CalendarPublicAttribute()
 	})
 }
 
 // CalendarPublicAttribute is the DSL attribute for calendar public visibility.
 func CalendarPublicAttribute() {
-	dsl.Attribute("public", dsl.Boolean, "Whether the committee calendar is publicly visible", func() {
+	dsl.Attribute("public", dsl.Boolean, "Whether the committee calendar is publicly visible. Optional, default false. On update, an omitted value resets it to false.", func() {
 		dsl.Default(false)
 		dsl.Example(true)
 	})
@@ -467,7 +467,7 @@ func CalendarPublicAttribute() {
 
 // LastReviewedAtAttribute is the DSL attribute for last review timestamp.
 func LastReviewedAtAttribute() {
-	dsl.Attribute("last_reviewed_at", dsl.String, "The timestamp when the committee was last reviewed in RFC3339 format", func() {
+	dsl.Attribute("last_reviewed_at", dsl.String, "The timestamp when the committee was last reviewed in RFC3339 format. Optional. Not part of the create payload. On settings update, omit or send null to preserve the stored value; an empty string is rejected with 400. A value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (otherwise 403); the importer must send it together with last_reviewed_by. Humans record a review through POST /committees/{uid}/review.", func() {
 		dsl.Format(dsl.FormatDateTime)
 		dsl.Example("2025-08-04T09:00:00Z")
 	})
@@ -475,14 +475,14 @@ func LastReviewedAtAttribute() {
 
 // LastReviewedByAttribute is the DSL attribute for last review user.
 func LastReviewedByAttribute() {
-	dsl.Attribute("last_reviewed_by", dsl.String, "The LF username of the user who last reviewed this committee", func() {
+	dsl.Attribute("last_reviewed_by", dsl.String, "The LF username of the user who last reviewed this committee. Optional. Not part of the create payload. On settings update, omit or send null to preserve the stored value; a value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (otherwise 403). That importer clears the pair by sending an empty string here with last_reviewed_at omitted.", func() {
 		dsl.Example("user_id_12345")
 	})
 }
 
 // DisplayNameAttribute is the DSL attribute for display name.
 func DisplayNameAttribute() {
-	dsl.Attribute("display_name", dsl.String, "The display name of the committee", func() {
+	dsl.Attribute("display_name", dsl.String, "The display name of the committee. Optional. On create and update, when public is true an omitted or empty value defaults to the name; on update it first keeps a stored display name that differs from the stored name. When public is false, omit it (or send \"\") to leave it empty; on update that clears the stored value.", func() {
 		dsl.MaxLength(100)
 		dsl.Example("TSC Committee Calendar")
 	})
@@ -490,7 +490,7 @@ func DisplayNameAttribute() {
 
 // ParentCommitteeUIDAttribute is the DSL attribute for parent committee UID.
 func ParentCommitteeUIDAttribute() {
-	dsl.Attribute("parent_uid", dsl.String, "The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none", func() {
+	dsl.Attribute("parent_uid", dsl.String, "The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).", func() {
 		dsl.Format(dsl.FormatUUID)
 		dsl.Example("90b147f2-7cdd-157a-a2f4-9d4a567123fc")
 	})
@@ -563,7 +563,7 @@ func ResourceAuditUserAttributes() {
 
 // WritersAttribute is the DSL attribute for committee writers.
 func WritersAttribute() {
-	dsl.Attribute("writers", dsl.ArrayOf(CommitteeUserType), "Users who can edit/modify this committee", func() {
+	dsl.Attribute("writers", dsl.ArrayOf(CommitteeUserType), "Users who can edit/modify this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.", func() {
 		dsl.Example([]map[string]interface{}{
 			{"avatar": "https://example.com/avatar.png", "email": "alice@example.com", "name": "Alice Johnson", "username": "manager_user_id1"},
 		})
@@ -659,7 +659,7 @@ func LastAuditedTimeAttribute() {
 
 // AuditorsAttribute is the DSL attribute for committee auditors.
 func AuditorsAttribute() {
-	dsl.Attribute("auditors", dsl.ArrayOf(CommitteeUserType), "Users who can audit this committee", func() {
+	dsl.Attribute("auditors", dsl.ArrayOf(CommitteeUserType), "Users who can audit this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.", func() {
 		dsl.Example([]map[string]interface{}{
 			{"avatar": "https://example.com/avatar.png", "email": "john@example.com", "name": "John Doe", "username": "auditor_user_id1"},
 		})
@@ -1189,7 +1189,7 @@ func OrganizationIDAttribute() {
 
 // MemberVisibilityAttribute is the DSL attribute for the member visibility setting
 func MemberVisibilityAttribute() {
-	dsl.Attribute("member_visibility", dsl.String, "Dertermines the visibility level of members profiles to other members of the same committee", func() {
+	dsl.Attribute("member_visibility", dsl.String, "Dertermines the visibility level of members profiles to other members of the same committee. Optional, default hidden. On update (PUT is a full replace), omit or send null to reset the stored value to hidden, not to keep it.", func() {
 		dsl.Enum("hidden", "basic_profile")
 		dsl.Default("hidden")
 		dsl.Example("hidden")
@@ -1198,7 +1198,7 @@ func MemberVisibilityAttribute() {
 
 // ShowMeetingAttendeesAttribute is the DSL attribute for the default meeting attendees visibility setting.
 func ShowMeetingAttendeesAttribute() {
-	dsl.Attribute("show_meeting_attendees", dsl.Boolean, "Determines the default show_meeting_attendees setting on meetings this committee is connected to", func() {
+	dsl.Attribute("show_meeting_attendees", dsl.Boolean, "Determines the default show_meeting_attendees setting on meetings this committee is connected to. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.", func() {
 		dsl.Default(false)
 		dsl.Example(false)
 	})
@@ -1206,7 +1206,7 @@ func ShowMeetingAttendeesAttribute() {
 
 // MembersCanViewSocialListeningAttribute is the DSL attribute for the group's Social Listening access setting.
 func MembersCanViewSocialListeningAttribute() {
-	dsl.Attribute("members_can_view_social_listening", dsl.Boolean, "When true, members of this committee can view Social Listening for the committee's foundation", func() {
+	dsl.Attribute("members_can_view_social_listening", dsl.Boolean, "When true, members of this committee can view Social Listening for the committee's foundation. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.", func() {
 		dsl.Default(false)
 		dsl.Example(false)
 	})
@@ -1214,7 +1214,7 @@ func MembersCanViewSocialListeningAttribute() {
 
 // JoinModeAttribute is the DSL attribute for committee join mode.
 func JoinModeAttribute() {
-	dsl.Attribute("join_mode", dsl.String, "How new members can join this committee", func() {
+	dsl.Attribute("join_mode", dsl.String, "How new members can join this committee. Optional, default invite_only. On update (PUT is a full replace), omit or send null to reset the stored value to invite_only, not to keep it.", func() {
 		dsl.Enum("open", "invite_only", "application", "closed")
 		dsl.Default("invite_only")
 		dsl.Example("open")
@@ -1223,7 +1223,7 @@ func JoinModeAttribute() {
 
 // MailingListAttribute is the DSL attribute for committee mailing list email.
 func MailingListAttribute() {
-	dsl.Attribute("mailing_list", dsl.String, "The mailing list email address for the committee", func() {
+	dsl.Attribute("mailing_list", dsl.String, "The mailing list email address for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).", func() {
 		dsl.Format(dsl.FormatEmail)
 		dsl.Example("tsc@lists.example.org")
 	})
@@ -1239,7 +1239,7 @@ func HasMailingListAttribute() {
 
 // ChatChannelAttribute is the DSL attribute for committee chat channel.
 func ChatChannelAttribute() {
-	dsl.Attribute("chat_channel", dsl.String, "The chat channel URL or identifier for the committee", func() {
+	dsl.Attribute("chat_channel", dsl.String, "The chat channel URL or identifier for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is stored but never returned, so it is equivalent).", func() {
 		dsl.MaxLength(500)
 		dsl.Example("https://slack.example.org/channels/tsc")
 	})
@@ -1263,9 +1263,9 @@ func HasChatWebhookAttribute() {
 // are not supported and URLs pointing to other hosts are rejected at both write and send time.
 func ChatWebhookURLAttribute() {
 	dsl.Attribute("chat_webhook_url", dsl.String, "Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. "+
-		"Write-only: never returned from GET. "+
+		"Optional and write-only: never returned from GET (has_chat_webhook reports whether one is set). "+
 		"Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. "+
-		"Send an empty string to clear a previously stored value; omit the field (or send null) to preserve the existing value.", func() {
+		"On create, omit for none. On settings update, omit the field (or send null) to preserve the stored value, and send an empty string to clear it.", func() {
 		dsl.Pattern(slackWebhookURLPattern)
 		dsl.MaxLength(500)
 	})
