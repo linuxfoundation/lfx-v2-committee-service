@@ -17,7 +17,7 @@ paths:
             tags:
                 - committee-service
             summary: create-committee committee-service
-            description: Create Committee
+            description: 'Create Committee. Required: name, category and project_uid (the project must exist). Every other field is optional: an omitted field is stored as unset or as its schema default (enable_voting, sso_group_enabled, requires_review, public, business_email_required, show_meeting_attendees and members_can_view_social_listening default to false, join_mode to invite_only, member_visibility to hidden), and JSON null is treated exactly like an omitted field. A public committee with no display_name gets the name as its display name. Omitted writers, auditors and chat_webhook_url mean none. A charter with an empty url stores no charter. Server-managed and not accepted on create: uid, created_at, sso_group_name, total_members, total_voting_repos, has_mailing_list and the review fields (last_reviewed_at, last_reviewed_by, which are recorded through the record-committee-review action). A key that is not in the payload is ignored. See the update-committee-base and update-committee-settings descriptions for what each field does on update.'
             operationId: committee-service#create-committee
             parameters:
                 - name: v
@@ -147,7 +147,24 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-base committee-service
-            description: 'Update Committee. Update semantics (PUT): full replace of the committee base fields: an omitted optional field is cleared, not kept, except for fields that reset to their schema default (join_mode resets to invite_only) and for a public committee''s omitted or empty display_name, which keeps a stored distinct alias and otherwise defaults to the name. The server preserves uid, created_at, the computed total_members, total_voting_repos and has_mailing_list, the SSO group name unless the name or SSO/public state changes, and an omitted charter (a charter is changed only by sending a different url). If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
+            description: |-
+                Update Committee. Update semantics (PUT): full replace of the committee base fields: an omitted optional field is cleared, not kept, except for fields that reset to their schema default (join_mode resets to invite_only) and for a public committee's omitted or empty display_name, which keeps a stored distinct alias and otherwise defaults to the name. The server preserves uid, created_at, the computed total_members, total_voting_repos and has_mailing_list, the SSO group name unless the name or SSO/public state changes, and an omitted charter (a charter is changed only by sending a different url). JSON null is treated exactly like an omitted field for every field below (a null for a required field is rejected with 400, and a null for a field with a default gets the default). A key that is not in the payload, including the read-only fields listed below, is ignored, not rejected. Per-field contract for PUT /committees/{uid}:
+
+                | Field | Class | When omitted (or null) | How to clear or reset |
+                |---|---|---|---|
+                | name, category, project_uid | Required | 400 | Not clearable. project_uid may be changed to another existing project. |
+                | description | Cleared when omitted | stored as an empty string | Send "" (same result). |
+                | website, repository, mailing_list, parent_uid | Cleared when omitted | cleared | Omit them: an empty string is rejected with 400 (URL, email and UUID validation). |
+                | chat_channel | Cleared when omitted | cleared | Omit it, or send "" (same result). |
+                | enable_voting, sso_group_enabled, requires_review, public | Reset to default when omitted | false | Send false. |
+                | join_mode | Reset to default when omitted | invite_only | Send another value; an empty string is rejected with 400. |
+                | calendar | Reset when omitted | calendar.public becomes false (so does an omitted calendar.public) | Send {"public": false}. |
+                | display_name | Conditionally cleared | public committee: keeps a stored display name that differs from the stored name, otherwise defaults to the submitted name (an empty string behaves the same); non-public committee: cleared | Non-public: omit it or send "". Public: not clearable, it falls back to the name. |
+                | scope, deliverables, key_dates, external_sources | Cleared when omitted | cleared | Omit them or send []. |
+                | charter | Preserved when omitted | the stored charter is kept | Send {"url": ""} to clear it: the charter record is kept with an empty url rather than removed, and the clear is stamped (version, updated_at, updated_by). A url equal to the stored one changes nothing. An empty charter object is rejected with 400. |
+                | uid (path), created_at, project_name, project_slug, sso_group_name, total_members, total_voting_repos, has_mailing_list | Read-only | ignored if sent; the server keeps or recomputes them | Not writable. |
+
+                If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
             operationId: committee-service#update-committee-base
             parameters:
                 - name: v
@@ -2907,7 +2924,20 @@ paths:
             tags:
                 - committee-service
             summary: update-committee-settings committee-service
-            description: 'Update Committee Settings. Update semantics (PUT): replacement of the settings fields, except that today an omitted writers, auditors, chat_webhook_url or review pair (last_reviewed_at and last_reviewed_by) keeps its stored value, so those fields merge rather than replace (an explicit empty list clears writers or auditors and an empty string clears chat_webhook_url). The review fields are not independent: a value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (any other caller gets 403), and the importer must send both last_reviewed_at (RFC3339) and last_reviewed_by (an LF username), otherwise 400. The importer clears the pair by sending last_reviewed_by as an empty string with last_reviewed_at omitted, which clears both. Echoing the stored values unchanged is allowed for any caller. Reviews are recorded through the record-committee-review action. For writers and auditors that include an email, the username is always replaced by the one resolved from that email, and is cleared when the email resolves to no user, even if the request echoes the stored username; stored read-only fields (such as name and avatar) are carried over only for entries that still match a stored writer or auditor by username, or by email when no username remains. The server also preserves uid and created_at. If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md'
+            description: |-
+                Update Committee Settings. Update semantics (PUT): replacement of the settings fields, except that today an omitted writers, auditors, chat_webhook_url or review pair (last_reviewed_at and last_reviewed_by) keeps its stored value, so those fields merge rather than replace (an explicit empty list clears writers or auditors and an empty string clears chat_webhook_url). The review fields are not independent: a value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (any other caller gets 403), and the importer must send both last_reviewed_at (RFC3339) and last_reviewed_by (an LF username), otherwise 400. The importer clears the pair by sending last_reviewed_by as an empty string with last_reviewed_at omitted, which clears both. Echoing the stored values unchanged is allowed for any caller. Reviews are recorded through the record-committee-review action. For writers and auditors that include an email, the username is always replaced by the one resolved from that email, and is cleared when the email resolves to no user, even if the request echoes the stored username; stored read-only fields (such as name and avatar) are carried over only for entries that still match a stored writer or auditor by username, or by email when no username remains. The server also preserves uid and created_at. JSON null is treated exactly like an omitted field for every field below (a null for business_email_required is rejected with 400, and a null for a field with a default gets the default). A key that is not in the payload, including the read-only fields listed below, is ignored, not rejected. Per-field contract for PUT /committees/{uid}/settings:
+
+                | Field | Class | When omitted (or null) | How to clear or reset |
+                |---|---|---|---|
+                | business_email_required | Required | 400 | Send false. |
+                | member_visibility | Reset to default when omitted | hidden | Send hidden. |
+                | show_meeting_attendees, members_can_view_social_listening | Reset to default when omitted | false | Send false. |
+                | writers, auditors | Preserved when omitted | the stored list is kept | Send []. A non-empty list replaces the stored list. |
+                | chat_webhook_url | Preserved when omitted (write-only: never returned, so a GET then PUT round trip sends none and keeps it) | the stored URL is kept | Send "". |
+                | last_reviewed_at, last_reviewed_by | Preserved when omitted; changes are restricted (see the review rules above) | the stored pair is kept | Only the review-import principal can clear: last_reviewed_by "" with last_reviewed_at omitted. |
+                | uid (path), created_at, updated_at, has_chat_webhook | Read-only | ignored if sent; the server keeps or recomputes them | Not writable. |
+
+                If-Match is required in practice: the header is declared optional in the schema, but the handler rejects a missing or non-numeric value with 400, and a stale revision returns 409 (not 412). Missing If-Match returns 400 here, not 428. See https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
             operationId: committee-service#update-committee-settings
             parameters:
                 - name: v
@@ -3732,15 +3762,15 @@ definitions:
                 properties:
                     public:
                         type: boolean
-                        description: Whether the committee calendar is publicly visible
+                        description: Whether the committee calendar is publicly visible. Optional, default false. On update, an omitted value resets it to false.
                         default: false
                         example: true
-                description: Settings related to the committee calendar
+                description: Settings related to the committee calendar. Optional. On update (PUT is a full replace), omit or send null to reset calendar.public to false.
                 example:
                     public: true
             category:
                 type: string
-                description: The category of the committee
+                description: The category of the committee. Required on create and update.
                 example: Technical Steering Committee
                 enum:
                     - Ambassador
@@ -3768,7 +3798,7 @@ definitions:
                 $ref: '#/definitions/Charter'
             chat_channel:
                 type: string
-                description: The chat channel URL or identifier for the committee
+                description: The chat channel URL or identifier for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is stored but never returned, so it is equivalent).
                 example: https://slack.example.org/channels/tsc
                 maxLength: 500
             deliverables:
@@ -3777,31 +3807,31 @@ definitions:
                     type: string
                     example: ytw
                     maxLength: 500
-                description: The deliverables of the committee, as a list of bullet points
+                description: The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - Quarterly technical roadmap
                     - Annual governance review
                 maxItems: 50
             description:
                 type: string
-                description: The description of the committee
+                description: The description of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (stored as an empty string; sending "" is equivalent).
                 example: Main technical oversight committee for the project
                 maxLength: 2000
             display_name:
                 type: string
-                description: The display name of the committee
+                description: The display name of the committee. Optional. On create and update, when public is true an omitted or empty value defaults to the name; on update it first keeps a stored display name that differs from the stored name. When public is false, omit it (or send "") to leave it empty; on update that clears the stored value.
                 example: TSC Committee Calendar
                 maxLength: 100
             enable_voting:
                 type: boolean
-                description: Whether voting is enabled for this committee
+                description: Whether voting is enabled for this committee. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             external_sources:
                 type: array
                 items:
                     $ref: '#/definitions/ExternalSource'
-                description: External source-labeled entities linked to this committee (e.g. OCG groups or events)
+                description: External source-labeled entities linked to this committee (e.g. OCG groups or events). Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - entity_type: group
                       label: CNCF Meetup - San Francisco
@@ -3815,7 +3845,7 @@ definitions:
                 example: true
             join_mode:
                 type: string
-                description: How new members can join this committee
+                description: How new members can join this committee. Optional, default invite_only. On update (PUT is a full replace), omit or send null to reset the stored value to invite_only, not to keep it.
                 default: invite_only
                 example: open
                 enum:
@@ -3827,24 +3857,24 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/KeyDate'
-                description: Timeline of important dates for the committee
+                description: Timeline of important dates for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - date: 2026-04
                       label: Charter renewal
                 maxItems: 50
             mailing_list:
                 type: string
-                description: The mailing list email address for the committee
+                description: The mailing list email address for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: tsc@lists.example.org
                 format: email
             name:
                 type: string
-                description: The name of the committee
+                description: The name of the committee. Required on create and update.
                 example: Technical Steering Committee
                 maxLength: 100
             parent_uid:
                 type: string
-                description: The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none
+                description: The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: 90b147f2-7cdd-157a-a2f4-9d4a567123fc
                 format: uuid
             project_name:
@@ -3854,23 +3884,23 @@ definitions:
                 maxLength: 100
             project_uid:
                 type: string
-                description: Project UID this committee belongs to -- v2 uid, not related to v1 id directly
+                description: 'Project UID this committee belongs to -- v2 uid, not related to v1 id directly. In committee create and update payloads: required; the project must exist, and on update it may be changed.'
                 example: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                 format: uuid
             public:
                 type: boolean
-                description: General committee visibility/access permissions
+                description: General committee visibility/access permissions. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it. A public committee with no display_name gets the name as its display name.
                 default: false
                 example: true
             repository:
                 type: string
-                description: The URL of the committee's code repository
+                description: The URL of the committee's code repository. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: https://github.com/example/repo
                 format: uri
                 pattern: ^https?://[^\s/$.?#][^\s]*$
             requires_review:
                 type: boolean
-                description: Whether this committee is expected to be reviewed
+                description: Whether this committee is expected to be reviewed. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             scope:
@@ -3879,19 +3909,19 @@ definitions:
                     type: string
                     example: i8v
                     maxLength: 500
-                description: The scope of the committee, as a list of bullet points
+                description: The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - Define governance for the project
                     - Review and approve major architectural changes
                 maxItems: 50
             sso_group_enabled:
                 type: boolean
-                description: Whether SSO group integration is enabled
+                description: Whether SSO group integration is enabled. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             sso_group_name:
                 type: string
-                description: The name of the SSO group - read-only
+                description: 'The name of the SSO group - read-only: server-generated and ignored if sent. On update it is kept unless the committee name changes (or SSO or public is newly enabled on a committee with no stored name) while sso_group_enabled or public is true, in which case a new name is generated.'
                 example: lfx-committee-group
             total_members:
                 type: integer
@@ -3912,7 +3942,7 @@ definitions:
                 format: uuid
             website:
                 type: string
-                description: The website URL of the committee
+                description: The website URL of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: https://committee.example.org
                 format: uri
                 pattern: ^https?://[^\s/$.?#][^\s]*$
@@ -4048,7 +4078,7 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/CommitteeUser'
-                description: Users who can audit this committee
+                description: Users who can audit this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.
                 example:
                     - avatar: https://example.com/avatar.png
                       email: john@example.com
@@ -4056,7 +4086,7 @@ definitions:
                       username: auditor_user_id1
             business_email_required:
                 type: boolean
-                description: Whether business email is required for committee members
+                description: Whether business email is required for committee members. Required on settings update (a null or missing value is rejected with 400); optional on create, default false.
                 default: false
                 example: false
             calendar:
@@ -4064,15 +4094,15 @@ definitions:
                 properties:
                     public:
                         type: boolean
-                        description: Whether the committee calendar is publicly visible
+                        description: Whether the committee calendar is publicly visible. Optional, default false. On update, an omitted value resets it to false.
                         default: false
                         example: true
-                description: Settings related to the committee calendar
+                description: Settings related to the committee calendar. Optional. On update (PUT is a full replace), omit or send null to reset calendar.public to false.
                 example:
                     public: true
             category:
                 type: string
-                description: The category of the committee
+                description: The category of the committee. Required on create and update.
                 example: Technical Steering Committee
                 enum:
                     - Ambassador
@@ -4100,7 +4130,7 @@ definitions:
                 $ref: '#/definitions/Charter'
             chat_channel:
                 type: string
-                description: The chat channel URL or identifier for the committee
+                description: The chat channel URL or identifier for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is stored but never returned, so it is equivalent).
                 example: https://slack.example.org/channels/tsc
                 maxLength: 500
             deliverables:
@@ -4109,31 +4139,31 @@ definitions:
                     type: string
                     example: sd5
                     maxLength: 500
-                description: The deliverables of the committee, as a list of bullet points
+                description: The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - Quarterly technical roadmap
                     - Annual governance review
                 maxItems: 50
             description:
                 type: string
-                description: The description of the committee
+                description: The description of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (stored as an empty string; sending "" is equivalent).
                 example: Main technical oversight committee for the project
                 maxLength: 2000
             display_name:
                 type: string
-                description: The display name of the committee
+                description: The display name of the committee. Optional. On create and update, when public is true an omitted or empty value defaults to the name; on update it first keeps a stored display name that differs from the stored name. When public is false, omit it (or send "") to leave it empty; on update that clears the stored value.
                 example: TSC Committee Calendar
                 maxLength: 100
             enable_voting:
                 type: boolean
-                description: Whether voting is enabled for this committee
+                description: Whether voting is enabled for this committee. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             external_sources:
                 type: array
                 items:
                     $ref: '#/definitions/ExternalSource'
-                description: External source-labeled entities linked to this committee (e.g. OCG groups or events)
+                description: External source-labeled entities linked to this committee (e.g. OCG groups or events). Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - entity_type: group
                       label: CNCF Meetup - San Francisco
@@ -4147,7 +4177,7 @@ definitions:
                 example: true
             join_mode:
                 type: string
-                description: How new members can join this committee
+                description: How new members can join this committee. Optional, default invite_only. On update (PUT is a full replace), omit or send null to reset the stored value to invite_only, not to keep it.
                 default: invite_only
                 example: open
                 enum:
@@ -4159,28 +4189,28 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/KeyDate'
-                description: Timeline of important dates for the committee
+                description: Timeline of important dates for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - date: 2026-04
                       label: Charter renewal
                 maxItems: 50
             last_reviewed_at:
                 type: string
-                description: The timestamp when the committee was last reviewed in RFC3339 format
+                description: 'The timestamp when the committee was last reviewed in RFC3339 format. Optional. Not part of the create payload. On settings update, omit or send null to preserve the stored value; an empty string is rejected with 400. A value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (otherwise 403); the importer must send it together with last_reviewed_by. Humans record a review through POST /committees/{uid}/review.'
                 example: "2025-08-04T09:00:00Z"
                 format: date-time
             last_reviewed_by:
                 type: string
-                description: The LF username of the user who last reviewed this committee
+                description: 'The LF username of the user who last reviewed this committee. Optional. Not part of the create payload. On settings update, omit or send null to preserve the stored value; a value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (otherwise 403). That importer clears the pair by sending an empty string here with last_reviewed_at omitted.'
                 example: user_id_12345
             mailing_list:
                 type: string
-                description: The mailing list email address for the committee
+                description: The mailing list email address for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: tsc@lists.example.org
                 format: email
             member_visibility:
                 type: string
-                description: Dertermines the visibility level of members profiles to other members of the same committee
+                description: Dertermines the visibility level of members profiles to other members of the same committee. Optional, default hidden. On update (PUT is a full replace), omit or send null to reset the stored value to hidden, not to keep it.
                 default: hidden
                 example: hidden
                 enum:
@@ -4188,38 +4218,38 @@ definitions:
                     - basic_profile
             members_can_view_social_listening:
                 type: boolean
-                description: When true, members of this committee can view Social Listening for the committee's foundation
+                description: When true, members of this committee can view Social Listening for the committee's foundation. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: false
             name:
                 type: string
-                description: The name of the committee
+                description: The name of the committee. Required on create and update.
                 example: Technical Steering Committee
                 maxLength: 100
             parent_uid:
                 type: string
-                description: The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none
+                description: The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: 90b147f2-7cdd-157a-a2f4-9d4a567123fc
                 format: uuid
             project_uid:
                 type: string
-                description: Project UID this committee belongs to -- v2 uid, not related to v1 id directly
+                description: 'Project UID this committee belongs to -- v2 uid, not related to v1 id directly. In committee create and update payloads: required; the project must exist, and on update it may be changed.'
                 example: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                 format: uuid
             public:
                 type: boolean
-                description: General committee visibility/access permissions
+                description: General committee visibility/access permissions. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it. A public committee with no display_name gets the name as its display name.
                 default: false
                 example: true
             repository:
                 type: string
-                description: The URL of the committee's code repository
+                description: The URL of the committee's code repository. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: https://github.com/example/repo
                 format: uri
                 pattern: ^https?://[^\s/$.?#][^\s]*$
             requires_review:
                 type: boolean
-                description: Whether this committee is expected to be reviewed
+                description: Whether this committee is expected to be reviewed. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             scope:
@@ -4228,24 +4258,24 @@ definitions:
                     type: string
                     example: sfo
                     maxLength: 500
-                description: The scope of the committee, as a list of bullet points
+                description: The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - Define governance for the project
                     - Review and approve major architectural changes
                 maxItems: 50
             show_meeting_attendees:
                 type: boolean
-                description: Determines the default show_meeting_attendees setting on meetings this committee is connected to
+                description: Determines the default show_meeting_attendees setting on meetings this committee is connected to. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: false
             sso_group_enabled:
                 type: boolean
-                description: Whether SSO group integration is enabled
+                description: Whether SSO group integration is enabled. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             sso_group_name:
                 type: string
-                description: The name of the SSO group - read-only
+                description: 'The name of the SSO group - read-only: server-generated and ignored if sent. On update it is kept unless the committee name changes (or SSO or public is newly enabled on a committee with no stored name) while sso_group_enabled or public is true, in which case a new name is generated.'
                 example: lfx-committee-group
             total_members:
                 type: integer
@@ -4266,7 +4296,7 @@ definitions:
                 format: uuid
             website:
                 type: string
-                description: The website URL of the committee
+                description: The website URL of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: https://committee.example.org
                 format: uri
                 pattern: ^https?://[^\s/$.?#][^\s]*$
@@ -4274,7 +4304,7 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/CommitteeUser'
-                description: Users who can edit/modify this committee
+                description: Users who can edit/modify this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.
                 example:
                     - avatar: https://example.com/avatar.png
                       email: alice@example.com
@@ -5465,7 +5495,7 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/CommitteeUser'
-                description: Users who can audit this committee
+                description: Users who can audit this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.
                 example:
                     - avatar: https://example.com/avatar.png
                       email: john@example.com
@@ -5473,7 +5503,7 @@ definitions:
                       username: auditor_user_id1
             business_email_required:
                 type: boolean
-                description: Whether business email is required for committee members
+                description: Whether business email is required for committee members. Required on settings update (a null or missing value is rejected with 400); optional on create, default false.
                 default: false
                 example: false
             calendar:
@@ -5481,15 +5511,15 @@ definitions:
                 properties:
                     public:
                         type: boolean
-                        description: Whether the committee calendar is publicly visible
+                        description: Whether the committee calendar is publicly visible. Optional, default false. On update, an omitted value resets it to false.
                         default: false
                         example: true
-                description: Settings related to the committee calendar
+                description: Settings related to the committee calendar. Optional. On update (PUT is a full replace), omit or send null to reset calendar.public to false.
                 example:
                     public: true
             category:
                 type: string
-                description: The category of the committee
+                description: The category of the committee. Required on create and update.
                 example: Technical Steering Committee
                 enum:
                     - Ambassador
@@ -5517,12 +5547,12 @@ definitions:
                 $ref: '#/definitions/CharterWrite'
             chat_channel:
                 type: string
-                description: The chat channel URL or identifier for the committee
+                description: The chat channel URL or identifier for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is stored but never returned, so it is equivalent).
                 example: https://slack.example.org/channels/tsc
                 maxLength: 500
             chat_webhook_url:
                 type: string
-                description: 'Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. Write-only: never returned from GET. Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. Send an empty string to clear a previously stored value; omit the field (or send null) to preserve the existing value.'
+                description: 'Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. Optional and write-only: never returned from GET (has_chat_webhook reports whether one is set). Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. On create, omit for none. On settings update, omit the field (or send null) to preserve the stored value, and send an empty string to clear it.'
                 example: nrj
                 pattern: ^$|^https://hooks\.slack\.com/[^\s]*$
                 maxLength: 500
@@ -5532,31 +5562,31 @@ definitions:
                     type: string
                     example: szx
                     maxLength: 500
-                description: The deliverables of the committee, as a list of bullet points
+                description: The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - Quarterly technical roadmap
                     - Annual governance review
                 maxItems: 50
             description:
                 type: string
-                description: The description of the committee
+                description: The description of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (stored as an empty string; sending "" is equivalent).
                 example: Main technical oversight committee for the project
                 maxLength: 2000
             display_name:
                 type: string
-                description: The display name of the committee
+                description: The display name of the committee. Optional. On create and update, when public is true an omitted or empty value defaults to the name; on update it first keeps a stored display name that differs from the stored name. When public is false, omit it (or send "") to leave it empty; on update that clears the stored value.
                 example: TSC Committee Calendar
                 maxLength: 100
             enable_voting:
                 type: boolean
-                description: Whether voting is enabled for this committee
+                description: Whether voting is enabled for this committee. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             external_sources:
                 type: array
                 items:
                     $ref: '#/definitions/ExternalSource'
-                description: External source-labeled entities linked to this committee (e.g. OCG groups or events)
+                description: External source-labeled entities linked to this committee (e.g. OCG groups or events). Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - entity_type: group
                       label: CNCF Meetup - San Francisco
@@ -5565,7 +5595,7 @@ definitions:
                 maxItems: 50
             join_mode:
                 type: string
-                description: How new members can join this committee
+                description: How new members can join this committee. Optional, default invite_only. On update (PUT is a full replace), omit or send null to reset the stored value to invite_only, not to keep it.
                 default: invite_only
                 example: open
                 enum:
@@ -5577,19 +5607,19 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/KeyDate'
-                description: Timeline of important dates for the committee
+                description: Timeline of important dates for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - date: 2026-04
                       label: Charter renewal
                 maxItems: 50
             mailing_list:
                 type: string
-                description: The mailing list email address for the committee
+                description: The mailing list email address for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: tsc@lists.example.org
                 format: email
             member_visibility:
                 type: string
-                description: Dertermines the visibility level of members profiles to other members of the same committee
+                description: Dertermines the visibility level of members profiles to other members of the same committee. Optional, default hidden. On update (PUT is a full replace), omit or send null to reset the stored value to hidden, not to keep it.
                 default: hidden
                 example: hidden
                 enum:
@@ -5597,38 +5627,38 @@ definitions:
                     - basic_profile
             members_can_view_social_listening:
                 type: boolean
-                description: When true, members of this committee can view Social Listening for the committee's foundation
+                description: When true, members of this committee can view Social Listening for the committee's foundation. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: false
             name:
                 type: string
-                description: The name of the committee
+                description: The name of the committee. Required on create and update.
                 example: Technical Steering Committee
                 maxLength: 100
             parent_uid:
                 type: string
-                description: The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none
+                description: The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: 90b147f2-7cdd-157a-a2f4-9d4a567123fc
                 format: uuid
             project_uid:
                 type: string
-                description: Project UID this committee belongs to -- v2 uid, not related to v1 id directly
+                description: 'Project UID this committee belongs to -- v2 uid, not related to v1 id directly. In committee create and update payloads: required; the project must exist, and on update it may be changed.'
                 example: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                 format: uuid
             public:
                 type: boolean
-                description: General committee visibility/access permissions
+                description: General committee visibility/access permissions. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it. A public committee with no display_name gets the name as its display name.
                 default: false
                 example: true
             repository:
                 type: string
-                description: The URL of the committee's code repository
+                description: The URL of the committee's code repository. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: https://github.com/example/repo
                 format: uri
                 pattern: ^https?://[^\s/$.?#][^\s]*$
             requires_review:
                 type: boolean
-                description: Whether this committee is expected to be reviewed
+                description: Whether this committee is expected to be reviewed. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             scope:
@@ -5637,24 +5667,24 @@ definitions:
                     type: string
                     example: cyp
                     maxLength: 500
-                description: The scope of the committee, as a list of bullet points
+                description: The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - Define governance for the project
                     - Review and approve major architectural changes
                 maxItems: 50
             show_meeting_attendees:
                 type: boolean
-                description: Determines the default show_meeting_attendees setting on meetings this committee is connected to
+                description: Determines the default show_meeting_attendees setting on meetings this committee is connected to. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: false
             sso_group_enabled:
                 type: boolean
-                description: Whether SSO group integration is enabled
+                description: Whether SSO group integration is enabled. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             website:
                 type: string
-                description: The website URL of the committee
+                description: The website URL of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: https://committee.example.org
                 format: uri
                 pattern: ^https?://[^\s/$.?#][^\s]*$
@@ -5662,7 +5692,7 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/CommitteeUser'
-                description: Users who can edit/modify this committee
+                description: Users who can edit/modify this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.
                 example:
                     - avatar: https://example.com/avatar.png
                       email: alice@example.com
@@ -5913,15 +5943,15 @@ definitions:
                 properties:
                     public:
                         type: boolean
-                        description: Whether the committee calendar is publicly visible
+                        description: Whether the committee calendar is publicly visible. Optional, default false. On update, an omitted value resets it to false.
                         default: false
                         example: true
-                description: Settings related to the committee calendar
+                description: Settings related to the committee calendar. Optional. On update (PUT is a full replace), omit or send null to reset calendar.public to false.
                 example:
                     public: true
             category:
                 type: string
-                description: The category of the committee
+                description: The category of the committee. Required on create and update.
                 example: Technical Steering Committee
                 enum:
                     - Ambassador
@@ -5949,7 +5979,7 @@ definitions:
                 $ref: '#/definitions/CharterWrite'
             chat_channel:
                 type: string
-                description: The chat channel URL or identifier for the committee
+                description: The chat channel URL or identifier for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is stored but never returned, so it is equivalent).
                 example: https://slack.example.org/channels/tsc
                 maxLength: 500
             deliverables:
@@ -5958,31 +5988,31 @@ definitions:
                     type: string
                     example: 10k
                     maxLength: 500
-                description: The deliverables of the committee, as a list of bullet points
+                description: The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - Quarterly technical roadmap
                     - Annual governance review
                 maxItems: 50
             description:
                 type: string
-                description: The description of the committee
+                description: The description of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (stored as an empty string; sending "" is equivalent).
                 example: Main technical oversight committee for the project
                 maxLength: 2000
             display_name:
                 type: string
-                description: The display name of the committee
+                description: The display name of the committee. Optional. On create and update, when public is true an omitted or empty value defaults to the name; on update it first keeps a stored display name that differs from the stored name. When public is false, omit it (or send "") to leave it empty; on update that clears the stored value.
                 example: TSC Committee Calendar
                 maxLength: 100
             enable_voting:
                 type: boolean
-                description: Whether voting is enabled for this committee
+                description: Whether voting is enabled for this committee. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             external_sources:
                 type: array
                 items:
                     $ref: '#/definitions/ExternalSource'
-                description: External source-labeled entities linked to this committee (e.g. OCG groups or events)
+                description: External source-labeled entities linked to this committee (e.g. OCG groups or events). Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - entity_type: group
                       label: CNCF Meetup - San Francisco
@@ -5991,7 +6021,7 @@ definitions:
                 maxItems: 50
             join_mode:
                 type: string
-                description: How new members can join this committee
+                description: How new members can join this committee. Optional, default invite_only. On update (PUT is a full replace), omit or send null to reset the stored value to invite_only, not to keep it.
                 default: invite_only
                 example: open
                 enum:
@@ -6003,45 +6033,45 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/KeyDate'
-                description: Timeline of important dates for the committee
+                description: Timeline of important dates for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - date: 2026-04
                       label: Charter renewal
                 maxItems: 50
             mailing_list:
                 type: string
-                description: The mailing list email address for the committee
+                description: The mailing list email address for the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: tsc@lists.example.org
                 format: email
             name:
                 type: string
-                description: The name of the committee
+                description: The name of the committee. Required on create and update.
                 example: Technical Steering Committee
                 maxLength: 100
             parent_uid:
                 type: string
-                description: The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none
+                description: The UID of the parent committee -- v2 uid, not related to v1 id directly, should be empty if there is none. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: 90b147f2-7cdd-157a-a2f4-9d4a567123fc
                 format: uuid
             project_uid:
                 type: string
-                description: Project UID this committee belongs to -- v2 uid, not related to v1 id directly
+                description: 'Project UID this committee belongs to -- v2 uid, not related to v1 id directly. In committee create and update payloads: required; the project must exist, and on update it may be changed.'
                 example: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                 format: uuid
             public:
                 type: boolean
-                description: General committee visibility/access permissions
+                description: General committee visibility/access permissions. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it. A public committee with no display_name gets the name as its display name.
                 default: false
                 example: true
             repository:
                 type: string
-                description: The URL of the committee's code repository
+                description: The URL of the committee's code repository. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: https://github.com/example/repo
                 format: uri
                 pattern: ^https?://[^\s/$.?#][^\s]*$
             requires_review:
                 type: boolean
-                description: Whether this committee is expected to be reviewed
+                description: Whether this committee is expected to be reviewed. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             scope:
@@ -6050,19 +6080,19 @@ definitions:
                     type: string
                     example: shn
                     maxLength: 500
-                description: The scope of the committee, as a list of bullet points
+                description: The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
                     - Define governance for the project
                     - Review and approve major architectural changes
                 maxItems: 50
             sso_group_enabled:
                 type: boolean
-                description: Whether SSO group integration is enabled
+                description: Whether SSO group integration is enabled. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: true
             website:
                 type: string
-                description: The website URL of the committee
+                description: The website URL of the committee. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty string is rejected with 400, so omitting is the only way to clear it).
                 example: https://committee.example.org
                 format: uri
                 pattern: ^https?://[^\s/$.?#][^\s]*$
@@ -6359,7 +6389,7 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/CommitteeUser'
-                description: Users who can audit this committee
+                description: Users who can audit this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.
                 example:
                     - avatar: https://example.com/avatar.png
                       email: john@example.com
@@ -6367,27 +6397,27 @@ definitions:
                       username: auditor_user_id1
             business_email_required:
                 type: boolean
-                description: Whether business email is required for committee members
+                description: Whether business email is required for committee members. Required on settings update (a null or missing value is rejected with 400); optional on create, default false.
                 default: false
                 example: false
             chat_webhook_url:
                 type: string
-                description: 'Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. Write-only: never returned from GET. Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. Send an empty string to clear a previously stored value; omit the field (or send null) to preserve the existing value.'
+                description: 'Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. Optional and write-only: never returned from GET (has_chat_webhook reports whether one is set). Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. On create, omit for none. On settings update, omit the field (or send null) to preserve the stored value, and send an empty string to clear it.'
                 example: bib
                 pattern: ^$|^https://hooks\.slack\.com/[^\s]*$
                 maxLength: 500
             last_reviewed_at:
                 type: string
-                description: The timestamp when the committee was last reviewed in RFC3339 format
+                description: 'The timestamp when the committee was last reviewed in RFC3339 format. Optional. Not part of the create payload. On settings update, omit or send null to preserve the stored value; an empty string is rejected with 400. A value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (otherwise 403); the importer must send it together with last_reviewed_by. Humans record a review through POST /committees/{uid}/review.'
                 example: "2025-08-04T09:00:00Z"
                 format: date-time
             last_reviewed_by:
                 type: string
-                description: The LF username of the user who last reviewed this committee
+                description: 'The LF username of the user who last reviewed this committee. Optional. Not part of the create payload. On settings update, omit or send null to preserve the stored value; a value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (otherwise 403). That importer clears the pair by sending an empty string here with last_reviewed_at omitted.'
                 example: user_id_12345
             member_visibility:
                 type: string
-                description: Dertermines the visibility level of members profiles to other members of the same committee
+                description: Dertermines the visibility level of members profiles to other members of the same committee. Optional, default hidden. On update (PUT is a full replace), omit or send null to reset the stored value to hidden, not to keep it.
                 default: hidden
                 example: hidden
                 enum:
@@ -6395,19 +6425,19 @@ definitions:
                     - basic_profile
             members_can_view_social_listening:
                 type: boolean
-                description: When true, members of this committee can view Social Listening for the committee's foundation
+                description: When true, members of this committee can view Social Listening for the committee's foundation. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: false
             show_meeting_attendees:
                 type: boolean
-                description: Determines the default show_meeting_attendees setting on meetings this committee is connected to
+                description: Determines the default show_meeting_attendees setting on meetings this committee is connected to. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: false
             writers:
                 type: array
                 items:
                     $ref: '#/definitions/CommitteeUser'
-                description: Users who can edit/modify this committee
+                description: Users who can edit/modify this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.
                 example:
                     - avatar: https://example.com/avatar.png
                       email: alice@example.com
@@ -6573,7 +6603,7 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/CommitteeUser'
-                description: Users who can audit this committee
+                description: Users who can audit this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.
                 example:
                     - avatar: https://example.com/avatar.png
                       email: john@example.com
@@ -6581,7 +6611,7 @@ definitions:
                       username: auditor_user_id1
             business_email_required:
                 type: boolean
-                description: Whether business email is required for committee members
+                description: Whether business email is required for committee members. Required on settings update (a null or missing value is rejected with 400); optional on create, default false.
                 default: false
                 example: false
             created_at:
@@ -6596,16 +6626,16 @@ definitions:
                 example: true
             last_reviewed_at:
                 type: string
-                description: The timestamp when the committee was last reviewed in RFC3339 format
+                description: 'The timestamp when the committee was last reviewed in RFC3339 format. Optional. Not part of the create payload. On settings update, omit or send null to preserve the stored value; an empty string is rejected with 400. A value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (otherwise 403); the importer must send it together with last_reviewed_by. Humans record a review through POST /committees/{uid}/review.'
                 example: "2025-08-04T09:00:00Z"
                 format: date-time
             last_reviewed_by:
                 type: string
-                description: The LF username of the user who last reviewed this committee
+                description: 'The LF username of the user who last reviewed this committee. Optional. Not part of the create payload. On settings update, omit or send null to preserve the stored value; a value that differs from the stored one is accepted only from the verified review-import principal with X-Sync: true (otherwise 403). That importer clears the pair by sending an empty string here with last_reviewed_at omitted.'
                 example: user_id_12345
             member_visibility:
                 type: string
-                description: Dertermines the visibility level of members profiles to other members of the same committee
+                description: Dertermines the visibility level of members profiles to other members of the same committee. Optional, default hidden. On update (PUT is a full replace), omit or send null to reset the stored value to hidden, not to keep it.
                 default: hidden
                 example: hidden
                 enum:
@@ -6613,12 +6643,12 @@ definitions:
                     - basic_profile
             members_can_view_social_listening:
                 type: boolean
-                description: When true, members of this committee can view Social Listening for the committee's foundation
+                description: When true, members of this committee can view Social Listening for the committee's foundation. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: false
             show_meeting_attendees:
                 type: boolean
-                description: Determines the default show_meeting_attendees setting on meetings this committee is connected to
+                description: Determines the default show_meeting_attendees setting on meetings this committee is connected to. Optional, default false. On update (PUT is a full replace), omit or send null to reset the stored value to false, not to keep it.
                 default: false
                 example: false
             uid:
@@ -6635,7 +6665,7 @@ definitions:
                 type: array
                 items:
                     $ref: '#/definitions/CommitteeUser'
-                description: Users who can edit/modify this committee
+                description: Users who can edit/modify this committee. Optional. On create, omit for none. On settings update, omit or send null to preserve the stored list; send [] to clear it; a non-empty list replaces it.
                 example:
                     - avatar: https://example.com/avatar.png
                       email: alice@example.com
@@ -7355,7 +7385,7 @@ definitions:
                 example: example-foundation
             project_uid:
                 type: string
-                description: Project UID this committee belongs to -- v2 uid, not related to v1 id directly
+                description: 'Project UID this committee belongs to -- v2 uid, not related to v1 id directly. In committee create and update payloads: required; the project must exist, and on update it may be changed.'
                 example: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                 format: uuid
             reason:

@@ -17,12 +17,12 @@ This service contains the following API endpoints:
 - `/committees`
   - `POST`: create a new committee with base information and settings
   - `GET /{uid}`: retrieve committee base information by UID (includes public data like name, category, description, voting settings, etc.)
-  - `PUT /{uid}`: update committee base information
+  - `PUT /{uid}`: update committee base information (a full replace; the OpenAPI description of the operation has a per-field table of what is required, cleared, reset to a default or preserved when omitted, and JSON `null` is treated as omitted)
   - `DELETE /{uid}`: delete a committee by UID
 
 - `/committees/{uid}/settings`
   - `GET`: retrieve committee settings by committee UID (includes sensitive data like writers, auditors, business email requirements)
-  - `PUT`: update committee settings; ordinary callers cannot change review metadata
+  - `PUT`: update committee settings; ordinary callers cannot change review metadata. Writers, auditors, `chat_webhook_url` and the review pair are preserved when omitted; the other settings reset to their defaults (see the per-field table in the OpenAPI description)
 
   Review metadata is not accepted on committee creation. On settings PUT, omitted
   or unchanged `last_reviewed_at`/`last_reviewed_by` preserve the existing pair.

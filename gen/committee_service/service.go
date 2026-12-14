@@ -17,7 +17,21 @@ import (
 
 // Committee management service
 type Service interface {
-	// Create Committee
+	// Create Committee. Required: name, category and project_uid (the project must
+	// exist). Every other field is optional: an omitted field is stored as unset
+	// or as its schema default (enable_voting, sso_group_enabled, requires_review,
+	// public, business_email_required, show_meeting_attendees and
+	// members_can_view_social_listening default to false, join_mode to
+	// invite_only, member_visibility to hidden), and JSON null is treated exactly
+	// like an omitted field. A public committee with no display_name gets the name
+	// as its display name. Omitted writers, auditors and chat_webhook_url mean
+	// none. A charter with an empty url stores no charter. Server-managed and not
+	// accepted on create: uid, created_at, sso_group_name, total_members,
+	// total_voting_repos, has_mailing_list and the review fields
+	// (last_reviewed_at, last_reviewed_by, which are recorded through the
+	// record-committee-review action). A key that is not in the payload is
+	// ignored. See the update-committee-base and update-committee-settings
+	// descriptions for what each field does on update.
 	CreateCommittee(context.Context, *CreateCommitteePayload) (res *CommitteeFullWithReadonlyAttributes, err error)
 	// Get Committee
 	GetCommitteeBase(context.Context, *GetCommitteeBasePayload) (res *GetCommitteeBaseResult, err error)
@@ -29,10 +43,49 @@ type Service interface {
 	// created_at, the computed total_members, total_voting_repos and
 	// has_mailing_list, the SSO group name unless the name or SSO/public state
 	// changes, and an omitted charter (a charter is changed only by sending a
-	// different url). If-Match is required in practice: the header is declared
-	// optional in the schema, but the handler rejects a missing or non-numeric
-	// value with 400, and a stale revision returns 409 (not 412). Missing If-Match
-	// returns 400 here, not 428. See
+	// different url). JSON null is treated exactly like an omitted field for every
+	// field below (a null for a required field is rejected with 400, and a null
+	// for a field with a default gets the default). A key that is not in the
+	// payload, including the read-only fields listed below, is ignored, not
+	// rejected. Per-field contract for PUT /committees/{uid}:
+
+	// | Field | Class | When omitted (or null) | How to clear or reset |
+	// |---|---|---|---|
+	// | name, category, project_uid | Required | 400 | Not clearable. project_uid
+	// may be changed to another existing project. |
+	// | description | Cleared when omitted | stored as an empty string | Send ""
+	// (same result). |
+	// | website, repository, mailing_list, parent_uid | Cleared when omitted |
+	// cleared | Omit them: an empty string is rejected with 400 (URL, email and
+	// UUID validation). |
+	// | chat_channel | Cleared when omitted | cleared | Omit it, or send "" (same
+	// result). |
+	// | enable_voting, sso_group_enabled, requires_review, public | Reset to
+	// default when omitted | false | Send false. |
+	// | join_mode | Reset to default when omitted | invite_only | Send another
+	// value; an empty string is rejected with 400. |
+	// | calendar | Reset when omitted | calendar.public becomes false (so does an
+	// omitted calendar.public) | Send {"public": false}. |
+	// | display_name | Conditionally cleared | public committee: keeps a stored
+	// display name that differs from the stored name, otherwise defaults to the
+	// submitted name (an empty string behaves the same); non-public committee:
+	// cleared | Non-public: omit it or send "". Public: not clearable, it falls
+	// back to the name. |
+	// | scope, deliverables, key_dates, external_sources | Cleared when omitted |
+	// cleared | Omit them or send []. |
+	// | charter | Preserved when omitted | the stored charter is kept | Send
+	// {"url": ""} to clear it: the charter record is kept with an empty url rather
+	// than removed, and the clear is stamped (version, updated_at, updated_by). A
+	// url equal to the stored one changes nothing. An empty charter object is
+	// rejected with 400. |
+	// | uid (path), created_at, project_name, project_slug, sso_group_name,
+	// total_members, total_voting_repos, has_mailing_list | Read-only | ignored if
+	// sent; the server keeps or recomputes them | Not writable. |
+
+	// If-Match is required in practice: the header is declared optional in the
+	// schema, but the handler rejects a missing or non-numeric value with 400, and
+	// a stale revision returns 409 (not 412). Missing If-Match returns 400 here,
+	// not 428. See
 	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeBase(context.Context, *UpdateCommitteeBasePayload) (res *CommitteeBaseWithReadonlyAttributes, err error)
 	// Delete Committee
@@ -57,11 +110,35 @@ type Service interface {
 	// user, even if the request echoes the stored username; stored read-only
 	// fields (such as name and avatar) are carried over only for entries that
 	// still match a stored writer or auditor by username, or by email when no
-	// username remains. The server also preserves uid and created_at. If-Match is
-	// required in practice: the header is declared optional in the schema, but the
-	// handler rejects a missing or non-numeric value with 400, and a stale
-	// revision returns 409 (not 412). Missing If-Match returns 400 here, not 428.
-	// See
+	// username remains. The server also preserves uid and created_at. JSON null is
+	// treated exactly like an omitted field for every field below (a null for
+	// business_email_required is rejected with 400, and a null for a field with a
+	// default gets the default). A key that is not in the payload, including the
+	// read-only fields listed below, is ignored, not rejected. Per-field contract
+	// for PUT /committees/{uid}/settings:
+
+	// | Field | Class | When omitted (or null) | How to clear or reset |
+	// |---|---|---|---|
+	// | business_email_required | Required | 400 | Send false. |
+	// | member_visibility | Reset to default when omitted | hidden | Send hidden. |
+	// | show_meeting_attendees, members_can_view_social_listening | Reset to
+	// default when omitted | false | Send false. |
+	// | writers, auditors | Preserved when omitted | the stored list is kept |
+	// Send []. A non-empty list replaces the stored list. |
+	// | chat_webhook_url | Preserved when omitted (write-only: never returned, so
+	// a GET then PUT round trip sends none and keeps it) | the stored URL is kept
+	// | Send "". |
+	// | last_reviewed_at, last_reviewed_by | Preserved when omitted; changes are
+	// restricted (see the review rules above) | the stored pair is kept | Only the
+	// review-import principal can clear: last_reviewed_by "" with last_reviewed_at
+	// omitted. |
+	// | uid (path), created_at, updated_at, has_chat_webhook | Read-only | ignored
+	// if sent; the server keeps or recomputes them | Not writable. |
+
+	// If-Match is required in practice: the header is declared optional in the
+	// schema, but the handler rejects a missing or non-numeric value with 400, and
+	// a stale revision returns 409 (not 412). Missing If-Match returns 400 here,
+	// not 428. See
 	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeSettings(context.Context, *UpdateCommitteeSettingsPayload) (res *CommitteeSettingsWithReadonlyAttributes, err error)
 	// Record a committee membership review by the authenticated user
@@ -411,54 +488,97 @@ type CommitteeBaseWithReadonlyAttributes struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID *string
-	// The name of the committee
+	// The name of the committee. Required on create and update.
 	Name *string
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category *string
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting bool
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled bool
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview bool
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public bool
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public bool
 	}
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode string
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDate
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSource
 	// The name of the project this committee belongs to
 	ProjectName *string
-	// The name of the SSO group - read-only
+	// The name of the SSO group - read-only: server-generated and ignored if sent.
+	// On update it is kept unless the committee name changes (or SSO or public is
+	// newly enabled on a committee with no stored name) while sso_group_enabled or
+	// public is true, in which case a new name is generated.
 	SsoGroupName *string
 	// The total number of members in this committee
 	TotalMembers *int
@@ -505,75 +625,140 @@ type CommitteeFullWithReadonlyAttributes struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID *string
-	// The name of the committee
+	// The name of the committee. Required on create and update.
 	Name *string
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category *string
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting bool
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled bool
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview bool
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public bool
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public bool
 	}
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode string
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDate
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSource
-	// The name of the SSO group - read-only
+	// The name of the SSO group - read-only: server-generated and ignored if sent.
+	// On update it is kept unless the committee name changes (or SSO or public is
+	// newly enabled on a committee with no stored name) while sso_group_enabled or
+	// public is true, in which case a new name is generated.
 	SsoGroupName *string
 	// The total number of members in this committee
 	TotalMembers *int
 	// The total number of repositories with voting permissions for this committee
 	TotalVotingRepos *int
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired bool
-	// The timestamp when the committee was last reviewed in RFC3339 format
+	// The timestamp when the committee was last reviewed in RFC3339 format.
+	// Optional. Not part of the create payload. On settings update, omit or send
+	// null to preserve the stored value; an empty string is rejected with 400. A
+	// value that differs from the stored one is accepted only from the verified
+	// review-import principal with X-Sync: true (otherwise 403); the importer must
+	// send it together with last_reviewed_by. Humans record a review through POST
+	// /committees/{uid}/review.
 	LastReviewedAt *string
-	// The LF username of the user who last reviewed this committee
+	// The LF username of the user who last reviewed this committee. Optional. Not
+	// part of the create payload. On settings update, omit or send null to
+	// preserve the stored value; a value that differs from the stored one is
+	// accepted only from the verified review-import principal with X-Sync: true
+	// (otherwise 403). That importer clears the pair by sending an empty string
+	// here with last_reviewed_at omitted.
 	LastReviewedBy *string
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility string
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees bool
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening bool
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUser
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUser
 	// Whether the committee has any associated mailing lists
 	HasMailingList bool
@@ -815,24 +1000,46 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 type CommitteeSettingsWithReadonlyAttributes struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired bool
-	// The timestamp when the committee was last reviewed in RFC3339 format
+	// The timestamp when the committee was last reviewed in RFC3339 format.
+	// Optional. Not part of the create payload. On settings update, omit or send
+	// null to preserve the stored value; an empty string is rejected with 400. A
+	// value that differs from the stored one is accepted only from the verified
+	// review-import principal with X-Sync: true (otherwise 403); the importer must
+	// send it together with last_reviewed_by. Humans record a review through POST
+	// /committees/{uid}/review.
 	LastReviewedAt *string
-	// The LF username of the user who last reviewed this committee
+	// The LF username of the user who last reviewed this committee. Optional. Not
+	// part of the create payload. On settings update, omit or send null to
+	// preserve the stored value; a value that differs from the stored one is
+	// accepted only from the verified review-import principal with X-Sync: true
+	// (otherwise 403). That importer clears the pair by sending an empty string
+	// here with last_reviewed_at omitted.
 	LastReviewedBy *string
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility string
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees bool
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening bool
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUser
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUser
 	// Whether the committee has a Slack webhook configured for sharing the weekly
 	// brief. True when chat_webhook_url is set to a non-empty value; false
@@ -985,73 +1192,132 @@ type CreateCommitteePayload struct {
 	// OpenFGA convergence.
 	XSync bool
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID string
-	// The name of the committee
+	// The name of the committee. Required on create and update.
 	Name string
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category string
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting bool
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled bool
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview bool
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public bool
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public bool
 	}
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode string
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDate
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSource
-	// The committee's charter
+	// The committee's charter. Optional. On create, omit it for no charter (an
+	// object with url "" also stores none). On update, omit it or send null to
+	// preserve the stored charter; send {"url": ""} to clear it: the charter
+	// record is kept with an empty url rather than removed, and the clear is
+	// stamped like any other change. A url equal to the stored one changes
+	// nothing; a different url sets or clears the charter and is stamped (version,
+	// updated_at, updated_by). An empty object is rejected with 400.
 	Charter *CharterWrite
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired bool
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility string
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees bool
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening bool
 	// Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel.
-	// Write-only: never returned from GET. Only Slack Incoming Webhooks
+	// Optional and write-only: never returned from GET (has_chat_webhook reports
+	// whether one is set). Only Slack Incoming Webhooks
 	// (https://hooks.slack.com/...) are currently accepted; other chat platforms
-	// are not supported. Send an empty string to clear a previously stored value;
-	// omit the field (or send null) to preserve the existing value.
+	// are not supported. On create, omit for none. On settings update, omit the
+	// field (or send null) to preserve the stored value, and send an empty string
+	// to clear it.
 	ChatWebhookURL *string
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUser
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUser
 }
 
@@ -1648,7 +1914,8 @@ type OrgCommitteeSeat struct {
 	// The category of the committee this member belongs to
 	CommitteeCategory string
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID *string
 	// The slug of the project this committee belongs to
 	ProjectSlug *string
@@ -1839,52 +2106,98 @@ type UpdateCommitteeBasePayload struct {
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string
 	// Project UID this committee belongs to -- v2 uid, not related to v1 id
-	// directly
+	// directly. In committee create and update payloads: required; the project
+	// must exist, and on update it may be changed.
 	ProjectUID string
-	// The name of the committee
+	// The name of the committee. Required on create and update.
 	Name string
-	// The category of the committee
+	// The category of the committee. Required on create and update.
 	Category string
-	// The description of the committee
+	// The description of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it
+	// (stored as an empty string; sending "" is equivalent).
 	Description *string
-	// The website URL of the committee
+	// The website URL of the committee. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	Website *string
-	// The mailing list email address for the committee
+	// The mailing list email address for the committee. Optional. On create, omit
+	// to leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	MailingList *string
-	// The chat channel URL or identifier for the committee
+	// The chat channel URL or identifier for the committee. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty string is stored but never returned, so it is
+	// equivalent).
 	ChatChannel *string
-	// Whether voting is enabled for this committee
+	// Whether voting is enabled for this committee. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it.
 	EnableVoting bool
-	// Whether SSO group integration is enabled
+	// Whether SSO group integration is enabled. Optional, default false. On update
+	// (PUT is a full replace), omit or send null to reset the stored value to
+	// false, not to keep it.
 	SsoGroupEnabled bool
-	// Whether this committee is expected to be reviewed
+	// Whether this committee is expected to be reviewed. Optional, default false.
+	// On update (PUT is a full replace), omit or send null to reset the stored
+	// value to false, not to keep it.
 	RequiresReview bool
-	// General committee visibility/access permissions
+	// General committee visibility/access permissions. Optional, default false. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to false, not to keep it. A public committee with no display_name gets the
+	// name as its display name.
 	Public bool
-	// Settings related to the committee calendar
+	// Settings related to the committee calendar. Optional. On update (PUT is a
+	// full replace), omit or send null to reset calendar.public to false.
 	Calendar *struct {
-		// Whether the committee calendar is publicly visible
+		// Whether the committee calendar is publicly visible. Optional, default false.
+		// On update, an omitted value resets it to false.
 		Public bool
 	}
-	// The display name of the committee
+	// The display name of the committee. Optional. On create and update, when
+	// public is true an omitted or empty value defaults to the name; on update it
+	// first keeps a stored display name that differs from the stored name. When
+	// public is false, omit it (or send "") to leave it empty; on update that
+	// clears the stored value.
 	DisplayName *string
 	// The UID of the parent committee -- v2 uid, not related to v1 id directly,
-	// should be empty if there is none
+	// should be empty if there is none. Optional. On create, omit to leave it
+	// unset. On update (PUT is a full replace), omit or send null to clear it (an
+	// empty string is rejected with 400, so omitting is the only way to clear it).
 	ParentUID *string
-	// How new members can join this committee
+	// How new members can join this committee. Optional, default invite_only. On
+	// update (PUT is a full replace), omit or send null to reset the stored value
+	// to invite_only, not to keep it.
 	JoinMode string
-	// The URL of the committee's code repository
+	// The URL of the committee's code repository. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty string is rejected with 400, so omitting is the only way
+	// to clear it).
 	Repository *string
-	// The scope of the committee, as a list of bullet points
+	// The scope of the committee, as a list of bullet points. Optional. On create,
+	// omit to leave it unset. On update (PUT is a full replace), omit or send null
+	// to clear it (an empty list also clears it).
 	Scope []string
-	// The deliverables of the committee, as a list of bullet points
+	// The deliverables of the committee, as a list of bullet points. Optional. On
+	// create, omit to leave it unset. On update (PUT is a full replace), omit or
+	// send null to clear it (an empty list also clears it).
 	Deliverables []string
-	// Timeline of important dates for the committee
+	// Timeline of important dates for the committee. Optional. On create, omit to
+	// leave it unset. On update (PUT is a full replace), omit or send null to
+	// clear it (an empty list also clears it).
 	KeyDates []*KeyDate
 	// External source-labeled entities linked to this committee (e.g. OCG groups
-	// or events)
+	// or events). Optional. On create, omit to leave it unset. On update (PUT is a
+	// full replace), omit or send null to clear it (an empty list also clears it).
 	ExternalSources []*ExternalSource
-	// The committee's charter
+	// The committee's charter. Optional. On create, omit it for no charter (an
+	// object with url "" also stores none). On update, omit it or send null to
+	// preserve the stored charter; send {"url": ""} to clear it: the charter
+	// record is kept with an empty url rather than removed, and the clear is
+	// stamped like any other change. A url equal to the stored one changes
+	// nothing; a different url sets or clears the charter and is stamped (version,
+	// updated_at, updated_by). An empty object is rejected with 400.
 	Charter *CharterWrite
 }
 
@@ -2057,30 +2370,54 @@ type UpdateCommitteeSettingsPayload struct {
 	XSync bool
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID *string
-	// Whether business email is required for committee members
+	// Whether business email is required for committee members. Required on
+	// settings update (a null or missing value is rejected with 400); optional on
+	// create, default false.
 	BusinessEmailRequired bool
-	// The timestamp when the committee was last reviewed in RFC3339 format
+	// The timestamp when the committee was last reviewed in RFC3339 format.
+	// Optional. Not part of the create payload. On settings update, omit or send
+	// null to preserve the stored value; an empty string is rejected with 400. A
+	// value that differs from the stored one is accepted only from the verified
+	// review-import principal with X-Sync: true (otherwise 403); the importer must
+	// send it together with last_reviewed_by. Humans record a review through POST
+	// /committees/{uid}/review.
 	LastReviewedAt *string
-	// The LF username of the user who last reviewed this committee
+	// The LF username of the user who last reviewed this committee. Optional. Not
+	// part of the create payload. On settings update, omit or send null to
+	// preserve the stored value; a value that differs from the stored one is
+	// accepted only from the verified review-import principal with X-Sync: true
+	// (otherwise 403). That importer clears the pair by sending an empty string
+	// here with last_reviewed_at omitted.
 	LastReviewedBy *string
 	// Dertermines the visibility level of members profiles to other members of the
-	// same committee
+	// same committee. Optional, default hidden. On update (PUT is a full replace),
+	// omit or send null to reset the stored value to hidden, not to keep it.
 	MemberVisibility string
 	// Determines the default show_meeting_attendees setting on meetings this
-	// committee is connected to
+	// committee is connected to. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	ShowMeetingAttendees bool
 	// When true, members of this committee can view Social Listening for the
-	// committee's foundation
+	// committee's foundation. Optional, default false. On update (PUT is a full
+	// replace), omit or send null to reset the stored value to false, not to keep
+	// it.
 	MembersCanViewSocialListening bool
 	// Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel.
-	// Write-only: never returned from GET. Only Slack Incoming Webhooks
+	// Optional and write-only: never returned from GET (has_chat_webhook reports
+	// whether one is set). Only Slack Incoming Webhooks
 	// (https://hooks.slack.com/...) are currently accepted; other chat platforms
-	// are not supported. Send an empty string to clear a previously stored value;
-	// omit the field (or send null) to preserve the existing value.
+	// are not supported. On create, omit for none. On settings update, omit the
+	// field (or send null) to preserve the stored value, and send an empty string
+	// to clear it.
 	ChatWebhookURL *string
-	// Users who can edit/modify this committee
+	// Users who can edit/modify this committee. Optional. On create, omit for
+	// none. On settings update, omit or send null to preserve the stored list;
+	// send [] to clear it; a non-empty list replaces it.
 	Writers []*CommitteeUser
-	// Users who can audit this committee
+	// Users who can audit this committee. Optional. On create, omit for none. On
+	// settings update, omit or send null to preserve the stored list; send [] to
+	// clear it; a non-empty list replaces it.
 	Auditors []*CommitteeUser
 }
 

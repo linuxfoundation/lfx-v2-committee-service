@@ -216,7 +216,8 @@ func BuildCreateCommitteePayload(committeeServiceCreateCommitteeBody string, com
 	}
 	if body.Calendar != nil {
 		v.Calendar = &struct {
-			// Whether the committee calendar is publicly visible
+			// Whether the committee calendar is publicly visible. Optional, default false.
+			// On update, an omitted value resets it to false.
 			Public bool
 		}{
 			Public: body.Calendar.Public,
@@ -524,7 +525,8 @@ func BuildUpdateCommitteeBasePayload(committeeServiceUpdateCommitteeBaseBody str
 	}
 	if body.Calendar != nil {
 		v.Calendar = &struct {
-			// Whether the committee calendar is publicly visible
+			// Whether the committee calendar is publicly visible. Optional, default false.
+			// On update, an omitted value resets it to false.
 			Public bool
 		}{
 			Public: body.Calendar.Public,
