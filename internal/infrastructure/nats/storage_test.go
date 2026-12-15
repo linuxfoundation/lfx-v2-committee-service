@@ -2033,8 +2033,8 @@ func (k *rereadFailsKV) Get(ctx context.Context, key string) (jetstream.KeyValue
 	return k.KeyValue.Get(ctx, key)
 }
 
-// A recount whose write landed reports the change even when the check after it fails: the composite store
-// replicates only a reported change, and a redelivered event would find the counter already right.
+// A recount whose write landed reports the change even when the check after it fails, so the composite
+// store replicates it, and returns the error too, so the caller retries the unconfirmed count.
 func TestStorage_RecountReportsALandedWrite(t *testing.T) {
 	ctx := context.Background()
 	client := newKVClient(t)
@@ -2047,8 +2047,8 @@ func TestStorage_RecountReportsALandedWrite(t *testing.T) {
 
 	base, changed, err := s.RecountTotalMembers(ctx, "uid-1")
 	require.Equal(t, 1, kv.failedReads, "the check after the write failed")
-	require.NoError(t, err)
-	require.True(t, changed)
+	require.Error(t, err, "an unconfirmed count is retried")
+	require.True(t, changed, "the landed write is still reported, so it is replicated")
 	require.Equal(t, 0, base.TotalMembers)
 
 	client.kvStore[constants.KVBucketNameCommittees] = real
@@ -2121,6 +2121,58 @@ func TestContract_Committee(t *testing.T) {
 	storetest.RunCommitteeContract(t, storetest.Backend{Name: "kv"}, func(t *testing.T) port.CommitteeReaderWriter {
 		return NewStorage(newKVClient(t))
 	})
+}
+
+// memberReadFailsKV wraps the members bucket so reading one member fails.
+type memberReadFailsKV struct {
+	jetstream.KeyValue
+	failKey string
+	err     error
+}
+
+func (k *memberReadFailsKV) Get(ctx context.Context, key string) (jetstream.KeyValueEntry, error) {
+	if key == k.failKey {
+		return nil, k.err
+	}
+	return k.KeyValue.Get(ctx, key)
+}
+
+// The recount counts with a strict scan: a member it cannot read fails the recount rather than being
+// left out of the count, while a member that is gone (deleted during the scan) is not counted.
+func TestStorage_RecountCountsWithAStrictScan(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		wantErr   bool
+		wantCount int
+	}{
+		{name: "an unreadable member fails the recount", err: errors.New("simulated read failure"), wantErr: true, wantCount: 4},
+		{name: "a deleted member is not counted", err: jetstream.ErrKeyNotFound, wantCount: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			client := newKVClient(t)
+			s := NewStorage(client)
+			// The fixture stores a count of 4 that no member backs.
+			require.NoError(t, s.Create(ctx, storetest.NewCommittee("uid-1", "project-1", "Committee One")))
+			require.NoError(t, s.CreateMember(ctx, storetest.NewMember("m-1", "uid-1", "first.last@example.com")))
+			require.NoError(t, s.CreateMember(ctx, storetest.NewMember("m-2", "uid-1", "first.last2@example.com")))
+			real := client.kvStore[constants.KVBucketNameCommitteeMembers]
+			client.kvStore[constants.KVBucketNameCommitteeMembers] = &memberReadFailsKV{KeyValue: real, failKey: "m-2", err: tt.err}
+
+			_, _, err := s.RecountTotalMembers(ctx, "uid-1")
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			client.kvStore[constants.KVBucketNameCommitteeMembers] = real
+			stored, _, err := s.GetBase(ctx, "uid-1")
+			require.NoError(t, err)
+			require.Equal(t, tt.wantCount, stored.TotalMembers)
+		})
+	}
 }
 
 func TestTotalMembersRecountRace(t *testing.T) {

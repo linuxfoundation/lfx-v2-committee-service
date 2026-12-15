@@ -57,7 +57,9 @@
 #          -p '{"spec":{"suspend":false}}'
 #      Watch the first run's log and, with audit on, the outbox pending count
 #      until it is back to the baseline.
-#   5. Verify: a dry run (step 2) must then report updated=0.
+#   5. Verify: a dry run (step 2) must then report updated=0. Delete the
+#      earlier dry-run Job first, or creating it again fails with AlreadyExists:
+#        kubectl --context <ctx> -n committee-service delete job total-members-dry-run
 #
 # Pause:  kubectl --context <ctx> -n committee-service patch cronjob total-members-reconcile \
 #           -p '{"spec":{"suspend":true}}'

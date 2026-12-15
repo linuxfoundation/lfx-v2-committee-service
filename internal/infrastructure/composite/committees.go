@@ -146,13 +146,12 @@ func (s *Store) UpdateHasMailingList(ctx context.Context, uid string, hasMailing
 // replicates the base when the counter changed; see port.CommitteeBaseWriter.
 func (s *Store) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
 	base, changed, err := s.CommitteeReaderWriter.RecountTotalMembers(ctx, uid)
-	if err != nil || !changed {
-		return base, changed, err
-	}
-	if s.mode.HasSecondary() {
+	// A change that landed is replicated even when the primary also returns an error (the KV store
+	// does when it could not confirm the count); the error then goes to the caller, which retries.
+	if changed && s.mode.HasSecondary() {
 		s.replicate(ctx, "update_total_members", uid, func(ctx context.Context) error { return s.replicateBase(ctx, uid) })
 	}
-	return base, changed, nil
+	return base, changed, err
 }
 
 // replicateBase writes the committee base the primary store holds now to the secondary store; see copyUpdated. Every update

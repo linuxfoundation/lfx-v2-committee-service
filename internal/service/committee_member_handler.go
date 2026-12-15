@@ -283,20 +283,5 @@ func (h *committeeMemberHandler) HandleCommitteeTotalMembersSync(ctx context.Con
 		slog.DebugContext(ctx, "updated total_members counter", "total_members", committee.TotalMembers)
 	}
 
-	fullCommittee := &model.Committee{CommitteeBase: *committee}
-	if settings, _, errSettings := h.committeeReader.GetSettings(ctx, committeeUID); errSettings == nil {
-		fullCommittee.CommitteeSettings = settings
-	}
-
-	indexerMsg, err := buildIndexerMessage(ctx, model.ActionUpdated, sanitizeCommitteeBaseForPublish(*committee), fullCommittee.Tags())
-	if err != nil {
-		return err
-	}
-	indexerMsg.IndexingConfig = buildCommitteeIndexingConfig(fullCommittee)
-
-	if err := h.committeePublisher.Indexer(ctx, constants.IndexCommitteeSubject, indexerMsg, false); err != nil {
-		return err
-	}
-
-	return nil
+	return PublishCommitteeIndexUpdate(ctx, h.committeeReader, h.committeePublisher, committee)
 }

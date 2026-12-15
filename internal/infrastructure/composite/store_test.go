@@ -579,6 +579,38 @@ func TestStore_DualASecondaryFailureIsCountedAndNeverFailsTheRequest(t *testing.
 	}, r.counts(t, failures))
 }
 
+// unconfirmedRecountKV is a KV store whose recount writes the count but then reports it unconfirmed.
+type unconfirmedRecountKV struct{ port.CommitteeReaderWriter }
+
+var errUnconfirmed = errors.New("count not confirmed")
+
+func (k unconfirmedRecountKV) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
+	base, changed, err := k.CommitteeReaderWriter.RecountTotalMembers(ctx, uid)
+	if err != nil || !changed {
+		return base, changed, err
+	}
+	return base, true, errUnconfirmed
+}
+
+// A recount the primary wrote but could not confirm is replicated, and its error still reaches the
+// caller, which retries.
+func TestStore_DualAnUnconfirmedRecountIsReplicatedAndReturnsTheError(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, ModeDual, nil)
+	require.NoError(t, r.store.Create(ctx, storetest.NewCommittee("uid-1", "project-1", "Committee One")))
+	r.store.src, r.store.CommitteeReaderWriter = unconfirmedRecountKV{r.kv}, unconfirmedRecountKV{r.kv}
+
+	base, changed, err := r.store.RecountTotalMembers(ctx, "uid-1")
+	require.ErrorIs(t, err, errUnconfirmed)
+	require.True(t, changed)
+	require.Equal(t, 0, base.TotalMembers)
+
+	pgBase, _, err := r.pg.GetBase(ctx, "uid-1")
+	require.NoError(t, err)
+	assert.Equal(t, 0, pgBase.TotalMembers, "the landed count reached PostgreSQL")
+	assert.Empty(t, r.counts(t, failures))
+}
+
 // panickingPG is a PostgreSQL store that panics on every call.
 type panickingPG struct{ port.CommitteeReaderWriter }
 

@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/cmd/committee-cli/commands"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/infrastructure/composite"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/service"
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
+	errs "github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
 )
 
 // totalMembersAttributeSubcommand reconciles CommitteeBase.TotalMembers against actual member counts.
@@ -24,13 +26,14 @@ import (
 // With --drift-only (PostgreSQL primary only) it recounts just the committees whose counter differs
 // from their member rows, found by one query per batch instead of reading every committee, which
 // makes it cheap enough to run as a scheduled job.
+//
+// A real run publishes each changed committee to the legacy committee index subject, as the
+// member-event handler does; under audit the publisher drops that subject and the reindex event
+// recorded with the write updates the index instead.
 type totalMembersAttributeSubcommand struct {
 	// drift opens the drift query; nil uses rc.PostgresStore. Tests replace it.
 	drift func(ctx context.Context, rc commands.RunContext) (port.CommitteeTotalMembersDrift, func(), error)
 }
-
-// totalMembersDriftBatch is how many drifting committees one --drift-only batch lists and recounts.
-const totalMembersDriftBatch = 100
 
 func (s *totalMembersAttributeSubcommand) Name() string { return "total-members-attribute" }
 
@@ -71,6 +74,9 @@ func (s *totalMembersAttributeSubcommand) Run(ctx context.Context, rc commands.R
 	}
 
 	rc.DryRun = *dryRun
+	if !rc.DryRun && rc.Publisher == nil {
+		return errs.NewUnexpected("Publisher is not wired in RunContext")
+	}
 
 	uids, err := s.resolveUIDs(ctx, rc, *committeeUID)
 	if err != nil {
@@ -112,6 +118,9 @@ func (s *totalMembersAttributeSubcommand) runDriftOnly(ctx context.Context, rc c
 			return rc.PostgresStore(ctx)
 		}
 	}
+	if !dryRun && rc.Publisher == nil {
+		return errs.NewUnexpected("Publisher is not wired in RunContext")
+	}
 	drift, closeDrift, err := open(ctx, rc)
 	if err != nil {
 		return err
@@ -121,7 +130,7 @@ func (s *totalMembersAttributeSubcommand) runDriftOnly(ctx context.Context, rc c
 	stats := commands.NewStats()
 	stats.DryRun = dryRun
 	if dryRun {
-		uids, err := drift.ListTotalMembersDrift(ctx, totalMembersDriftBatch)
+		uids, err := drift.ListTotalMembersDrift(ctx, service.TotalMembersReconcileBatch)
 		if err != nil {
 			return fmt.Errorf("failed to list committees with total_members drift: %w", err)
 		}
@@ -133,11 +142,18 @@ func (s *totalMembersAttributeSubcommand) runDriftOnly(ctx context.Context, rc c
 		return nil
 	}
 
-	repaired, failed := service.ReconcileTotalMembers(ctx, drift, rc.CommitteeBaseWriter, totalMembersDriftBatch)
+	ctx = context.WithValue(ctx, constants.AuthorizationContextID, "Bearer lfx-v2-committee-service")
+	publish := func(ctx context.Context, committee *model.CommitteeBase) error {
+		return service.PublishCommitteeIndexUpdate(ctx, rc.CommitteeReader, rc.Publisher, committee)
+	}
+	repaired, failed, err := service.ReconcileTotalMembers(ctx, drift, rc.CommitteeBaseWriter, publish, service.TotalMembersReconcileBatch)
 	stats.Total, stats.Updated, stats.Failed = repaired+failed, repaired, failed
 	stats.Log(ctx, "sync total-members-attribute --drift-only")
+	if err != nil {
+		return fmt.Errorf("total_members reconcile did not finish: %w", err)
+	}
 	if failed > 0 {
-		return fmt.Errorf("%d committee total_members recount(s) failed", failed)
+		return fmt.Errorf("%d committee(s) failed the total_members recount", failed)
 	}
 	return nil
 }
@@ -225,6 +241,14 @@ func (s *totalMembersAttributeSubcommand) syncOne(ctx context.Context, rc comman
 		"now", updated.TotalMembers,
 		"dry_run", false,
 	)
+	if err := service.PublishCommitteeIndexUpdate(ctx, rc.CommitteeReader, rc.Publisher, updated); err != nil {
+		stats.Failed++
+		slog.WarnContext(ctx, "failed to publish the recounted committee to the index",
+			"committee_uid", uid,
+			"error", err,
+		)
+		return err
+	}
 
 	stats.Updated++
 	if sleep > 0 {

@@ -42,7 +42,9 @@ type CommitteeBaseWriter interface {
 	// the store itself so that concurrent recounts cannot leave an older count behind: the last
 	// recount to finish always counted every member committed before it started.
 	// Returns (committee, true, nil) if the count changed and was written; (nil, false, nil) if already
-	// correct (no write); errs.NotFound if the committee does not exist.
+	// correct (no write); errs.NotFound if the committee does not exist. A store that cannot count and
+	// write atomically (KV) may return (committee, true, err): a count was written but not confirmed,
+	// so the change is replicated and the caller retries.
 	RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error)
 }
 
