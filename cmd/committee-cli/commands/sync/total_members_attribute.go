@@ -11,16 +11,31 @@ import (
 	"time"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/cmd/committee-cli/commands"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/infrastructure/composite"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/service"
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
 )
 
 // totalMembersAttributeSubcommand reconciles CommitteeBase.TotalMembers against actual member counts.
-type totalMembersAttributeSubcommand struct{}
+// A real run recounts each committee in the primary store (RecountTotalMembers), which counts and
+// writes in one step; a dry run only compares the stored counter with the listed members.
+//
+// With --drift-only (PostgreSQL primary only) it recounts just the committees whose counter differs
+// from their member rows, found by one query per batch instead of reading every committee, which
+// makes it cheap enough to run as a scheduled job.
+type totalMembersAttributeSubcommand struct {
+	// drift opens the drift query; nil uses rc.PostgresStore. Tests replace it.
+	drift func(ctx context.Context, rc commands.RunContext) (port.CommitteeTotalMembersDrift, func(), error)
+}
+
+// totalMembersDriftBatch is how many drifting committees one --drift-only batch lists and recounts.
+const totalMembersDriftBatch = 100
 
 func (s *totalMembersAttributeSubcommand) Name() string { return "total-members-attribute" }
 
 func (s *totalMembersAttributeSubcommand) Help() string {
-	return "reconcile CommitteeBase.TotalMembers against the actual member count in the KV store"
+	return "reconcile CommitteeBase.TotalMembers against the actual member count in the primary store"
 }
 
 func (s *totalMembersAttributeSubcommand) Run(ctx context.Context, rc commands.RunContext) error {
@@ -35,11 +50,20 @@ func (s *totalMembersAttributeSubcommand) Run(ctx context.Context, rc commands.R
 	projectUID := fs.String("project-uid", "", "limit sync to committees belonging to a project")
 	sleep := fs.Duration("sleep", 0, "wait between each committee update (e.g. 200ms, 1s)")
 	dryRun := fs.Bool("dry-run", false, "compute diffs without writing")
+	driftOnly := fs.Bool("drift-only", false, "recount only the committees whose counter differs from their member rows, found with a "+
+		"PostgreSQL query (dual-pg and postgres modes); for a scheduled job")
 	if err := fs.Parse(rc.Args); err != nil {
 		if err == flag.ErrHelp {
 			return nil
 		}
 		return err
+	}
+
+	if *driftOnly {
+		if *committeeUID != "" || *projectUID != "" || *sleep != 0 {
+			return fmt.Errorf("--drift-only cannot be combined with --committee-uid, --project-uid or --sleep")
+		}
+		return s.runDriftOnly(ctx, rc, *dryRun)
 	}
 
 	if *committeeUID != "" && *projectUID != "" {
@@ -68,6 +92,52 @@ func (s *totalMembersAttributeSubcommand) Run(ctx context.Context, rc commands.R
 
 	if stats.Failed > 0 {
 		return fmt.Errorf("%d committee(s) failed to sync", stats.Failed)
+	}
+	return nil
+}
+
+// runDriftOnly lists the drifting committees with the PostgreSQL drift query and recounts them in
+// batches until none is left (service.ReconcileTotalMembers). The drift query reads PostgreSQL, so
+// PostgreSQL must be the primary store. A dry run lists the first batch and writes nothing.
+func (s *totalMembersAttributeSubcommand) runDriftOnly(ctx context.Context, rc commands.RunContext, dryRun bool) error {
+	if !composite.Mode(rc.StorageMode).PostgresIsPrimary() {
+		return fmt.Errorf("--drift-only needs PostgreSQL as the primary store (%s=dual-pg or postgres), not %q", composite.EnvStorageMode, rc.StorageMode)
+	}
+	open := s.drift
+	if open == nil {
+		open = func(ctx context.Context, rc commands.RunContext) (port.CommitteeTotalMembersDrift, func(), error) {
+			if rc.PostgresStore == nil {
+				return nil, nil, fmt.Errorf("--drift-only needs a PostgreSQL connection")
+			}
+			return rc.PostgresStore(ctx)
+		}
+	}
+	drift, closeDrift, err := open(ctx, rc)
+	if err != nil {
+		return err
+	}
+	defer closeDrift()
+
+	stats := commands.NewStats()
+	stats.DryRun = dryRun
+	if dryRun {
+		uids, err := drift.ListTotalMembersDrift(ctx, totalMembersDriftBatch)
+		if err != nil {
+			return fmt.Errorf("failed to list committees with total_members drift: %w", err)
+		}
+		for _, uid := range uids {
+			slog.InfoContext(ctx, "total_members drift detected", "committee_uid", uid, "dry_run", true)
+		}
+		stats.Total, stats.Updated = len(uids), len(uids)
+		stats.Log(ctx, "sync total-members-attribute --drift-only")
+		return nil
+	}
+
+	repaired, failed := service.ReconcileTotalMembers(ctx, drift, rc.CommitteeBaseWriter, totalMembersDriftBatch)
+	stats.Total, stats.Updated, stats.Failed = repaired+failed, repaired, failed
+	stats.Log(ctx, "sync total-members-attribute --drift-only")
+	if failed > 0 {
+		return fmt.Errorf("%d committee total_members recount(s) failed", failed)
 	}
 	return nil
 }
@@ -106,18 +176,44 @@ func (s *totalMembersAttributeSubcommand) syncOne(ctx context.Context, rc comman
 		return nil
 	}
 
-	members, err := rc.CommitteeReader.ListMembersByCommittee(ctx, uid)
+	if rc.DryRun {
+		members, err := rc.CommitteeReader.ListMembersByCommittee(ctx, uid)
+		if err != nil {
+			stats.Failed++
+			slog.WarnContext(ctx, "failed to list members", "committee_uid", uid, "error", err)
+			return err
+		}
+		if base.TotalMembers == len(members) {
+			slog.DebugContext(ctx, "skipping committee, total_members already correct",
+				"committee_uid", uid,
+				"total_members", base.TotalMembers,
+			)
+			stats.Skipped++
+			return nil
+		}
+		slog.InfoContext(ctx, "total_members drift detected",
+			"committee_uid", uid,
+			"was", base.TotalMembers,
+			"now", len(members),
+			"dry_run", true,
+		)
+		stats.Updated++
+		return nil
+	}
+
+	updated, changed, err := rc.CommitteeBaseWriter.RecountTotalMembers(ctx, uid)
 	if err != nil {
 		stats.Failed++
-		slog.WarnContext(ctx, "failed to list members", "committee_uid", uid, "error", err)
+		slog.WarnContext(ctx, "failed to recount committee total_members",
+			"committee_uid", uid,
+			"error", err,
+		)
 		return err
 	}
-	actual := len(members)
-
-	if base.TotalMembers == actual {
+	if !changed {
 		slog.DebugContext(ctx, "skipping committee, total_members already correct",
 			"committee_uid", uid,
-			"total_members", actual,
+			"total_members", base.TotalMembers,
 		)
 		stats.Skipped++
 		return nil
@@ -126,23 +222,9 @@ func (s *totalMembersAttributeSubcommand) syncOne(ctx context.Context, rc comman
 	slog.InfoContext(ctx, "total_members drift detected",
 		"committee_uid", uid,
 		"was", base.TotalMembers,
-		"now", actual,
-		"dry_run", rc.DryRun,
+		"now", updated.TotalMembers,
+		"dry_run", false,
 	)
-
-	if rc.DryRun {
-		stats.Updated++
-		return nil
-	}
-
-	if _, _, err := rc.CommitteeBaseWriter.UpdateTotalMembers(ctx, uid, actual); err != nil {
-		stats.Failed++
-		slog.WarnContext(ctx, "failed to update committee total_members",
-			"committee_uid", uid,
-			"error", err,
-		)
-		return err
-	}
 
 	stats.Updated++
 	if sleep > 0 {

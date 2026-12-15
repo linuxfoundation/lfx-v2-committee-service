@@ -142,9 +142,10 @@ func (s *Store) UpdateHasMailingList(ctx context.Context, uid string, hasMailing
 	return base, changed, nil
 }
 
-// UpdateTotalMembers sets total_members; see port.CommitteeBaseWriter.
-func (s *Store) UpdateTotalMembers(ctx context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
-	base, changed, err := s.CommitteeReaderWriter.UpdateTotalMembers(ctx, uid, totalMembers)
+// RecountTotalMembers recounts total_members in the primary store, which counts its own members, and
+// replicates the base when the counter changed; see port.CommitteeBaseWriter.
+func (s *Store) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
+	base, changed, err := s.CommitteeReaderWriter.RecountTotalMembers(ctx, uid)
 	if err != nil || !changed {
 		return base, changed, err
 	}

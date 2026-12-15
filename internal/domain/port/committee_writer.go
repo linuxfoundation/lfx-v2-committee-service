@@ -38,9 +38,12 @@ type CommitteeBaseWriter interface {
 	// Returns (committee, true, nil) if the flag changed and was written; (nil, false, nil) if already correct (no write).
 	UpdateHasMailingList(ctx context.Context, uid string, hasMailingList bool) (*model.CommitteeBase, bool, error)
 
-	// UpdateTotalMembers atomically reads the committee, sets total_members, and writes back.
-	// Returns (committee, true, nil) if the count changed and was written; (nil, false, nil) if already correct (no write).
-	UpdateTotalMembers(ctx context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error)
+	// RecountTotalMembers sets total_members to the number of the committee's members, counted by
+	// the store itself so that concurrent recounts cannot leave an older count behind: the last
+	// recount to finish always counted every member committed before it started.
+	// Returns (committee, true, nil) if the count changed and was written; (nil, false, nil) if already
+	// correct (no write); errs.NotFound if the committee does not exist.
+	RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error)
 }
 
 // CommitteeSettingsWriter handles committee settings writing operations

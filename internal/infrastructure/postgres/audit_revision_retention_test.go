@@ -20,7 +20,7 @@ func TestStore_DerivedAuditRevision(t *testing.T) {
 	require.NoError(t, s.Create(ctx, testCommittee("committee-1", "project-1", "Group")))
 	_, businessRevision, err := s.GetBase(ctx, "committee-1")
 	require.NoError(t, err)
-	_, changed, err := s.UpdateTotalMembers(ctx, "committee-1", 42)
+	_, changed, err := s.RecountTotalMembers(ctx, "committee-1")
 	require.NoError(t, err)
 	require.True(t, changed)
 	base, rowRevision, err := s.GetBase(ctx, "committee-1")

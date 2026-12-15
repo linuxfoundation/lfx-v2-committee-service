@@ -692,45 +692,80 @@ func (s *storage) UpdateHasMailingList(ctx context.Context, uid string, hasMaili
 	return committee, true, nil
 }
 
-// UpdateTotalMembers implements CommitteeBaseWriter.
-func (s *storage) UpdateTotalMembers(ctx context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
-	committee := &model.CommitteeBase{}
-	rev, err := s.get(ctx, constants.KVBucketNameCommittees, uid, committee, false)
-	if err != nil {
-		if errors.Is(err, jetstream.ErrKeyNotFound) {
-			return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+// recountTotalMembersAttempts bounds the read-count-swap rounds of one RecountTotalMembers call.
+const recountTotalMembersAttempts = 5
+
+// RecountTotalMembers implements CommitteeBaseWriter. The KV store has no transaction that covers the
+// committee and its members, so the recount converges instead: it reads the committee (and its
+// revision) before counting, and swaps on that revision, so a recount that counted earlier loses the
+// swap to any recount that wrote in between and counts again. After a write it counts once more and
+// returns when the stored counter matches the count.
+//
+// Once a write has landed, the call reports it as a change even if a later round fails or the members
+// keep changing: the caller (the composite store) replicates only a reported change, and a redelivered
+// event would find the counter already right and report nothing. The next member event recounts again.
+// A committee deleted in between is still not found.
+func (s *storage) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
+	kv := s.client.kvStore[constants.KVBucketNameCommittees]
+	var written *model.CommitteeBase
+	fail := func(err error) (*model.CommitteeBase, bool, error) {
+		var notFound errs.NotFound
+		if written == nil || errors.As(err, &notFound) {
+			return nil, false, err
 		}
-		return nil, false, readError("failed to get committee", err)
+		slog.WarnContext(ctx, "total_members recount wrote a count but did not confirm it; the next member event recounts",
+			"committee_uid", uid,
+			"total_members", written.TotalMembers,
+			"error", err,
+		)
+		return written, true, nil
 	}
-
-	if committee.TotalMembers == totalMembers {
-		return nil, false, nil
-	}
-
-	committee.TotalMembers = totalMembers
-	committee.UpdatedAt = time.Now()
-
-	data, err := json.Marshal(committee)
-	if err != nil {
-		return nil, false, errs.NewUnexpected("failed to marshal committee", err)
-	}
-
-	newRevision, err := s.client.kvStore[constants.KVBucketNameCommittees].Update(ctx, uid, data, rev)
-	if err != nil {
-		if errors.Is(err, jetstream.ErrKeyNotFound) {
-			return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+	for attempt := 0; attempt < recountTotalMembersAttempts; attempt++ {
+		committee := &model.CommitteeBase{}
+		rev, err := s.get(ctx, constants.KVBucketNameCommittees, uid, committee, false)
+		if err != nil {
+			if errors.Is(err, jetstream.ErrKeyNotFound) {
+				return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+			}
+			return fail(readError("failed to get committee", err))
 		}
-		return nil, false, writeError(ctx, s.client.kvStore[constants.KVBucketNameCommittees], uid, "committee not found", "committee has been modified by another process", "failed to update committee total_members counter", err)
+		members, err := s.ListMembersByCommittee(ctx, uid)
+		if err != nil {
+			return fail(err)
+		}
+		count := len(members)
+		if committee.TotalMembers == count {
+			if written != nil {
+				return committee, true, nil
+			}
+			return nil, false, nil
+		}
+
+		committee.TotalMembers = count
+		committee.UpdatedAt = time.Now()
+		data, err := json.Marshal(committee)
+		if err != nil {
+			return fail(errs.NewUnexpected("failed to marshal committee", err))
+		}
+		newRevision, err := kv.Update(ctx, uid, data, rev)
+		if err != nil {
+			if errors.Is(err, jetstream.ErrKeyNotFound) {
+				return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+			}
+			if isJetStreamCASConflict(err) {
+				continue
+			}
+			return fail(writeError(ctx, kv, uid, "committee not found", "committee has been modified by another process", "failed to update committee total_members counter", err))
+		}
+		written = committee
+		slog.DebugContext(ctx, "recounted total_members in NATS storage",
+			"committee_uid", uid,
+			"total_members", count,
+			"old_revision", rev,
+			"new_revision", newRevision,
+		)
 	}
-
-	slog.DebugContext(ctx, "updated total_members in NATS storage",
-		"committee_uid", uid,
-		"total_members", totalMembers,
-		"old_revision", rev,
-		"new_revision", newRevision,
-	)
-
-	return committee, true, nil
+	return fail(errs.NewConflict("committee total_members recount did not settle; the members are still changing"))
 }
 
 // UpdateSetting updates a committee's settings in the KV store using optimistic locking via the provided revision.

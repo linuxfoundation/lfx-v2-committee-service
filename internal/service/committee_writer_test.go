@@ -146,9 +146,9 @@ func (w *TestMockCommitteeWriter) UpdateHasMailingList(ctx context.Context, uid 
 	return mockWriter.UpdateHasMailingList(ctx, uid, hasMailingList)
 }
 
-func (w *TestMockCommitteeWriter) UpdateTotalMembers(ctx context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
+func (w *TestMockCommitteeWriter) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
 	mockWriter := mock.NewMockCommitteeWriter(w.mock)
-	return mockWriter.UpdateTotalMembers(ctx, uid, totalMembers)
+	return mockWriter.RecountTotalMembers(ctx, uid)
 }
 
 func (w *TestMockCommitteeWriter) UpdateSetting(ctx context.Context, settings *model.CommitteeSettings, revision uint64) error {

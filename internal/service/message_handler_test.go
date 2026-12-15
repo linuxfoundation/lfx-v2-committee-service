@@ -990,17 +990,23 @@ func buildTotalMembersSyncMsg(committeeUID string) []byte {
 }
 
 // wrappedCommitteeWriter wraps a real MockCommitteeWriter and can be configured to force
-// UpdateTotalMembers to fail, for exercising the sync handler's error path.
+// RecountTotalMembers to fail, for exercising the sync handler's error path. beforeRecount, when
+// set, runs once before the first recount.
 type wrappedCommitteeWriter struct {
 	port.CommitteeWriter
 	totalMembersErr error
+	beforeRecount   func()
 }
 
-func (w *wrappedCommitteeWriter) UpdateTotalMembers(ctx context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
+func (w *wrappedCommitteeWriter) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
 	if w.totalMembersErr != nil {
 		return nil, false, w.totalMembersErr
 	}
-	return w.CommitteeWriter.UpdateTotalMembers(ctx, uid, totalMembers)
+	if hook := w.beforeRecount; hook != nil {
+		w.beforeRecount = nil
+		hook()
+	}
+	return w.CommitteeWriter.RecountTotalMembers(ctx, uid)
 }
 
 func TestHandleCommitteeTotalMembersSync(t *testing.T) {
@@ -1138,7 +1144,7 @@ func TestHandleCommitteeTotalMembersSync(t *testing.T) {
 			},
 		},
 		{
-			name:        "UpdateTotalMembers fails — propagates error",
+			name:        "RecountTotalMembers fails — propagates error",
 			subject:     constants.CommitteeMemberCreatedSubject,
 			messageData: buildTotalMembersSyncMsg(committeeUID),
 			setupMock: func(repo *mock.MockRepository) {
@@ -1194,9 +1200,51 @@ func TestHandleCommitteeTotalMembersSync(t *testing.T) {
 	}
 }
 
+// TestHandleCommitteeTotalMembersSync_OlderEventFinishingLastKeepsTheCount covers the lost update
+// behind counters that were under by one: the event for an earlier member is still being handled
+// when a later member is added and its event handled to the end. Because the store counts at the
+// moment it writes, the earlier event finishing last cannot write back the older, smaller count.
+func TestHandleCommitteeTotalMembersSync_OlderEventFinishingLastKeepsTheCount(t *testing.T) {
+	ctx := context.Background()
+	uid := uuid.New().String()
+
+	mockRepo := mock.NewMockRepository()
+	mockRepo.ClearAll()
+	mockRepo.AddCommittee(&model.Committee{CommitteeBase: model.CommitteeBase{UID: uid, ProjectUID: "proj-1", Name: "Test Committee"}})
+	mockRepo.AddCommitteeMember(uid, &model.CommitteeMember{
+		CommitteeMemberBase: model.CommitteeMemberBase{UID: uuid.New().String(), CommitteeUID: uid},
+	})
+
+	writer := &wrappedCommitteeWriter{CommitteeWriter: mock.NewMockCommitteeWriter(mockRepo)}
+	handler := NewMessageHandlerOrchestrator(
+		WithCommitteeReaderForMessageHandler(
+			NewCommitteeReaderOrchestrator(WithCommitteeReader(mockRepo)),
+		),
+		WithCommitteeWriterForMessageHandler(writer),
+		WithCommitteePublisherForMessageHandler(&spyCommitteePublisher{}),
+	)
+	event := func() *mockStreamMessenger {
+		return &mockStreamMessenger{subject: constants.CommitteeMemberCreatedSubject, data: buildTotalMembersSyncMsg(uid)}
+	}
+
+	// The newer member is added, and its event handled completely, while the older event is
+	// between its start and its write.
+	writer.beforeRecount = func() {
+		mockRepo.AddCommitteeMember(uid, &model.CommitteeMember{
+			CommitteeMemberBase: model.CommitteeMemberBase{UID: uuid.New().String(), CommitteeUID: uid},
+		})
+		require.NoError(t, handler.HandleCommitteeTotalMembersSync(ctx, event()))
+	}
+	require.NoError(t, handler.HandleCommitteeTotalMembersSync(ctx, event()))
+
+	base, _, err := mockRepo.GetBase(ctx, uid)
+	require.NoError(t, err)
+	assert.Equal(t, 2, base.TotalMembers, "the older event finishing last must not write back its smaller count")
+}
+
 // TestHandleCommitteeTotalMembersSync_SanitizesCharterEmailForIndex guards against a
 // regression where this handler re-indexed the raw *model.CommitteeBase returned by
-// UpdateTotalMembers (or GetBase, on the already-correct/redelivery path) without
+// RecountTotalMembers (or GetBase, on the already-correct/redelivery path) without
 // stripping charter.updated_by.email, unlike the create/update flows in
 // committee_writer.go which call sanitizeCommitteeBaseForPublish.
 func TestHandleCommitteeTotalMembersSync_SanitizesCharterEmailForIndex(t *testing.T) {

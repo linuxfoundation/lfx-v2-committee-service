@@ -55,7 +55,7 @@ func revisionCases() []revisionCase {
 			},
 		},
 		{
-			name: "committee total_members counter",
+			name: "committee has_mailing_list counter",
 			create: func(t *testing.T, ctx context.Context, s *Store) {
 				require.NoError(t, s.Create(ctx, testCommittee("c-1", "project-1", "Committee One")))
 			},
@@ -67,7 +67,7 @@ func revisionCases() []revisionCase {
 			update: func(t *testing.T, ctx context.Context, s *Store, _ uint64) error {
 				base, _, err := s.GetBase(ctx, "c-1")
 				require.NoError(t, err)
-				_, _, err = s.UpdateTotalMembers(ctx, "c-1", base.TotalMembers+1)
+				_, _, err = s.UpdateHasMailingList(ctx, "c-1", !base.HasMailingList)
 				return err
 			},
 		},
@@ -304,14 +304,15 @@ func TestWithRevision_counterStatementRefusesLowerRevision(t *testing.T) {
 	store := newTestStore(t)
 	require.NoError(t, store.Create(mustWithRevision(t, ctx, 1000), testCommittee("c-1", "project-1", "Committee One")))
 
-	err := store.pool.QueryRow(ctx, updateTotalMembers.update, "c-1", 7, time.Now(), int64(1000)).Scan(new(any), new(any))
+	// The fixture has a mailing list, so false is a change.
+	err := store.pool.QueryRow(ctx, updateHasMailingList.update, "c-1", false, time.Now(), int64(1000)).Scan(new(any), new(any))
 	require.ErrorIs(t, err, pgx.ErrNoRows, "an equal revision matches no row")
-	err = store.pool.QueryRow(ctx, updateTotalMembers.update, "c-1", 7, time.Now(), int64(999)).Scan(new(any), new(any))
+	err = store.pool.QueryRow(ctx, updateHasMailingList.update, "c-1", false, time.Now(), int64(999)).Scan(new(any), new(any))
 	require.ErrorIs(t, err, pgx.ErrNoRows, "a lower revision matches no row")
 
 	base, _, err := store.GetBase(ctx, "c-1")
 	require.NoError(t, err)
-	assert.NotEqual(t, 7, base.TotalMembers)
+	assert.True(t, base.HasMailingList)
 }
 
 // A put without a revision replaces the brief with the same uid; the revision it is given is the one left behind.
@@ -361,25 +362,25 @@ func TestStore_counterNotChanged(t *testing.T) {
 	var validation errs.Validation
 
 	t.Run("a missing committee is not found", func(t *testing.T) {
-		_, _, err := store.counterNotChanged(ctx, "missing", updateTotalMembers, 5, "failed")
+		_, _, err := store.counterNotChanged(ctx, "missing", updateHasMailingList, true, "failed")
 		requireNotFound(t, err)
 	})
 
 	t.Run("a column that already has the value is an unchanged no-op", func(t *testing.T) {
-		got, changed, err := store.counterNotChanged(mustWithRevision(t, ctx, 900), "c-1", updateTotalMembers, base.TotalMembers, "failed")
+		got, changed, err := store.counterNotChanged(mustWithRevision(t, ctx, 900), "c-1", updateHasMailingList, base.HasMailingList, "failed")
 		require.NoError(t, err)
 		assert.False(t, changed)
 		assert.Nil(t, got)
 	})
 
 	t.Run("a refused change with an explicit revision is an error, not a no-op", func(t *testing.T) {
-		_, changed, err := store.counterNotChanged(mustWithRevision(t, ctx, 900), "c-1", updateTotalMembers, base.TotalMembers+1, "failed")
+		_, changed, err := store.counterNotChanged(mustWithRevision(t, ctx, 900), "c-1", updateHasMailingList, !base.HasMailingList, "failed")
 		require.ErrorAs(t, err, &validation)
 		assert.False(t, changed)
 	})
 
 	t.Run("a refused change without one is a conflict", func(t *testing.T) {
-		_, _, err := store.counterNotChanged(ctx, "c-1", updateTotalMembers, base.TotalMembers+1, "failed")
+		_, _, err := store.counterNotChanged(ctx, "c-1", updateHasMailingList, !base.HasMailingList, "failed")
 		requireConflict(t, err)
 	})
 }
@@ -403,6 +404,15 @@ func TestWithRevision_staleStillRejected(t *testing.T) {
 func TestContract_Committee(t *testing.T) {
 	storetest.RunCommitteeContract(t, storetest.Backend{Name: "postgres"}, func(t *testing.T) port.CommitteeReaderWriter {
 		return newTestStore(t)
+	})
+}
+
+func TestTotalMembersRecountRace(t *testing.T) {
+	storetest.RunTotalMembersRecountRace(t, context.Background(), storetest.Backend{Name: "postgres"}, func(t *testing.T) port.CommitteeReaderWriter {
+		return newTestStore(t)
+	})
+	storetest.RunTotalMembersRecountRace(t, auditContext(t), storetest.Backend{Name: "postgres-audited"}, func(t *testing.T) port.CommitteeReaderWriter {
+		return NewAuditedStore(newTestStore(t).pool)
 	})
 }
 

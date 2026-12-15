@@ -6,6 +6,7 @@ package storetest
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -286,29 +287,13 @@ func runCommitteeContract(t *testing.T, backend Backend, newStore CommitteeFacto
 		_, revision, err := store.GetBase(ctx, "uid-1")
 		require.NoError(t, err)
 
-		got, changed, err := store.UpdateTotalMembers(ctx, "uid-1", 9)
-		require.NoError(t, err)
-		require.True(t, changed)
-		assert.Equal(t, 9, got.TotalMembers)
-		_, newRevision, err := store.GetBase(ctx, "uid-1")
-		require.NoError(t, err)
-		assert.NotEqual(t, revision, newRevision)
-
-		got, changed, err = store.UpdateTotalMembers(ctx, "uid-1", 9)
-		require.NoError(t, err)
-		assert.False(t, changed)
-		assert.Nil(t, got)
-		_, sameRevision, err := store.GetBase(ctx, "uid-1")
-		require.NoError(t, err)
-		assert.Equal(t, newRevision, sameRevision, "an unchanged value writes nothing")
-
-		got, changed, err = store.UpdateHasMailingList(ctx, "uid-1", false)
+		got, changed, err := store.UpdateHasMailingList(ctx, "uid-1", false)
 		require.NoError(t, err)
 		require.True(t, changed)
 		assert.False(t, got.HasMailingList)
 		_, mailingListRevision, err := store.GetBase(ctx, "uid-1")
 		require.NoError(t, err)
-		assert.NotEqual(t, sameRevision, mailingListRevision)
+		assert.NotEqual(t, revision, mailingListRevision)
 		_, changed, err = store.UpdateHasMailingList(ctx, "uid-1", false)
 		require.NoError(t, err)
 		assert.False(t, changed)
@@ -316,9 +301,46 @@ func runCommitteeContract(t *testing.T, backend Backend, newStore CommitteeFacto
 		require.NoError(t, err)
 		assert.Equal(t, mailingListRevision, unchangedRevision, "an unchanged value writes nothing")
 
-		_, _, err = store.UpdateTotalMembers(ctx, "missing", 1)
-		requireNotFound(t, err)
 		_, _, err = store.UpdateHasMailingList(ctx, "missing", true)
+		requireNotFound(t, err)
+	})
+
+	t.Run("a total_members recount stores the actual member count", func(t *testing.T) {
+		store := newStore(t)
+		// The fixture stores a count of 4 that no member backs.
+		require.NoError(t, store.Create(ctx, NewCommittee("uid-1", "project-1", "Committee One")))
+		for i := range 2 {
+			require.NoError(t, store.CreateMember(ctx, NewMember(fmt.Sprintf("m-%d", i), "uid-1", fmt.Sprintf("first.last%d@example.com", i))))
+		}
+		_, revision, err := store.GetBase(ctx, "uid-1")
+		require.NoError(t, err)
+
+		got, changed, err := store.RecountTotalMembers(ctx, "uid-1")
+		require.NoError(t, err)
+		require.True(t, changed)
+		assert.Equal(t, 2, got.TotalMembers)
+		stored, recountRevision, err := store.GetBase(ctx, "uid-1")
+		require.NoError(t, err)
+		assert.Equal(t, 2, stored.TotalMembers)
+		assert.NotEqual(t, revision, recountRevision)
+
+		got, changed, err = store.RecountTotalMembers(ctx, "uid-1")
+		require.NoError(t, err)
+		assert.False(t, changed)
+		assert.Nil(t, got)
+		_, sameRevision, err := store.GetBase(ctx, "uid-1")
+		require.NoError(t, err)
+		assert.Equal(t, recountRevision, sameRevision, "an unchanged count writes nothing")
+
+		_, memberRevision, err := store.GetMember(ctx, "m-0")
+		require.NoError(t, err)
+		require.NoError(t, store.DeleteMember(ctx, "m-0", memberRevision))
+		got, changed, err = store.RecountTotalMembers(ctx, "uid-1")
+		require.NoError(t, err)
+		require.True(t, changed)
+		assert.Equal(t, 1, got.TotalMembers)
+
+		_, _, err = store.RecountTotalMembers(ctx, "missing")
 		requireNotFound(t, err)
 	})
 
@@ -334,5 +356,46 @@ func runCommitteeContract(t *testing.T, backend Backend, newStore CommitteeFacto
 			return store.UpdateBase(ctx, &model.Committee{CommitteeBase: update}, revision)
 		}, requireConflict)
 		assert.Equal(t, 1, wins)
+	})
+}
+
+// RunTotalMembersRecountRace checks that concurrent member creates, each followed by a recount, leave
+// the stored total_members equal to the number of members. It is kept out of RunCommitteeContract
+// because the dual composite modes replicate each of those concurrent writes and count a copy that a
+// newer one overtook as a secondary failure, which that suite asserts never happens. ctx carries
+// whatever the store needs for a write, such as audit attribution.
+func RunTotalMembersRecountRace(t *testing.T, ctx context.Context, backend Backend, newStore CommitteeFactory) {
+	t.Run(backend.Name, func(t *testing.T) {
+		store := newStore(t)
+		committee := NewCommittee("uid-1", "project-1", "Committee One")
+		committee.TotalMembers = 0
+		require.NoError(t, store.Create(ctx, committee))
+		const writers = 8
+		var wg sync.WaitGroup
+		results := make([]error, writers)
+		for i := range writers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := store.CreateMember(ctx, NewMember(fmt.Sprintf("m-%d", i), "uid-1", fmt.Sprintf("first.last%d@example.com", i))); err != nil {
+					results[i] = err
+					return
+				}
+				// A recount can lose to the members still changing; the event that
+				// triggered it is then redelivered, which a retry stands in for here.
+				for range 5 {
+					if _, _, results[i] = store.RecountTotalMembers(ctx, "uid-1"); results[i] == nil {
+						return
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		for _, err := range results {
+			require.NoError(t, err)
+		}
+		base, _, err := store.GetBase(ctx, "uid-1")
+		require.NoError(t, err)
+		assert.Equal(t, writers, base.TotalMembers)
 	})
 }
