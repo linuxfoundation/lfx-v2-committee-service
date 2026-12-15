@@ -20,4 +20,15 @@ const (
 	RelationInvitee = "invitee"
 	// RelationApplicant is the relation name for the applicant of a committee_application.
 	RelationApplicant = "applicant"
+	// RelationRosterViewer is the committee relation that may read the e-mail-free member roster.
+	RelationRosterViewer = "roster_viewer"
+	// RelationCommitteeForMemberRosterAccess is the committee relation that, when it points at the
+	// committee itself, makes the committee's members roster viewers.
+	RelationCommitteeForMemberRosterAccess = "committee_for_member_roster_access"
+)
+
+const (
+	// MemberVisibilityBasicProfile is the member_visibility value that shows the roster
+	// (names, roles and organizations, never e-mail) to everyone who can view the committee.
+	MemberVisibilityBasicProfile = "basic_profile"
 )

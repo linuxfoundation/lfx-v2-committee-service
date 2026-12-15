@@ -129,8 +129,8 @@ func (uc *committeeWriterOrchestrator) memberOrgStatus(ctx context.Context, memb
 	return status
 }
 
-// PublishMemberIndex re-indexes a stored member as an update, without writing storage or sending
-// its event or access-control messages.
+// PublishMemberIndex re-indexes a stored member and its roster record as an update, without
+// writing storage or sending its event or access-control messages.
 func (uc *committeeWriterOrchestrator) PublishMemberIndex(ctx context.Context, member *model.CommitteeMember) error {
 	if member == nil {
 		return errs.NewValidation("committee member cannot be nil")
@@ -144,7 +144,10 @@ func (uc *committeeWriterOrchestrator) PublishMemberIndex(ctx context.Context, m
 	if err != nil {
 		return errs.NewUnexpected("failed to build member indexer message", err)
 	}
-	return uc.committeePublisher.Indexer(ctx, constants.IndexCommitteeMemberSubject, built, false)
+	if err := uc.committeePublisher.Indexer(ctx, constants.IndexCommitteeMemberSubject, built, false); err != nil {
+		return err
+	}
+	return uc.publishMemberRosterIndex(ctx, model.ActionUpdated, member, false)
 }
 
 // reconcileMemberDataIssues closes the race between a member write and a change to enable_voting or

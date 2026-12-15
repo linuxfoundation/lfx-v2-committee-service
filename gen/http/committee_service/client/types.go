@@ -1062,6 +1062,11 @@ type GetCommitteeMemberResponseBody CommitteeMemberFullWithReadonlyAttributesRes
 // service "list-committee-members" endpoint HTTP response body.
 type ListCommitteeMembersResponseBody []*CommitteeMemberFullWithReadonlyAttributesResponse
 
+// ListMyCommitteeMembershipsResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body.
+type ListMyCommitteeMembershipsResponseBody []*CommitteeMemberFullWithReadonlyAttributesResponse
+
 // GetOrgCommitteeSeatsResponseBody is the type of the "committee-service"
 // service "get-org-committee-seats" endpoint HTTP response body.
 type GetOrgCommitteeSeatsResponseBody struct {
@@ -2264,6 +2269,38 @@ type ListCommitteeMembersNotFoundResponseBody struct {
 // "committee-service" service "list-committee-members" endpoint HTTP response
 // body for the "ServiceUnavailable" error.
 type ListCommitteeMembersServiceUnavailableResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// ListMyCommitteeMembershipsBadRequestResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body for the "BadRequest" error.
+type ListMyCommitteeMembershipsBadRequestResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// ListMyCommitteeMembershipsForbiddenResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body for the "Forbidden" error.
+type ListMyCommitteeMembershipsForbiddenResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// ListMyCommitteeMembershipsInternalServerErrorResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body for the "InternalServerError" error.
+type ListMyCommitteeMembershipsInternalServerErrorResponseBody struct {
+	// Error message
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+}
+
+// ListMyCommitteeMembershipsServiceUnavailableResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body for the "ServiceUnavailable" error.
+type ListMyCommitteeMembershipsServiceUnavailableResponseBody struct {
 	// Error message
 	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
 }
@@ -6332,6 +6369,58 @@ func NewListCommitteeMembersNotFound(body *ListCommitteeMembersNotFoundResponseB
 // NewListCommitteeMembersServiceUnavailable builds a committee-service service
 // list-committee-members endpoint ServiceUnavailable error.
 func NewListCommitteeMembersServiceUnavailable(body *ListCommitteeMembersServiceUnavailableResponseBody) *committeeservice.ServiceUnavailableError {
+	v := &committeeservice.ServiceUnavailableError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewListMyCommitteeMembershipsCommitteeMemberFullWithReadonlyAttributesOK
+// builds a "committee-service" service "list-my-committee-memberships"
+// endpoint result from a HTTP "OK" response.
+func NewListMyCommitteeMembershipsCommitteeMemberFullWithReadonlyAttributesOK(body []*CommitteeMemberFullWithReadonlyAttributesResponse) []*committeeservice.CommitteeMemberFullWithReadonlyAttributes {
+	v := make([]*committeeservice.CommitteeMemberFullWithReadonlyAttributes, len(body))
+	for i, val := range body {
+		v[i] = unmarshalCommitteeMemberFullWithReadonlyAttributesResponseToCommitteeserviceCommitteeMemberFullWithReadonlyAttributes(val)
+	}
+
+	return v
+}
+
+// NewListMyCommitteeMembershipsBadRequest builds a committee-service service
+// list-my-committee-memberships endpoint BadRequest error.
+func NewListMyCommitteeMembershipsBadRequest(body *ListMyCommitteeMembershipsBadRequestResponseBody) *committeeservice.BadRequestError {
+	v := &committeeservice.BadRequestError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewListMyCommitteeMembershipsForbidden builds a committee-service service
+// list-my-committee-memberships endpoint Forbidden error.
+func NewListMyCommitteeMembershipsForbidden(body *ListMyCommitteeMembershipsForbiddenResponseBody) *committeeservice.ForbiddenError {
+	v := &committeeservice.ForbiddenError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewListMyCommitteeMembershipsInternalServerError builds a committee-service
+// service list-my-committee-memberships endpoint InternalServerError error.
+func NewListMyCommitteeMembershipsInternalServerError(body *ListMyCommitteeMembershipsInternalServerErrorResponseBody) *committeeservice.InternalServerError {
+	v := &committeeservice.InternalServerError{
+		Message: *body.Message,
+	}
+
+	return v
+}
+
+// NewListMyCommitteeMembershipsServiceUnavailable builds a committee-service
+// service list-my-committee-memberships endpoint ServiceUnavailable error.
+func NewListMyCommitteeMembershipsServiceUnavailable(body *ListMyCommitteeMembershipsServiceUnavailableResponseBody) *committeeservice.ServiceUnavailableError {
 	v := &committeeservice.ServiceUnavailableError{
 		Message: *body.Message,
 	}
@@ -11627,6 +11716,44 @@ func ValidateListCommitteeMembersNotFoundResponseBody(body *ListCommitteeMembers
 // validations defined on
 // list-committee-members_ServiceUnavailable_response_body
 func ValidateListCommitteeMembersServiceUnavailableResponseBody(body *ListCommitteeMembersServiceUnavailableResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateListMyCommitteeMembershipsBadRequestResponseBody runs the
+// validations defined on list-my-committee-memberships_BadRequest_response_body
+func ValidateListMyCommitteeMembershipsBadRequestResponseBody(body *ListMyCommitteeMembershipsBadRequestResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateListMyCommitteeMembershipsForbiddenResponseBody runs the validations
+// defined on list-my-committee-memberships_Forbidden_response_body
+func ValidateListMyCommitteeMembershipsForbiddenResponseBody(body *ListMyCommitteeMembershipsForbiddenResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateListMyCommitteeMembershipsInternalServerErrorResponseBody runs the
+// validations defined on
+// list-my-committee-memberships_InternalServerError_response_body
+func ValidateListMyCommitteeMembershipsInternalServerErrorResponseBody(body *ListMyCommitteeMembershipsInternalServerErrorResponseBody) (err error) {
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	return
+}
+
+// ValidateListMyCommitteeMembershipsServiceUnavailableResponseBody runs the
+// validations defined on
+// list-my-committee-memberships_ServiceUnavailable_response_body
+func ValidateListMyCommitteeMembershipsServiceUnavailableResponseBody(body *ListMyCommitteeMembershipsServiceUnavailableResponseBody) (err error) {
 	if body.Message == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
 	}

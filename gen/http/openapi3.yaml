@@ -54,7 +54,7 @@ paths:
                             charter:
                                 url: https://example.org/governance/charter.pdf
                             chat_channel: https://slack.example.org/channels/tsc
-                            chat_webhook_url: hhi
+                            chat_webhook_url: hi6
                             deliverables:
                                 - Quarterly technical roadmap
                                 - Annual governance review
@@ -1207,28 +1207,10 @@ paths:
                         schema:
                             $ref: '#/components/schemas/UploadCommitteeDocumentRequestBody'
                         example:
-                            content_type: Ut eaque eum placeat soluta facere doloribus.
-                            description: pn8
+                            content_type: Soluta facere doloribus autem eligendi.
+                            description: 6tb
                             file:
-                                - 69
-                                - 108
-                                - 105
-                                - 103
-                                - 101
-                                - 110
-                                - 100
-                                - 105
-                                - 32
-                                - 97
-                                - 100
-                                - 105
-                                - 112
-                                - 105
-                                - 115
-                                - 99
-                                - 105
-                                - 32
-                                - 110
+                                - 78
                                 - 105
                                 - 115
                                 - 105
@@ -1238,8 +1220,35 @@ paths:
                                 - 116
                                 - 97
                                 - 109
+                                - 32
+                                - 112
+                                - 114
+                                - 111
+                                - 118
+                                - 105
+                                - 100
+                                - 101
+                                - 110
+                                - 116
+                                - 32
+                                - 118
+                                - 101
+                                - 110
+                                - 105
+                                - 97
+                                - 109
+                                - 32
+                                - 97
+                                - 115
+                                - 115
+                                - 117
+                                - 109
+                                - 101
+                                - 110
+                                - 100
+                                - 97
                                 - 46
-                            file_name: Perspiciatis excepturi sint qui.
+                            file_name: Qui quam ut eaque eum.
                             folder_uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
                             name: Architecture Decision Record
             responses:
@@ -1577,7 +1586,7 @@ paths:
                         schema:
                             $ref: '#/components/schemas/UpdateCommitteeDocumentRequestBody'
                         example:
-                            description: 6z3
+                            description: 91e
                             folder_uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
                             name: Architecture Decision Record
             responses:
@@ -3196,6 +3205,22 @@ paths:
                                         name: First Last
                                         username: first-last
                                       url: https://confluence.example.com/architecture-decisions
+                                    - committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                      created_at: "2023-01-15T10:30:00Z"
+                                      created_by:
+                                        avatar: https://example.com/avatar.png
+                                        name: First Last
+                                        username: first-last
+                                      description: Confluence wiki — architecture decisions log
+                                      folder_uid: f1e2d3c4-b5a6-7890-fedc-ba9876543210
+                                      name: Technical Architecture Decision Records
+                                      uid: c1d2e3f4-a5b6-7890-cdef-123456789012
+                                      updated_at: "2023-06-20T14:45:30Z"
+                                      updated_by:
+                                        avatar: https://example.com/avatar.png
+                                        name: First Last
+                                        username: first-last
+                                      url: https://confluence.example.com/architecture-decisions
                             example:
                                 - committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
                                   created_at: "2023-01-15T10:30:00Z"
@@ -3332,8 +3357,8 @@ paths:
                         schema:
                             $ref: '#/components/schemas/CreateCommitteeLinkRequestBody'
                         example:
-                            description: sub
-                            folder_uid: e82b7800-e5fe-4a94-a9db-76aee64d5727
+                            description: n0j
+                            folder_uid: 2c4fb8b8-5fcb-418e-8130-cca1b184f2ef
                             name: Technical Architecture Decision Records
                             url: https://confluence.example.com/architecture-decisions
             responses:
@@ -3657,8 +3682,8 @@ paths:
                         schema:
                             $ref: '#/components/schemas/CreateCommitteeLinkRequestBody'
                         example:
-                            description: lo2
-                            folder_uid: 921d5285-ce33-4fbb-b95b-db01df87864b
+                            description: lji
+                            folder_uid: c88dc16b-0b49-433e-819b-3e47fce0eb09
                             name: Technical Architecture Decision Records
                             url: https://confluence.example.com/architecture-decisions
             responses:
@@ -4570,6 +4595,26 @@ paths:
                                     end_date: "2024-12-31"
                                     start_date: "2023-01-01"
                                     status: Voting Rep
+                                - appointed_by: Community
+                                  email: first.last@example.com
+                                  first_name: First
+                                  job_title: Chief Technology Officer
+                                  last_name: Last
+                                  linkedin_profile: https://www.linkedin.com/in/first-last
+                                  organization:
+                                    id: org-123456
+                                    name: The Linux Foundation
+                                    website: https://linuxfoundation.org
+                                  role:
+                                    end_date: "2024-12-31"
+                                    name: Chair
+                                    start_date: "2023-01-01"
+                                  status: Active
+                                  username: first-last
+                                  voting:
+                                    end_date: "2024-12-31"
+                                    start_date: "2023-01-01"
+                                    status: Voting Rep
             responses:
                 "200":
                     description: OK response.
@@ -4921,7 +4966,7 @@ paths:
                                   name: John Doe
                                   username: auditor_user_id1
                             business_email_required: false
-                            chat_webhook_url: 2b5
+                            chat_webhook_url: b5l
                             last_reviewed_at: "2025-08-04T09:00:00Z"
                             last_reviewed_by: user_id_12345
                             member_visibility: hidden
@@ -5512,7 +5557,7 @@ paths:
                                 $ref: '#/components/schemas/NoChatWebhookError'
                             example:
                                 code: no_chat_webhook
-                                message: Odit dolor temporibus eius.
+                                message: Eius voluptas eos aut dolor ea.
                 "500":
                     description: 'InternalServerError: Internal server error'
                     content:
@@ -5569,7 +5614,7 @@ paths:
                     type: array
                     items:
                         type: string
-                        example: Iure accusantium eos.
+                        example: Accusantium eos.
                     description: Resolved project-family UIDs (foundation root + descendants) the BFF scopes seats to
                     example:
                         - 7cad5a8d-19d0-41a4-81a6-043453daf9ee
@@ -5777,6 +5822,211 @@ paths:
                                 $ref: '#/components/schemas/ConflictError'
                             example:
                                 message: The resource already exists.
+                "500":
+                    description: 'InternalServerError: Internal server error'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/InternalServerError'
+                            example:
+                                message: An internal server error occurred.
+                "503":
+                    description: 'ServiceUnavailable: Service unavailable'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ServiceUnavailableError'
+                            example:
+                                message: The service is unavailable.
+            security:
+                - jwt_header_Authorization: []
+    /committees/members/me:
+        get:
+            tags:
+                - committee-service
+            summary: list-my-committee-memberships committee-service
+            description: List the authenticated user's own committee member records, across every committee. The user is the token's principal, matched against each member record's username; a member record without a username is not returned. Records whose committee no longer exists are left out. Anonymous and machine (client credentials) callers get 403.
+            operationId: committee-service#list-my-committee-memberships
+            parameters:
+                - name: v
+                  in: query
+                  description: Version of the API
+                  allowEmptyValue: true
+                  required: true
+                  schema:
+                    type: string
+                    description: Version of the API
+                    example: "1"
+                    enum:
+                        - "1"
+                  example: "1"
+            responses:
+                "200":
+                    description: OK response.
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items:
+                                    $ref: '#/components/schemas/CommitteeMemberFullWithReadonlyAttributes'
+                                example:
+                                    - appointed_by: Community
+                                      committee_category: Board
+                                      committee_name: Technical Steering Committee
+                                      committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                      created_at: "2023-01-15T10:30:00Z"
+                                      data_issues:
+                                        - organization_missing
+                                      email: user@example.com
+                                      first_name: John
+                                      job_title: Chief Technology Officer
+                                      last_name: Doe
+                                      linkedin_profile: https://www.linkedin.com/in/johndoe
+                                      organization:
+                                        id: org-123456
+                                        name: The Linux Foundation
+                                        website: https://linuxfoundation.org
+                                      role:
+                                        end_date: "2024-12-31"
+                                        name: Chair
+                                        start_date: "2023-01-01"
+                                      status: Active
+                                      uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
+                                      updated_at: "2023-06-20T14:45:30Z"
+                                      username: user123
+                                      voting:
+                                        end_date: "2024-12-31"
+                                        start_date: "2023-01-01"
+                                        status: Voting Rep
+                                    - appointed_by: Community
+                                      committee_category: Board
+                                      committee_name: Technical Steering Committee
+                                      committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                      created_at: "2023-01-15T10:30:00Z"
+                                      data_issues:
+                                        - organization_missing
+                                      email: user@example.com
+                                      first_name: John
+                                      job_title: Chief Technology Officer
+                                      last_name: Doe
+                                      linkedin_profile: https://www.linkedin.com/in/johndoe
+                                      organization:
+                                        id: org-123456
+                                        name: The Linux Foundation
+                                        website: https://linuxfoundation.org
+                                      role:
+                                        end_date: "2024-12-31"
+                                        name: Chair
+                                        start_date: "2023-01-01"
+                                      status: Active
+                                      uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
+                                      updated_at: "2023-06-20T14:45:30Z"
+                                      username: user123
+                                      voting:
+                                        end_date: "2024-12-31"
+                                        start_date: "2023-01-01"
+                                        status: Voting Rep
+                                    - appointed_by: Community
+                                      committee_category: Board
+                                      committee_name: Technical Steering Committee
+                                      committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                      created_at: "2023-01-15T10:30:00Z"
+                                      data_issues:
+                                        - organization_missing
+                                      email: user@example.com
+                                      first_name: John
+                                      job_title: Chief Technology Officer
+                                      last_name: Doe
+                                      linkedin_profile: https://www.linkedin.com/in/johndoe
+                                      organization:
+                                        id: org-123456
+                                        name: The Linux Foundation
+                                        website: https://linuxfoundation.org
+                                      role:
+                                        end_date: "2024-12-31"
+                                        name: Chair
+                                        start_date: "2023-01-01"
+                                      status: Active
+                                      uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
+                                      updated_at: "2023-06-20T14:45:30Z"
+                                      username: user123
+                                      voting:
+                                        end_date: "2024-12-31"
+                                        start_date: "2023-01-01"
+                                        status: Voting Rep
+                            example:
+                                - appointed_by: Community
+                                  committee_category: Board
+                                  committee_name: Technical Steering Committee
+                                  committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                  created_at: "2023-01-15T10:30:00Z"
+                                  data_issues:
+                                    - organization_missing
+                                  email: user@example.com
+                                  first_name: John
+                                  job_title: Chief Technology Officer
+                                  last_name: Doe
+                                  linkedin_profile: https://www.linkedin.com/in/johndoe
+                                  organization:
+                                    id: org-123456
+                                    name: The Linux Foundation
+                                    website: https://linuxfoundation.org
+                                  role:
+                                    end_date: "2024-12-31"
+                                    name: Chair
+                                    start_date: "2023-01-01"
+                                  status: Active
+                                  uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
+                                  updated_at: "2023-06-20T14:45:30Z"
+                                  username: user123
+                                  voting:
+                                    end_date: "2024-12-31"
+                                    start_date: "2023-01-01"
+                                    status: Voting Rep
+                                - appointed_by: Community
+                                  committee_category: Board
+                                  committee_name: Technical Steering Committee
+                                  committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                                  created_at: "2023-01-15T10:30:00Z"
+                                  data_issues:
+                                    - organization_missing
+                                  email: user@example.com
+                                  first_name: John
+                                  job_title: Chief Technology Officer
+                                  last_name: Doe
+                                  linkedin_profile: https://www.linkedin.com/in/johndoe
+                                  organization:
+                                    id: org-123456
+                                    name: The Linux Foundation
+                                    website: https://linuxfoundation.org
+                                  role:
+                                    end_date: "2024-12-31"
+                                    name: Chair
+                                    start_date: "2023-01-01"
+                                  status: Active
+                                  uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
+                                  updated_at: "2023-06-20T14:45:30Z"
+                                  username: user123
+                                  voting:
+                                    end_date: "2024-12-31"
+                                    start_date: "2023-01-01"
+                                    status: Voting Rep
+                "400":
+                    description: 'BadRequest: Bad request'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/BadRequestError'
+                            example:
+                                message: The request was invalid.
+                "403":
+                    description: 'Forbidden: Forbidden'
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                            example:
+                                message: You do not have permission to perform this action.
                 "500":
                     description: 'InternalServerError: Internal server error'
                     content:
@@ -8412,12 +8662,12 @@ components:
                 description:
                     type: string
                     description: Optional description
-                    example: ngm
+                    example: gmh
                     maxLength: 2000
                 folder_uid:
                     type: string
                     description: Optional folder UID to place this link in
-                    example: 0001d01d-f66a-42d4-b992-347193a8c7d8
+                    example: 8201d01d-f66a-42d4-b992-347193a8c7d8
                     format: uuid
                 name:
                     type: string

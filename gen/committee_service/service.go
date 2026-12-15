@@ -160,6 +160,12 @@ type Service interface {
 	GetCommitteeMember(context.Context, *GetCommitteeMemberPayload) (res *GetCommitteeMemberResult, err error)
 	// List all members of a committee
 	ListCommitteeMembers(context.Context, *ListCommitteeMembersPayload) (res []*CommitteeMemberFullWithReadonlyAttributes, err error)
+	// List the authenticated user's own committee member records, across every
+	// committee. The user is the token's principal, matched against each member
+	// record's username; a member record without a username is not returned.
+	// Records whose committee no longer exists are left out. Anonymous and machine
+	// (client credentials) callers get 403.
+	ListMyCommitteeMemberships(context.Context, *ListMyCommitteeMembershipsPayload) (res []*CommitteeMemberFullWithReadonlyAttributes, err error)
 	// List a B2B organization's committee seats across the membership project
 	// family (Org Lens Board & Committee tab)
 	GetOrgCommitteeSeats(context.Context, *GetOrgCommitteeSeatsPayload) (res *OrgCommitteeSeatPage, err error)
@@ -360,7 +366,7 @@ const ServiceName = "committee-service"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [49]string{"create-committee", "get-committee-base", "update-committee-base", "delete-committee", "get-committee-settings", "update-committee-settings", "record-committee-review", "readyz", "livez", "create-committee-member", "bulk-create-committee-members", "get-committee-member", "list-committee-members", "get-org-committee-seats", "reassign-org-committee-seat", "update-committee-member", "delete-committee-member", "get-invite", "create-invite", "revoke-invite", "accept-invite", "decline-invite", "get-application", "submit-application", "approve-application", "reject-application", "withdraw-application", "join-committee", "leave-committee", "get-committee-link", "list-committee-links", "create-committee-link", "update-committee-link", "delete-committee-link", "get-committee-link-folder", "list-committee-link-folders", "create-committee-link-folder", "update-committee-link-folder", "delete-committee-link-folder", "upload-committee-document", "get-committee-document", "download-committee-document", "update-committee-document", "delete-committee-document", "get-current-weekly-brief", "generate-weekly-brief", "preview-generate-weekly-brief", "update-current-weekly-brief", "share-weekly-brief-to-chat"}
+var MethodNames = [50]string{"create-committee", "get-committee-base", "update-committee-base", "delete-committee", "get-committee-settings", "update-committee-settings", "record-committee-review", "readyz", "livez", "create-committee-member", "bulk-create-committee-members", "get-committee-member", "list-committee-members", "list-my-committee-memberships", "get-org-committee-seats", "reassign-org-committee-seat", "update-committee-member", "delete-committee-member", "get-invite", "create-invite", "revoke-invite", "accept-invite", "decline-invite", "get-application", "submit-application", "approve-application", "reject-application", "withdraw-application", "join-committee", "leave-committee", "get-committee-link", "list-committee-links", "create-committee-link", "update-committee-link", "delete-committee-link", "get-committee-link-folder", "list-committee-link-folders", "create-committee-link-folder", "update-committee-link-folder", "delete-committee-link-folder", "upload-committee-document", "get-committee-document", "download-committee-document", "update-committee-document", "delete-committee-document", "get-current-weekly-brief", "generate-weekly-brief", "preview-generate-weekly-brief", "update-current-weekly-brief", "share-weekly-brief-to-chat"}
 
 // Optional accept-invite request body.
 type AcceptInviteOptionalBody struct {
@@ -1906,6 +1912,15 @@ type ListCommitteeMembersPayload struct {
 	Version string
 	// Committee UID -- v2 uid, not related to v1 id directly
 	UID string
+}
+
+// ListMyCommitteeMembershipsPayload is the payload type of the
+// committee-service service list-my-committee-memberships method.
+type ListMyCommitteeMembershipsPayload struct {
+	// JWT token issued by Heimdall
+	BearerToken *string
+	// Version of the API
+	Version string
 }
 
 // OrgCommitteeSeat is the result type of the committee-service service

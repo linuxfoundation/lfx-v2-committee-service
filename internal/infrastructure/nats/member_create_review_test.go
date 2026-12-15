@@ -298,7 +298,7 @@ func TestBulkMemberRecoveryRetirementFailure(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, fault.failed.Load(), "failure must occur after committed CAS")
 			require.Equal(t, model.BulkMemberAdded, results[0].Status)
-			require.Len(t, publisher.IndexerMessages, 1)
+			require.Len(t, publisher.IndexerMessages, 2, "the member record and its roster record")
 			require.Equal(t, 1, publisher.MemberPutCallCount)
 			created := publisher.LastEvent.(*model.CommitteeEvent).Data.(*model.CommitteeMemberCreatedEventData)
 			require.True(t, created.SkipNotification)
@@ -306,7 +306,7 @@ func TestBulkMemberRecoveryRetirementFailure(t *testing.T) {
 			repeated, err := writer.CreateMembers(ctx, base.UID, []*model.CommitteeMember{row()}, service.BulkMemberCreateOptions{SkipEnrichment: true})
 			require.NoError(t, err)
 			require.Equal(t, model.BulkReasonAlreadyMember, repeated[0].Reason)
-			require.Len(t, publisher.IndexerMessages, 1, "completed retries never replay publication")
+			require.Len(t, publisher.IndexerMessages, 2, "completed retries never replay publication")
 			require.Equal(t, 1, publisher.MemberPutCallCount)
 			op, err := kv.Get(ctx, memberCreateOperationKey(ctx, base.UID, row().Email))
 			require.NoError(t, err)
@@ -607,7 +607,7 @@ func testMemberDeleteFenceRecovery(t *testing.T) {
 			require.NoError(t, err, "the content-free fence must be retained")
 			require.NotContains(t, string(entry.Value()), member.Email)
 			if scenario != "request cancelled" {
-				require.Len(t, publisher.IndexerMessages, 1)
+				require.Len(t, publisher.IndexerMessages, 2, "the member record and its roster record")
 				require.Equal(t, 1, publisher.MemberRemoveCallCount)
 			}
 			require.Error(t, s.CreateMember(context.Background(), member), "a delayed create cannot resurrect the deleted UID")

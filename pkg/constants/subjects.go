@@ -77,6 +77,11 @@ const (
 	// The subject is of the form: lfx.index.committee_member
 	IndexCommitteeMemberSubject = "lfx.index.committee_member"
 
+	// IndexCommitteeMemberRosterSubject is the subject for the e-mail-free committee member
+	// roster index, readable by committee#roster_viewer.
+	// The subject is of the form: lfx.index.committee_member_roster
+	IndexCommitteeMemberRosterSubject = "lfx.index.committee_member_roster"
+
 	// IndexCommitteeInviteSubject is the subject for the committee invite index.
 	// The subject is of the form: lfx.index.committee_invite
 	IndexCommitteeInviteSubject = "lfx.index.committee_invite"

@@ -299,20 +299,32 @@ func TestCommitteeWriterOrchestrator_PublishMemberIndex(t *testing.T) {
 	}}
 
 	require.NoError(t, orchestrator.PublishMemberIndex(context.Background(), member))
-	require.Equal(t, []string{constants.IndexCommitteeMemberSubject}, publisher.IndexerSubjects)
+	require.Equal(t, []string{constants.IndexCommitteeMemberSubject, constants.IndexCommitteeMemberRosterSubject}, publisher.IndexerSubjects,
+		"the roster record is re-indexed with the member record")
 	assert.Nil(t, publisher.LastEvent, "a data-issue re-index sends no member event")
 
-	raw, err := json.Marshal(publisher.LastIndexerMessage)
-	require.NoError(t, err)
-	var sent struct {
+	type sentMessage struct {
 		Action string         `json:"action"`
 		Tags   []string       `json:"tags"`
 		Data   map[string]any `json:"data"`
 	}
-	require.NoError(t, json.Unmarshal(raw, &sent))
+	decode := func(message any) sentMessage {
+		raw, err := json.Marshal(message)
+		require.NoError(t, err)
+		var sent sentMessage
+		require.NoError(t, json.Unmarshal(raw, &sent))
+		return sent
+	}
+	sent := decode(publisher.IndexerMessages[0])
 	assert.Equal(t, string(model.ActionUpdated), sent.Action)
 	assert.Contains(t, sent.Tags, "data_issue:organization_missing")
 	assert.Equal(t, []any{"organization_missing"}, sent.Data["data_issues"])
+
+	roster := decode(publisher.IndexerMessages[1])
+	assert.Equal(t, string(model.ActionUpdated), roster.Action)
+	assert.NotContains(t, roster.Data, "email")
+	assert.NotContains(t, roster.Data, "data_issues")
+	assert.NotContains(t, roster.Tags, "data_issue:organization_missing")
 
 	assert.Error(t, orchestrator.PublishMemberIndex(context.Background(), nil))
 }

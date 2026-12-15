@@ -30,6 +30,7 @@ type Client struct {
 	BulkCreateCommitteeMembersEndpoint goa.Endpoint
 	GetCommitteeMemberEndpoint         goa.Endpoint
 	ListCommitteeMembersEndpoint       goa.Endpoint
+	ListMyCommitteeMembershipsEndpoint goa.Endpoint
 	GetOrgCommitteeSeatsEndpoint       goa.Endpoint
 	ReassignOrgCommitteeSeatEndpoint   goa.Endpoint
 	UpdateCommitteeMemberEndpoint      goa.Endpoint
@@ -70,7 +71,7 @@ type Client struct {
 
 // NewClient initializes a "committee-service" service client given the
 // endpoints.
-func NewClient(createCommittee, getCommitteeBase, updateCommitteeBase, deleteCommittee, getCommitteeSettings, updateCommitteeSettings, recordCommitteeReview, readyz, livez, createCommitteeMember, bulkCreateCommitteeMembers, getCommitteeMember, listCommitteeMembers, getOrgCommitteeSeats, reassignOrgCommitteeSeat, updateCommitteeMember, deleteCommitteeMember, getInvite, createInvite, revokeInvite, acceptInvite, declineInvite, getApplication, submitApplication, approveApplication, rejectApplication, withdrawApplication, joinCommittee, leaveCommittee, getCommitteeLink, listCommitteeLinks, createCommitteeLink, updateCommitteeLink, deleteCommitteeLink, getCommitteeLinkFolder, listCommitteeLinkFolders, createCommitteeLinkFolder, updateCommitteeLinkFolder, deleteCommitteeLinkFolder, uploadCommitteeDocument, getCommitteeDocument, downloadCommitteeDocument, updateCommitteeDocument, deleteCommitteeDocument, getCurrentWeeklyBrief, generateWeeklyBrief, previewGenerateWeeklyBrief, updateCurrentWeeklyBrief, shareWeeklyBriefToChat goa.Endpoint) *Client {
+func NewClient(createCommittee, getCommitteeBase, updateCommitteeBase, deleteCommittee, getCommitteeSettings, updateCommitteeSettings, recordCommitteeReview, readyz, livez, createCommitteeMember, bulkCreateCommitteeMembers, getCommitteeMember, listCommitteeMembers, listMyCommitteeMemberships, getOrgCommitteeSeats, reassignOrgCommitteeSeat, updateCommitteeMember, deleteCommitteeMember, getInvite, createInvite, revokeInvite, acceptInvite, declineInvite, getApplication, submitApplication, approveApplication, rejectApplication, withdrawApplication, joinCommittee, leaveCommittee, getCommitteeLink, listCommitteeLinks, createCommitteeLink, updateCommitteeLink, deleteCommitteeLink, getCommitteeLinkFolder, listCommitteeLinkFolders, createCommitteeLinkFolder, updateCommitteeLinkFolder, deleteCommitteeLinkFolder, uploadCommitteeDocument, getCommitteeDocument, downloadCommitteeDocument, updateCommitteeDocument, deleteCommitteeDocument, getCurrentWeeklyBrief, generateWeeklyBrief, previewGenerateWeeklyBrief, updateCurrentWeeklyBrief, shareWeeklyBriefToChat goa.Endpoint) *Client {
 	return &Client{
 		CreateCommitteeEndpoint:            createCommittee,
 		GetCommitteeBaseEndpoint:           getCommitteeBase,
@@ -85,6 +86,7 @@ func NewClient(createCommittee, getCommitteeBase, updateCommitteeBase, deleteCom
 		BulkCreateCommitteeMembersEndpoint: bulkCreateCommitteeMembers,
 		GetCommitteeMemberEndpoint:         getCommitteeMember,
 		ListCommitteeMembersEndpoint:       listCommitteeMembers,
+		ListMyCommitteeMembershipsEndpoint: listMyCommitteeMemberships,
 		GetOrgCommitteeSeatsEndpoint:       getOrgCommitteeSeats,
 		ReassignOrgCommitteeSeatEndpoint:   reassignOrgCommitteeSeat,
 		UpdateCommitteeMemberEndpoint:      updateCommitteeMember,
@@ -330,6 +332,23 @@ func (c *Client) GetCommitteeMember(ctx context.Context, p *GetCommitteeMemberPa
 func (c *Client) ListCommitteeMembers(ctx context.Context, p *ListCommitteeMembersPayload) (res []*CommitteeMemberFullWithReadonlyAttributes, err error) {
 	var ires any
 	ires, err = c.ListCommitteeMembersEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.([]*CommitteeMemberFullWithReadonlyAttributes), nil
+}
+
+// ListMyCommitteeMemberships calls the "list-my-committee-memberships"
+// endpoint of the "committee-service" service.
+// ListMyCommitteeMemberships may return the following errors:
+//   - "BadRequest" (type *BadRequestError): Bad request
+//   - "Forbidden" (type *ForbiddenError): Forbidden
+//   - "InternalServerError" (type *InternalServerError): Internal server error
+//   - "ServiceUnavailable" (type *ServiceUnavailableError): Service unavailable
+//   - error: internal error
+func (c *Client) ListMyCommitteeMemberships(ctx context.Context, p *ListMyCommitteeMembershipsPayload) (res []*CommitteeMemberFullWithReadonlyAttributes, err error) {
+	var ires any
+	ires, err = c.ListMyCommitteeMembershipsEndpoint(ctx, p)
 	if err != nil {
 		return
 	}

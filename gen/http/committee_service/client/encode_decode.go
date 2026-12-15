@@ -2012,6 +2012,154 @@ func DecodeListCommitteeMembersResponse(decoder func(*http.Response) goahttp.Dec
 	}
 }
 
+// BuildListMyCommitteeMembershipsRequest instantiates a HTTP request object
+// with method and path set to call the "committee-service" service
+// "list-my-committee-memberships" endpoint
+func (c *Client) BuildListMyCommitteeMembershipsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListMyCommitteeMembershipsCommitteeServicePath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("committee-service", "list-my-committee-memberships", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListMyCommitteeMembershipsRequest returns an encoder for requests sent
+// to the committee-service list-my-committee-memberships server.
+func EncodeListMyCommitteeMembershipsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*committeeservice.ListMyCommitteeMembershipsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("committee-service", "list-my-committee-memberships", "*committeeservice.ListMyCommitteeMembershipsPayload", v)
+		}
+		if p.BearerToken != nil {
+			head := *p.BearerToken
+			if !strings.Contains(head, " ") {
+				req.Header.Set("Authorization", "Bearer "+head)
+			} else {
+				req.Header.Set("Authorization", head)
+			}
+		}
+		values := req.URL.Query()
+		values.Add("v", p.Version)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListMyCommitteeMembershipsResponse returns a decoder for responses
+// returned by the committee-service list-my-committee-memberships endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeListMyCommitteeMembershipsResponse may return the following errors:
+//   - "BadRequest" (type *committeeservice.BadRequestError): http.StatusBadRequest
+//   - "Forbidden" (type *committeeservice.ForbiddenError): http.StatusForbidden
+//   - "InternalServerError" (type *committeeservice.InternalServerError): http.StatusInternalServerError
+//   - "ServiceUnavailable" (type *committeeservice.ServiceUnavailableError): http.StatusServiceUnavailable
+//   - error: internal error
+func DecodeListMyCommitteeMembershipsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListMyCommitteeMembershipsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "list-my-committee-memberships", err)
+			}
+			for _, e := range body {
+				if e != nil {
+					if err2 := ValidateCommitteeMemberFullWithReadonlyAttributesResponse(e); err2 != nil {
+						err = goa.MergeErrors(err, err2)
+					}
+				}
+			}
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "list-my-committee-memberships", err)
+			}
+			res := NewListMyCommitteeMembershipsCommitteeMemberFullWithReadonlyAttributesOK(body)
+			return res, nil
+		case http.StatusBadRequest:
+			var (
+				body ListMyCommitteeMembershipsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "list-my-committee-memberships", err)
+			}
+			err = ValidateListMyCommitteeMembershipsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "list-my-committee-memberships", err)
+			}
+			return nil, NewListMyCommitteeMembershipsBadRequest(&body)
+		case http.StatusForbidden:
+			var (
+				body ListMyCommitteeMembershipsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "list-my-committee-memberships", err)
+			}
+			err = ValidateListMyCommitteeMembershipsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "list-my-committee-memberships", err)
+			}
+			return nil, NewListMyCommitteeMembershipsForbidden(&body)
+		case http.StatusInternalServerError:
+			var (
+				body ListMyCommitteeMembershipsInternalServerErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "list-my-committee-memberships", err)
+			}
+			err = ValidateListMyCommitteeMembershipsInternalServerErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "list-my-committee-memberships", err)
+			}
+			return nil, NewListMyCommitteeMembershipsInternalServerError(&body)
+		case http.StatusServiceUnavailable:
+			var (
+				body ListMyCommitteeMembershipsServiceUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("committee-service", "list-my-committee-memberships", err)
+			}
+			err = ValidateListMyCommitteeMembershipsServiceUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("committee-service", "list-my-committee-memberships", err)
+			}
+			return nil, NewListMyCommitteeMembershipsServiceUnavailable(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("committee-service", "list-my-committee-memberships", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildGetOrgCommitteeSeatsRequest instantiates a HTTP request object with
 // method and path set to call the "committee-service" service
 // "get-org-committee-seats" endpoint

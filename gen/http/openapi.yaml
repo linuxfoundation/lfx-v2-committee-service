@@ -3578,6 +3578,61 @@ paths:
                 - http
             security:
                 - jwt_header_Authorization: []
+    /committees/members/me:
+        get:
+            tags:
+                - committee-service
+            summary: list-my-committee-memberships committee-service
+            description: List the authenticated user's own committee member records, across every committee. The user is the token's principal, matched against each member record's username; a member record without a username is not returned. Records whose committee no longer exists are left out. Anonymous and machine (client credentials) callers get 403.
+            operationId: committee-service#list-my-committee-memberships
+            parameters:
+                - name: v
+                  in: query
+                  description: Version of the API
+                  required: true
+                  type: string
+                  enum:
+                    - "1"
+                - name: Authorization
+                  in: header
+                  description: JWT token issued by Heimdall
+                  required: false
+                  type: string
+            responses:
+                "200":
+                    description: OK response.
+                    schema:
+                        type: array
+                        items:
+                            $ref: '#/definitions/CommitteeMemberFullWithReadonlyAttributes'
+                "400":
+                    description: Bad Request response.
+                    schema:
+                        $ref: '#/definitions/BadRequestError'
+                        required:
+                            - message
+                "403":
+                    description: Forbidden response.
+                    schema:
+                        $ref: '#/definitions/ForbiddenError'
+                        required:
+                            - message
+                "500":
+                    description: Internal Server Error response.
+                    schema:
+                        $ref: '#/definitions/InternalServerError'
+                        required:
+                            - message
+                "503":
+                    description: Service Unavailable response.
+                    schema:
+                        $ref: '#/definitions/ServiceUnavailableError'
+                        required:
+                            - message
+            schemes:
+                - http
+            security:
+                - jwt_header_Authorization: []
 definitions:
     AcceptInviteOptionalBody:
         title: AcceptInviteOptionalBody
@@ -3806,7 +3861,7 @@ definitions:
                 type: array
                 items:
                     type: string
-                    example: ytw
+                    example: hnl
                     maxLength: 500
                 description: The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
@@ -3908,7 +3963,7 @@ definitions:
                 type: array
                 items:
                     type: string
-                    example: i8v
+                    example: tw7
                     maxLength: 500
                 description: The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
@@ -4138,7 +4193,7 @@ definitions:
                 type: array
                 items:
                     type: string
-                    example: sd5
+                    example: ypy
                     maxLength: 500
                 description: The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
@@ -4257,7 +4312,7 @@ definitions:
                 type: array
                 items:
                     type: string
-                    example: sfo
+                    example: d5r
                     maxLength: 500
                 description: The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
@@ -4601,6 +4656,13 @@ definitions:
                     $ref: '#/definitions/CommitteeMemberBulkCreateRowResult'
                 description: One result per submitted row, in submission order
                 example:
+                    - email: first.last@example.com
+                      index: 0
+                      member_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
+                      message: member already exists in the committee
+                      reason: already_member
+                      retryable: false
+                      status: skipped
                     - email: first.last@example.com
                       index: 0
                       member_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
@@ -5160,90 +5222,10 @@ definitions:
                         end_date: "2024-12-31"
                         start_date: "2023-01-01"
                         status: Voting Rep
-                    - appointed_by: Community
-                      email: first.last@example.com
-                      first_name: First
-                      job_title: Chief Technology Officer
-                      last_name: Last
-                      linkedin_profile: https://www.linkedin.com/in/first-last
-                      organization:
-                        id: org-123456
-                        name: The Linux Foundation
-                        website: https://linuxfoundation.org
-                      role:
-                        end_date: "2024-12-31"
-                        name: Chair
-                        start_date: "2023-01-01"
-                      status: Active
-                      username: first-last
-                      voting:
-                        end_date: "2024-12-31"
-                        start_date: "2023-01-01"
-                        status: Voting Rep
-                    - appointed_by: Community
-                      email: first.last@example.com
-                      first_name: First
-                      job_title: Chief Technology Officer
-                      last_name: Last
-                      linkedin_profile: https://www.linkedin.com/in/first-last
-                      organization:
-                        id: org-123456
-                        name: The Linux Foundation
-                        website: https://linuxfoundation.org
-                      role:
-                        end_date: "2024-12-31"
-                        name: Chair
-                        start_date: "2023-01-01"
-                      status: Active
-                      username: first-last
-                      voting:
-                        end_date: "2024-12-31"
-                        start_date: "2023-01-01"
-                        status: Voting Rep
                 minItems: 1
                 maxItems: 100
         example:
             members:
-                - appointed_by: Community
-                  email: first.last@example.com
-                  first_name: First
-                  job_title: Chief Technology Officer
-                  last_name: Last
-                  linkedin_profile: https://www.linkedin.com/in/first-last
-                  organization:
-                    id: org-123456
-                    name: The Linux Foundation
-                    website: https://linuxfoundation.org
-                  role:
-                    end_date: "2024-12-31"
-                    name: Chair
-                    start_date: "2023-01-01"
-                  status: Active
-                  username: first-last
-                  voting:
-                    end_date: "2024-12-31"
-                    start_date: "2023-01-01"
-                    status: Voting Rep
-                - appointed_by: Community
-                  email: first.last@example.com
-                  first_name: First
-                  job_title: Chief Technology Officer
-                  last_name: Last
-                  linkedin_profile: https://www.linkedin.com/in/first-last
-                  organization:
-                    id: org-123456
-                    name: The Linux Foundation
-                    website: https://linuxfoundation.org
-                  role:
-                    end_date: "2024-12-31"
-                    name: Chair
-                    start_date: "2023-01-01"
-                  status: Active
-                  username: first-last
-                  voting:
-                    end_date: "2024-12-31"
-                    start_date: "2023-01-01"
-                    status: Voting Rep
                 - appointed_by: Community
                   email: first.last@example.com
                   first_name: First
@@ -5286,12 +5268,12 @@ definitions:
             description:
                 type: string
                 description: Optional description
-                example: ocd
+                example: uya
                 maxLength: 2000
             folder_uid:
                 type: string
                 description: Optional folder UID to place this link in
-                example: 49a7b0bf-dc74-4fd1-8afc-e8ff3bfc04f5
+                example: 33529e81-0329-44aa-8824-900e9329463a
                 format: uuid
             name:
                 type: string
@@ -5306,8 +5288,8 @@ definitions:
                 pattern: ^https?://[^\s/$.?#][^\s]*$
                 maxLength: 2048
         example:
-            description: zem
-            folder_uid: ed555d3a-2758-438a-bdba-f5ca93d6cf45
+            description: bzh
+            folder_uid: 0318d4eb-d6e1-4de9-86ef-2a599c1a4bd5
             name: Technical Architecture Decision Records
             url: https://confluence.example.com/architecture-decisions
         required:
@@ -5554,14 +5536,14 @@ definitions:
             chat_webhook_url:
                 type: string
                 description: 'Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. Optional and write-only: never returned from GET (has_chat_webhook reports whether one is set). Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. On create, omit for none. On settings update, omit the field (or send null) to preserve the stored value, and send an empty string to clear it.'
-                example: nrj
+                example: tel
                 pattern: ^$|^https://hooks\.slack\.com/[^\s]*$
                 maxLength: 500
             deliverables:
                 type: array
                 items:
                     type: string
-                    example: szx
+                    example: rj0
                     maxLength: 500
                 description: The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
@@ -5666,7 +5648,7 @@ definitions:
                 type: array
                 items:
                     type: string
-                    example: cyp
+                    example: zxj
                     maxLength: 500
                 description: The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
@@ -5712,7 +5694,7 @@ definitions:
             charter:
                 url: https://example.org/governance/charter.pdf
             chat_channel: https://slack.example.org/channels/tsc
-            chat_webhook_url: ste
+            chat_webhook_url: 8vu
             deliverables:
                 - Quarterly technical roadmap
                 - Annual governance review
@@ -5987,7 +5969,7 @@ definitions:
                 type: array
                 items:
                     type: string
-                    example: 10k
+                    example: ibj
                     maxLength: 500
                 description: The deliverables of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
@@ -6079,7 +6061,7 @@ definitions:
                 type: array
                 items:
                     type: string
-                    example: shn
+                    example: 0k4
                     maxLength: 500
                 description: The scope of the committee, as a list of bullet points. Optional. On create, omit to leave it unset. On update (PUT is a full replace), omit or send null to clear it (an empty list also clears it).
                 example:
@@ -6180,12 +6162,12 @@ definitions:
             description:
                 type: string
                 description: Optional description; omit to clear it
-                example: 39v
+                example: vrf
                 maxLength: 2000
             folder_uid:
                 type: string
                 description: Folder UID to place this link in; omit to move it to the root
-                example: e801cfdd-56df-4ad2-9c24-81116064e3c2
+                example: 374bf8f2-eca5-4640-9629-1f2ea9a03d36
                 format: uuid
             name:
                 type: string
@@ -6200,8 +6182,8 @@ definitions:
                 pattern: ^https?://[^\s/$.?#][^\s]*$
                 maxLength: 2048
         example:
-            description: pt9
-            folder_uid: 348d6f49-9d96-4a83-b56e-c736bd7a67bc
+            description: 9ki
+            folder_uid: ec3506f5-0104-483c-81e4-5b98b35049b1
             name: Technical Architecture Decision Records
             url: https://confluence.example.com/architecture-decisions
         required:
@@ -6404,7 +6386,7 @@ definitions:
             chat_webhook_url:
                 type: string
                 description: 'Slack Incoming Webhook URL for sharing the weekly brief to a Slack channel. Optional and write-only: never returned from GET (has_chat_webhook reports whether one is set). Only Slack Incoming Webhooks (https://hooks.slack.com/...) are currently accepted; other chat platforms are not supported. On create, omit for none. On settings update, omit the field (or send null) to preserve the stored value, and send an empty string to clear it.'
-                example: bib
+                example: c0x
                 pattern: ^$|^https://hooks\.slack\.com/[^\s]*$
                 maxLength: 500
             last_reviewed_at:
@@ -6451,7 +6433,7 @@ definitions:
                   name: John Doe
                   username: auditor_user_id1
             business_email_required: false
-            chat_webhook_url: hc0
+            chat_webhook_url: t2b
             last_reviewed_at: "2025-08-04T09:00:00Z"
             last_reviewed_by: user_id_12345
             member_visibility: hidden
@@ -6498,23 +6480,17 @@ definitions:
             content_type:
                 type: string
                 description: MIME type of the uploaded file
-                example: Aut laboriosam deserunt sed autem ut.
+                example: Deserunt sed autem ut voluptatum.
             description:
                 type: string
                 description: Optional description
-                example: 9z3
+                example: e6x
                 maxLength: 2000
             file:
                 type: string
                 description: File content
                 example:
-                    - 68
-                    - 105
-                    - 99
-                    - 116
-                    - 97
-                    - 32
-                    - 101
+                    - 69
                     - 120
                     - 32
                     - 100
@@ -6529,7 +6505,7 @@ definitions:
             file_name:
                 type: string
                 description: Original file name (from the uploaded file part)
-                example: Atque ex perspiciatis numquam ut dignissimos.
+                example: Numquam ut dignissimos excepturi aut.
             folder_uid:
                 type: string
                 description: Optional folder UID to place this document in
@@ -6910,19 +6886,19 @@ definitions:
                     $ref: '#/definitions/GroupWeeklyBriefSourceRef'
                 description: Sources considered by the generator
                 example:
-                    - excerpt: 1ec
+                    - excerpt: ldn
                       id: https://meet.example.org/abc123
                       kind: meeting
                       title: 2026-05-12 weekly sync
-                    - excerpt: 1ec
+                    - excerpt: ldn
                       id: https://meet.example.org/abc123
                       kind: meeting
                       title: 2026-05-12 weekly sync
-                    - excerpt: 1ec
+                    - excerpt: ldn
                       id: https://meet.example.org/abc123
                       kind: meeting
                       title: 2026-05-12 weekly sync
-                    - excerpt: 1ec
+                    - excerpt: ldn
                       id: https://meet.example.org/abc123
                       kind: meeting
                       title: 2026-05-12 weekly sync
@@ -7148,19 +7124,19 @@ definitions:
                     $ref: '#/definitions/GroupWeeklyBriefSourceRef'
                 description: Sources considered by the generator
                 example:
-                    - excerpt: 1ec
+                    - excerpt: ldn
                       id: https://meet.example.org/abc123
                       kind: meeting
                       title: 2026-05-12 weekly sync
-                    - excerpt: 1ec
+                    - excerpt: ldn
                       id: https://meet.example.org/abc123
                       kind: meeting
                       title: 2026-05-12 weekly sync
-                    - excerpt: 1ec
+                    - excerpt: ldn
                       id: https://meet.example.org/abc123
                       kind: meeting
                       title: 2026-05-12 weekly sync
-                    - excerpt: 1ec
+                    - excerpt: ldn
                       id: https://meet.example.org/abc123
                       kind: meeting
                       title: 2026-05-12 weekly sync
@@ -7478,24 +7454,6 @@ definitions:
                     $ref: '#/definitions/OrgCommitteeSeat'
                 description: The committee seats in this page
                 example:
-                    - appointed_by: Community
-                      avatar: https://example.com/avatar.png
-                      committee_category: Board
-                      committee_name: Technical Steering Committee
-                      committee_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
-                      email: user@example.com
-                      first_name: John
-                      is_org_editable: true
-                      job_title: Chief Technology Officer
-                      last_name: Doe
-                      organization_id: 001B000000IqhSLIAZ
-                      project_slug: example-foundation
-                      project_uid: 7cad5a8d-19d0-41a4-81a6-043453daf9ee
-                      reason: This seat is foundation-controlled.
-                      role_name: Chair
-                      uid: 2200b646-fbb2-4de7-ad80-fd195a874baf
-                      username: user123
-                      voting_status: Voting Rep
                     - appointed_by: Community
                       avatar: https://example.com/avatar.png
                       committee_category: Board

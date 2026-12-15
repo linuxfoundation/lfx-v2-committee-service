@@ -46,6 +46,12 @@ This service contains the following API endpoints:
   - `PUT /{member_uid}`: replace an existing committee member (requires complete resource with all fields)
   - `DELETE /{member_uid}`: remove a member from a committee
 
+- `/committees/members/me`
+  - `GET`: list the signed-in user's own member records across every committee, matched by the
+    token principal's username (records without a username are not returned, and records of
+    deleted committees are left out). Needs no relation on the committees; anonymous and machine
+    callers get 403
+
 - `/committees/{uid}/invites`
   - `POST`: create an invite, or reinstate the existing invite for the same email when it is revoked, declined, expired, or accepted with its member no longer in the committee
   - `GET /{invite_uid}`: retrieve an invite

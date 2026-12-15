@@ -31,6 +31,7 @@ type Endpoints struct {
 	BulkCreateCommitteeMembers goa.Endpoint
 	GetCommitteeMember         goa.Endpoint
 	ListCommitteeMembers       goa.Endpoint
+	ListMyCommitteeMemberships goa.Endpoint
 	GetOrgCommitteeSeats       goa.Endpoint
 	ReassignOrgCommitteeSeat   goa.Endpoint
 	UpdateCommitteeMember      goa.Endpoint
@@ -95,6 +96,7 @@ func NewEndpoints(s Service) *Endpoints {
 		BulkCreateCommitteeMembers: NewBulkCreateCommitteeMembersEndpoint(s, a.JWTAuth),
 		GetCommitteeMember:         NewGetCommitteeMemberEndpoint(s, a.JWTAuth),
 		ListCommitteeMembers:       NewListCommitteeMembersEndpoint(s, a.JWTAuth),
+		ListMyCommitteeMemberships: NewListMyCommitteeMembershipsEndpoint(s, a.JWTAuth),
 		GetOrgCommitteeSeats:       NewGetOrgCommitteeSeatsEndpoint(s, a.JWTAuth),
 		ReassignOrgCommitteeSeat:   NewReassignOrgCommitteeSeatEndpoint(s, a.JWTAuth),
 		UpdateCommitteeMember:      NewUpdateCommitteeMemberEndpoint(s, a.JWTAuth),
@@ -150,6 +152,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.BulkCreateCommitteeMembers = m(e.BulkCreateCommitteeMembers)
 	e.GetCommitteeMember = m(e.GetCommitteeMember)
 	e.ListCommitteeMembers = m(e.ListCommitteeMembers)
+	e.ListMyCommitteeMemberships = m(e.ListMyCommitteeMemberships)
 	e.GetOrgCommitteeSeats = m(e.GetOrgCommitteeSeats)
 	e.ReassignOrgCommitteeSeat = m(e.ReassignOrgCommitteeSeat)
 	e.UpdateCommitteeMember = m(e.UpdateCommitteeMember)
@@ -455,6 +458,30 @@ func NewListCommitteeMembersEndpoint(s Service, authJWTFn security.AuthJWTFunc) 
 			return nil, err
 		}
 		return s.ListCommitteeMembers(ctx, p)
+	}
+}
+
+// NewListMyCommitteeMembershipsEndpoint returns an endpoint function that
+// calls the method "list-my-committee-memberships" of service
+// "committee-service".
+func NewListMyCommitteeMembershipsEndpoint(s Service, authJWTFn security.AuthJWTFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListMyCommitteeMembershipsPayload)
+		var err error
+		sc := security.JWTScheme{
+			Name:           "jwt",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var token string
+		if p.BearerToken != nil {
+			token = *p.BearerToken
+		}
+		ctx, err = authJWTFn(ctx, token, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListMyCommitteeMemberships(ctx, p)
 	}
 }
 

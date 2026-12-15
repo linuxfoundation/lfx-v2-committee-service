@@ -81,6 +81,7 @@ These are published by this service and also subscribed by this service (queue
 "lfx.index.committee"
 "lfx.index.committee_settings"
 "lfx.index.committee_member"
+"lfx.index.committee_member_roster" // e-mail-free roster record, checked against committee#roster_viewer
 "lfx.index.committee_invite"
 "lfx.index.committee_application"
 "lfx.index.committee_link"

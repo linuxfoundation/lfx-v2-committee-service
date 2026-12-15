@@ -87,6 +87,7 @@ These fields are carried inside the message `data` object.
 |---|---|---|
 | `writer` | Usernames from `CommitteeSettings.Writers` | Only when `Writers` is non-empty |
 | `auditor` | Usernames from `CommitteeSettings.Auditors` | Only when `Auditors` is non-empty |
+| `roster_viewer` | `["*"]` (written as `user:*`) | Only when `member_visibility` is `basic_profile` and the committee is public |
 
 > Usernames are the `Username` field of each `CommitteeUser` entry (LFX usernames). When only an email is provided, the service resolves the username via `lfx.auth-service.email_to_username` before publishing. Users with an empty `Username` are skipped.
 
@@ -95,10 +96,29 @@ These fields are carried inside the message `data` object.
 | Reference | Value | Condition |
 |---|---|---|
 | `project` | `CommitteeBase.ProjectUID` | Always |
+| `committee_for_member_roster_access` | `committee:{CommitteeBase.UID}` (the committee itself) | Only when `member_visibility` is `basic_profile` |
+
+The value carries its `committee:` prefix because fga-sync prefixes a bare value with the reference key, not with an object type.
 
 #### Exclude Relations
 
 `exclude_relations: ["member"]` — always set. Individual committee members are managed via `member_put` and must not be overwritten by the `update_access` handler.
+
+When the message is built without settings, `roster_viewer` and `committee_for_member_roster_access` are excluded too, so the roster grants already written are kept. Every path that publishes this message today reads the settings first (an absent settings record counts as `hidden`), so this applies only to a caller that has no settings to pass.
+
+#### Roster access (`roster_viewer`)
+
+`committee#roster_viewer` is defined in the platform model as `[user:*] or auditor or member from committee_for_member_roster_access`. It guards the e-mail-free [roster record](indexer-contract.md#committee-member-roster). The service writes it from `member_visibility`, following the rule Self Serve applies to its Members tab (a `basic_profile` roster is shown to everyone who can view the committee, a `hidden` one only to writers and auditors):
+
+| `member_visibility` | Public committee | Roster viewers |
+|---|---|---|
+| `basic_profile` | no | auditors (writers included) and members |
+| `basic_profile` | yes | everyone (`user:*`), auditors and members |
+| `hidden`, unset, or any other value | either | auditors (writers included) only |
+
+Because `update_access` is a full sync, a change of `member_visibility` or of `public` (both already republish this message) adds or removes the grants without republishing any member. The service writes no `email_viewer` grant (`committee_for_member_email_access`), so `email_viewer` resolves to auditors only.
+
+**Existing committees:** a committee gets its roster grants the next time its base or settings are written. To grant them without waiting, run `committee-cli sync reindex-committee-access --dry-run=false` after deploying (see the [CLI README](../cmd/committee-cli/README.md)). Until either happens, `roster_viewer` resolves to auditors only on that committee.
 
 ### member_put (Committee Member Create/Update)
 
@@ -270,6 +290,7 @@ this branch; on a plain invite delete, and with the KV store, it has no callsite
 | Create committee | `committee` | `lfx.fga-sync.update_access` | Always sent |
 | Update committee base | `committee` | `lfx.fga-sync.update_access` | Always sent |
 | Update committee settings | `committee` | `lfx.fga-sync.update_access` | Always sent |
+| `committee-cli sync reindex-committee-access` | `committee` | `lfx.fga-sync.update_access` | Republishes the stored state of every committee (or one) |
 | Delete committee | `committee` | `lfx.fga-sync.delete_access` | Always sent |
 | Create committee member (with username) | `committee` | `lfx.fga-sync.member_put` | Skipped if `Username` is empty |
 | Update committee member (with username) | `committee` | `lfx.fga-sync.member_put` | Skipped if `Username` is empty |

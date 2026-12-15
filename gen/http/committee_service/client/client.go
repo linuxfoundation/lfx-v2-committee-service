@@ -70,6 +70,10 @@ type Client struct {
 	// list-committee-members endpoint.
 	ListCommitteeMembersDoer goahttp.Doer
 
+	// ListMyCommitteeMemberships Doer is the HTTP client used to make requests to
+	// the list-my-committee-memberships endpoint.
+	ListMyCommitteeMembershipsDoer goahttp.Doer
+
 	// GetOrgCommitteeSeats Doer is the HTTP client used to make requests to the
 	// get-org-committee-seats endpoint.
 	GetOrgCommitteeSeatsDoer goahttp.Doer
@@ -253,6 +257,7 @@ func NewClient(
 		BulkCreateCommitteeMembersDoer: doer,
 		GetCommitteeMemberDoer:         doer,
 		ListCommitteeMembersDoer:       doer,
+		ListMyCommitteeMembershipsDoer: doer,
 		GetOrgCommitteeSeatsDoer:       doer,
 		ReassignOrgCommitteeSeatDoer:   doer,
 		UpdateCommitteeMemberDoer:      doer,
@@ -594,6 +599,30 @@ func (c *Client) ListCommitteeMembers() goa.Endpoint {
 		resp, err := c.ListCommitteeMembersDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("committee-service", "list-committee-members", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListMyCommitteeMemberships returns an endpoint that makes HTTP requests to
+// the committee-service service list-my-committee-memberships server.
+func (c *Client) ListMyCommitteeMemberships() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListMyCommitteeMembershipsRequest(c.encoder)
+		decodeResponse = DecodeListMyCommitteeMembershipsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListMyCommitteeMembershipsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListMyCommitteeMembershipsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("committee-service", "list-my-committee-memberships", err)
 		}
 		return decodeResponse(resp)
 	}

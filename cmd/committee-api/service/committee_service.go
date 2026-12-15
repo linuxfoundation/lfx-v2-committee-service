@@ -454,6 +454,48 @@ func (s *committeeServicesrvc) ListCommitteeMembers(ctx context.Context, p *comm
 	return result, nil
 }
 
+// ListMyCommitteeMemberships returns the caller's own member records. The caller is the token's
+// principal and nothing in the request can name another user, so the route needs no FGA check.
+// Only the username is matched: an e-mail claim is not proof of owning a member record's e-mail.
+func (s *committeeServicesrvc) ListMyCommitteeMemberships(ctx context.Context, p *committeeservice.ListMyCommitteeMembershipsPayload) (res []*committeeservice.CommitteeMemberFullWithReadonlyAttributes, err error) {
+	principal, _ := ctx.Value(constants.PrincipalContextID).(string)
+	principal = strings.TrimSpace(principal)
+	if principal == "" || principal == "_anonymous" || strings.HasSuffix(principal, "@clients") {
+		return nil, wrapError(ctx, errors.NewForbidden("committee memberships can only be listed for a signed-in user"))
+	}
+	slog.DebugContext(ctx, "committeeService.list-my-committee-memberships", "principal", redaction.Redact(principal))
+
+	members, err := s.committeeReaderOrchestrator.ListMembersByUsername(ctx, principal)
+	if err != nil {
+		return nil, wrapError(ctx, err)
+	}
+
+	// Leave out members a deleted committee left behind (the KV store keeps them).
+	committeeExists := map[string]bool{}
+	result := make([]*committeeservice.CommitteeMemberFullWithReadonlyAttributes, 0, len(members))
+	for _, m := range members {
+		exists, seen := committeeExists[m.CommitteeUID]
+		if !seen {
+			_, _, errGet := s.committeeReaderOrchestrator.GetBase(ctx, m.CommitteeUID)
+			var notFound errors.NotFound
+			switch {
+			case errGet == nil:
+				exists = true
+			case stderrors.As(errGet, &notFound):
+				exists = false
+			default:
+				return nil, wrapError(ctx, errGet)
+			}
+			committeeExists[m.CommitteeUID] = exists
+		}
+		if exists {
+			result = append(result, s.convertMemberDomainToFullResponse(m))
+		}
+	}
+
+	return result, nil
+}
+
 // GetOrgCommitteeSeats lists a B2B org's committee seats across the membership project family for the
 // Org Lens Board & Committee tab, paginated. The org filter is the sole scoping control (best-effort:
 // org_id is self-reported until LFXV2-330).

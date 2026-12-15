@@ -229,10 +229,12 @@ func TestPruneOrphans_ApplyDeletesOnlyTheOrphans(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []deletedMember{{"o-1", 30}, {"o-2", 31}, {"o-3", 32}}, writer.deleted, "each orphan is deleted at the revision KV holds it at, and the members of a committee that exists stay")
-	assert.Equal(t, []string{constants.IndexCommitteeMemberSubject, constants.IndexCommitteeMemberSubject, constants.IndexCommitteeMemberSubject}, publisher.indexer)
+	member, roster := constants.IndexCommitteeMemberSubject, constants.IndexCommitteeMemberRosterSubject
+	assert.Equal(t, []string{member, roster, member, roster, member, roster}, publisher.indexer,
+		"each orphan's member record and roster record are dropped")
 	assert.Empty(t, publisher.other, "no deleted event (it notifies the person) and no access message")
-	require.Len(t, publisher.messages, 3)
-	for i, uid := range []string{"o-1", "o-2", "o-3"} {
+	require.Len(t, publisher.messages, 6)
+	for i, uid := range []string{"o-1", "o-1", "o-2", "o-2", "o-3", "o-3"} {
 		assert.Equal(t, model.ActionDeleted, publisher.messages[i].Action)
 		assert.Equal(t, uid, publisher.messages[i].Data)
 		assert.Equal(t, "Bearer lfx-v2-committee-service", publisher.messages[i].Headers[constants.AuthorizationHeader],
@@ -249,7 +251,7 @@ func TestPruneOrphans_AlreadyGoneIsNotAFailure(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "deleted=2 already_gone=1 failed=0")
-	assert.Len(t, publisher.indexer, 3, "the indexer is told about a member that was already gone too, in case its document stayed")
+	assert.Len(t, publisher.indexer, 6, "the indexer is told about a member that was already gone too, in case its documents stayed")
 }
 
 func TestPruneOrphans_AFailedDeleteIsReportedAndTheNextRunRepeatsItsIndexerMessage(t *testing.T) {
@@ -260,7 +262,7 @@ func TestPruneOrphans_AFailedDeleteIsReportedAndTheNextRunRepeatsItsIndexerMessa
 
 	require.Error(t, err)
 	assert.Contains(t, out, "deleted=2 already_gone=0 failed=1")
-	assert.Len(t, publisher.indexer, 3, "the indexer is told first; the member that could not be deleted is found again by the next run, which repeats the message")
+	assert.Len(t, publisher.indexer, 6, "the indexer is told first; the member that could not be deleted is found again by the next run, which repeats the messages")
 }
 
 func TestPruneOrphans_AFailedIndexerMessageLeavesTheMembersForTheNextRun(t *testing.T) {
@@ -279,7 +281,7 @@ func TestPruneOrphans_AFailedIndexerMessageLeavesTheMembersForTheNextRun(t *test
 
 	require.NoError(t, err)
 	assert.Equal(t, []deletedMember{{"o-1", 30}, {"o-2", 31}, {"o-3", 32}}, writer.deleted)
-	assert.Len(t, publisher.indexer, 3)
+	assert.Len(t, publisher.indexer, 6)
 	assert.Contains(t, out, "deleted=3 already_gone=0 failed=0 indexer_failed=0")
 }
 
@@ -410,7 +412,7 @@ func TestPruneOrphans_FindsAndDeletesTheMembersOnlyPostgreSQLHolds(t *testing.T)
 	assert.Equal(t, []string{"pg-only"}, pg.deleted, "a member of a committee that exists is never touched")
 	assert.NotContains(t, writer.deleted, deletedMember{"pg-only", 0}, "the KV writer is not asked for a member KV does not hold")
 	assert.Len(t, writer.deleted, 3)
-	assert.Len(t, publisher.indexer, 4, "its search document is dropped too")
+	assert.Len(t, publisher.indexer, 8, "its search documents are dropped too")
 	assert.Contains(t, out, "orphan members (committee not in KV): 4 in 2 committees, 1 of them only in PostgreSQL")
 	assert.Contains(t, out, "deleted=4")
 }
