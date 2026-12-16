@@ -6,6 +6,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -366,6 +367,45 @@ func TestDrift_PublishesTheRecountedCommittee(t *testing.T) {
 	}), "Publisher is not wired")
 }
 
+// A run for one named committee republishes it to the index even when its counter is already right,
+// so rerunning a committee whose earlier index publish failed repairs the index; a full run does not.
+func TestNamedCommitteeIsRepublishedWhenUnchanged(t *testing.T) {
+	newReader := func() *mockReader {
+		return &mockReader{
+			uids:     []string{"uid-1"},
+			bases:    map[string]*model.CommitteeBase{"uid-1": {UID: "uid-1", TotalMembers: 1}},
+			revision: map[string]uint64{"uid-1": 1},
+			members:  map[string][]*model.CommitteeMember{"uid-1": {{}}},
+		}
+	}
+
+	pub := &mockPublisher{}
+	require.NoError(t, runWith(t, newReader(), &mockBaseWriter{}, pub, "--committee-uid", "uid-1"))
+	assert.Equal(t, 1, pub.indexerCalls)
+
+	pub = &mockPublisher{}
+	require.NoError(t, runWith(t, newReader(), &mockBaseWriter{}, pub))
+	assert.Zero(t, pub.indexerCalls, "a full run publishes only changed committees")
+
+	pub = &mockPublisher{}
+	require.NoError(t, runWith(t, newReader(), &mockBaseWriter{}, pub, "--committee-uid", "uid-1", "--dry-run"))
+	assert.Zero(t, pub.indexerCalls, "a dry run publishes nothing")
+
+	err := runWith(t, newReader(), &mockBaseWriter{}, &mockPublisher{indexerErr: errors.New("indexer down")}, "--committee-uid", "uid-1")
+	require.ErrorContains(t, err, "uid-1")
+}
+
+func TestFailedCommitteesError_BoundsTheList(t *testing.T) {
+	var failed []string
+	for i := range maxFailedUIDsInError + 3 {
+		failed = append(failed, fmt.Sprintf("uid-%02d", i))
+	}
+	err := failedCommitteesError(failed)
+	assert.ErrorContains(t, err, "23 committee(s) failed")
+	assert.ErrorContains(t, err, "uid-19 and 3 more")
+	assert.NotContains(t, err.Error(), "uid-20")
+}
+
 func TestListMembersError_FailsAndContinues(t *testing.T) {
 	uid1, uid2 := "uid-1", "uid-2"
 	r := &mockReader{
@@ -490,7 +530,7 @@ type readerDrift struct {
 	err    error
 }
 
-func (d *readerDrift) ListTotalMembersDrift(_ context.Context, limit int) ([]string, error) {
+func (d *readerDrift) ListTotalMembersDrift(_ context.Context, after string, limit int) ([]string, error) {
 	d.limits = append(d.limits, limit)
 	if d.err != nil {
 		return nil, d.err
@@ -499,6 +539,9 @@ func (d *readerDrift) ListTotalMembersDrift(_ context.Context, limit int) ([]str
 	for _, uid := range d.reader.uids {
 		if len(uids) == limit {
 			break
+		}
+		if uid <= after {
+			continue
 		}
 		if d.reader.membersErr[uid] != nil || d.reader.bases[uid].TotalMembers != len(d.reader.members[uid]) {
 			uids = append(uids, uid)
@@ -558,14 +601,15 @@ func TestDriftOnly(t *testing.T) {
 		drift, err := runDriftOnly(t, "postgres", r, w, "--dry-run")
 		require.NoError(t, err)
 		assert.Empty(t, w.recounted)
-		assert.Equal(t, []int{service.TotalMembersReconcileBatch}, drift.limits)
+		assert.Equal(t, []int{service.TotalMembersReconcileBatch, service.TotalMembersReconcileBatch}, drift.limits,
+			"the dry run pages until a listing is empty")
 	})
 
 	t.Run("a failed recount fails the run after the rest are repaired", func(t *testing.T) {
 		r, w := newReader(), &mockBaseWriter{}
 		r.membersErr = map[string]error{"uid-1": errors.New("boom")}
 		_, err := runDriftOnly(t, "postgres", r, w)
-		require.Error(t, err)
+		require.ErrorContains(t, err, "rerun each with --committee-uid: uid-1")
 		assert.Equal(t, 1, r.bases["uid-3"].TotalMembers)
 	})
 

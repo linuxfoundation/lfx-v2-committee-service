@@ -52,6 +52,8 @@ type CommitteeAuditRetirement interface {
 // their members, for the reconcile (sync total-members-attribute --drift-only) that repairs a counter
 // no member event will correct.
 type CommitteeTotalMembersDrift interface {
-	// ListTotalMembersDrift returns up to limit such committee uids. It only reads.
-	ListTotalMembersDrift(ctx context.Context, limit int) ([]string, error)
+	// ListTotalMembersDrift returns up to limit such committee uids, in uid order, after the uid
+	// after ("" starts from the first), so a caller pages through them with the last uid it got. It
+	// only reads.
+	ListTotalMembersDrift(ctx context.Context, after string, limit int) ([]string, error)
 }

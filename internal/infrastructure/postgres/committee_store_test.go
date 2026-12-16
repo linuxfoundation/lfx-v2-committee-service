@@ -660,20 +660,23 @@ func TestStore_ListTotalMembersDrift(t *testing.T) {
 		}
 	}
 
-	uids, err := store.ListTotalMembersDrift(ctx, 10)
+	uids, err := store.ListTotalMembersDrift(ctx, "", 10)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"uid-a", "uid-c", "uid-e"}, uids)
 
-	uids, err = store.ListTotalMembersDrift(ctx, 2)
+	uids, err = store.ListTotalMembersDrift(ctx, "", 2)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"uid-a", "uid-c"}, uids, "the limit bounds a pass")
+	uids, err = store.ListTotalMembersDrift(ctx, "uid-c", 2)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"uid-e"}, uids, "the next page starts after the last uid")
 
 	for _, uid := range []string{"uid-a", "uid-c", "uid-e"} {
 		_, changed, err := store.RecountTotalMembers(ctx, uid)
 		require.NoError(t, err)
 		assert.True(t, changed)
 	}
-	uids, err = store.ListTotalMembersDrift(ctx, 10)
+	uids, err = store.ListTotalMembersDrift(ctx, "", 10)
 	require.NoError(t, err)
 	assert.Empty(t, uids)
 }

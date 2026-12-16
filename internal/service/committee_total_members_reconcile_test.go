@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,15 +26,18 @@ type fakeTotalMembersDrift struct {
 	lastLimit int
 }
 
-func (f *fakeTotalMembersDrift) ListTotalMembersDrift(_ context.Context, limit int) ([]string, error) {
+func (f *fakeTotalMembersDrift) ListTotalMembersDrift(_ context.Context, after string, limit int) ([]string, error) {
 	f.lastLimit = limit
 	if f.err != nil {
 		return nil, f.err
 	}
-	if len(f.uids) > limit {
-		return f.uids[:limit], nil
+	var uids []string
+	for _, uid := range f.uids {
+		if uid > after && len(uids) < limit {
+			uids = append(uids, uid)
+		}
 	}
-	return f.uids, nil
+	return uids, nil
 }
 
 func TestReconcileTotalMembersOnce(t *testing.T) {
@@ -56,7 +60,7 @@ func TestReconcileTotalMembersOnce(t *testing.T) {
 		wantCount    int
 	}{
 		{name: "a drifting committee is recounted", drift: &fakeTotalMembersDrift{uids: []string{"committee-1"}}, limit: 10, wantRepaired: 1, wantCount: 1},
-		{name: "one failure does not stop the pass", drift: &fakeTotalMembersDrift{uids: []string{"missing", "committee-1"}}, limit: 10, wantRepaired: 1, wantFailed: []string{"missing"}, wantCount: 1},
+		{name: "one failure does not stop the pass", drift: &fakeTotalMembersDrift{uids: []string{"committee-1", "missing"}}, limit: 10, wantRepaired: 1, wantFailed: []string{"missing"}, wantCount: 1},
 		{name: "an already correct committee is not counted as repaired", drift: &fakeTotalMembersDrift{uids: []string{"committee-2"}}, limit: 10},
 		{name: "the limit bounds the pass", drift: &fakeTotalMembersDrift{uids: []string{"committee-2", "committee-1"}}, limit: 1},
 		{name: "a failed listing repairs nothing and is an error", drift: &fakeTotalMembersDrift{uids: []string{"committee-1"}, err: errors.New("boom")}, limit: 10, wantErr: true},
@@ -64,7 +68,7 @@ func TestReconcileTotalMembersOnce(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newRepo()
-			repaired, failed, err := ReconcileTotalMembersOnce(context.Background(), tt.drift, mock.NewMockCommitteeWriter(repo), nil, tt.limit)
+			repaired, failed, _, err := ReconcileTotalMembersOnce(context.Background(), tt.drift, mock.NewMockCommitteeWriter(repo), nil, "", tt.limit)
 			assert.Equal(t, tt.wantErr, err != nil, "error: %v", err)
 			assert.Equal(t, tt.wantRepaired, repaired)
 			assert.Equal(t, tt.wantFailed, failed)
@@ -94,7 +98,7 @@ func TestReconcileTotalMembersOnce_RecountsAsTheSystemActor(t *testing.T) {
 	repo.ClearAll()
 	repo.AddCommittee(&model.Committee{CommitteeBase: model.CommitteeBase{UID: "committee-1", TotalMembers: 3}})
 	writer := &recordingRecountWriter{CommitteeWriter: mock.NewMockCommitteeWriter(repo)}
-	repaired, failed, err := ReconcileTotalMembersOnce(context.Background(), &fakeTotalMembersDrift{uids: []string{"committee-1"}}, writer, nil, 10)
+	repaired, failed, _, err := ReconcileTotalMembersOnce(context.Background(), &fakeTotalMembersDrift{uids: []string{"committee-1"}}, writer, nil, "", 10)
 	require.NoError(t, err)
 	assert.Equal(t, 1, repaired)
 	assert.Empty(t, failed)
@@ -102,19 +106,23 @@ func TestReconcileTotalMembersOnce_RecountsAsTheSystemActor(t *testing.T) {
 }
 
 // repoDrift lists, from the mock repository, the candidate committees whose counter differs from their
-// members, as the PostgreSQL drift query does; lists counts the calls.
+// members, in uid order after the cursor, as the PostgreSQL drift query does; lists counts the calls.
 type repoDrift struct {
 	repo       *mock.MockRepository
 	candidates []string
 	lists      int
 }
 
-func (d *repoDrift) ListTotalMembersDrift(ctx context.Context, limit int) ([]string, error) {
+func (d *repoDrift) ListTotalMembersDrift(ctx context.Context, after string, limit int) ([]string, error) {
 	d.lists++
+	candidates := slices.Sorted(slices.Values(d.candidates))
 	var uids []string
-	for _, uid := range d.candidates {
+	for _, uid := range candidates {
 		if len(uids) == limit {
 			break
+		}
+		if uid <= after {
+			continue
 		}
 		base, _, err := d.repo.GetBase(ctx, uid)
 		if err != nil {
@@ -143,8 +151,9 @@ func TestReconcileTotalMembers_DrainsInBatches(t *testing.T) {
 		repo.AddCommitteeMember(uid, &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{UID: uid + "-member", CommitteeUID: uid}})
 		drift.candidates = append(drift.candidates, uid)
 	}
-	// A committee the recount always fails on is left for later and cannot keep the reconcile looping.
-	drift.candidates = append([]string{"committee-missing"}, drift.candidates...)
+	// Committees the recount always fails on sort first and fill a whole batch; the reconcile pages past
+	// them instead of stopping, so they cannot hold back the committees after them.
+	drift.candidates = append([]string{"bad-1", "bad-2"}, drift.candidates...)
 
 	var published []string
 	recounted := func(_ context.Context, committee *model.CommitteeBase) error {
@@ -155,10 +164,10 @@ func TestReconcileTotalMembers_DrainsInBatches(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 5, repaired, "every drifting committee is repaired, not only the first batch")
-	// The failing committee sorts first, so it takes a slot in each batch: five batches repair one
-	// committee each, and the sixth repairs nothing and ends the reconcile. It is one committee.
-	assert.Equal(t, 1, failed, "a committee retried in every batch counts as one failure")
+	assert.Equal(t, []string{"bad-1", "bad-2"}, failed, "each failing committee is tried once")
 	assert.Len(t, published, 5, "every repaired committee is handed to recounted")
+	// Batches: [bad-1 bad-2], [c-0 c-1], [c-2 c-3], [c-4], then an empty listing ends the run.
+	assert.Equal(t, 5, drift.lists)
 	for i := range 5 {
 		base, _, err := repo.GetBase(ctx, fmt.Sprintf("committee-%d", i))
 		require.NoError(t, err)
@@ -172,11 +181,11 @@ type failAfterDrift struct {
 	okLists int
 }
 
-func (d *failAfterDrift) ListTotalMembersDrift(ctx context.Context, limit int) ([]string, error) {
+func (d *failAfterDrift) ListTotalMembersDrift(ctx context.Context, after string, limit int) ([]string, error) {
 	if d.lists >= d.okLists {
 		return nil, errors.New("query timed out")
 	}
-	return d.repoDrift.ListTotalMembersDrift(ctx, limit)
+	return d.repoDrift.ListTotalMembersDrift(ctx, after, limit)
 }
 
 // A listing that fails part way is an error, and the repairs made before it are still counted.
@@ -196,7 +205,7 @@ func TestReconcileTotalMembers_ListingFailureIsAnError(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, 2, repaired, "the first batch's repairs are kept")
-	assert.Zero(t, failed)
+	assert.Empty(t, failed)
 }
 
 // A committee whose recounted call fails (its index update was not published) is counted as failed,
@@ -208,7 +217,7 @@ func TestReconcileTotalMembersOnce_RecountedFailureAndCancellation(t *testing.T)
 	drift := &fakeTotalMembersDrift{uids: []string{"committee-1"}}
 	failPublish := func(context.Context, *model.CommitteeBase) error { return errors.New("publish failed") }
 
-	repaired, failed, err := ReconcileTotalMembersOnce(context.Background(), drift, mock.NewMockCommitteeWriter(repo), failPublish, 10)
+	repaired, failed, _, err := ReconcileTotalMembersOnce(context.Background(), drift, mock.NewMockCommitteeWriter(repo), failPublish, "", 10)
 	require.NoError(t, err)
 	assert.Zero(t, repaired)
 	assert.Equal(t, []string{"committee-1"}, failed)

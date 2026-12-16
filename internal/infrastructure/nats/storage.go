@@ -928,6 +928,15 @@ func (s *storage) listMembersByCommittee(ctx context.Context, committeeUID strin
 		return nil, errs.NewUnexpected("failed to list member index keys for committee", errKeys)
 	}
 
+	// Stop the listing and drain it, so a scan that returns early does not leave the lister's
+	// goroutine blocked on a full key channel. Stop ends the underlying watcher, which closes the
+	// channel once the goroutine sees it.
+	defer func() {
+		_ = keys.Stop()
+		for range keys.Keys() { //nolint:revive // drain only
+		}
+	}()
+
 	var members []*model.CommitteeMember
 
 	// Each key is "lookup/committee-members-by-committee/<committeeUID>.<memberUID>".

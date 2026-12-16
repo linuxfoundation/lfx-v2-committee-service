@@ -47,36 +47,34 @@ func PublishCommitteeIndexUpdate(ctx context.Context, settings committeeSettings
 // ReconcileTotalMembers repairs the total_members counters that no member event will correct:
 // committees counted before the member-event consumer existed, and committees whose member events
 // were lost. It is what `committee-cli sync total-members-attribute --drift-only` runs, on demand or
-// on a schedule. It recounts drifting committees in batches of batch until none is left, or until
-// a batch repairs nothing (every listed committee failed, so another batch would list the same
-// committees). Each recount goes through writer, which records a reindex projection under audit and
-// replicates in the dual modes, and then calls recounted (when not nil) for a changed counter;
-// recounts are idempotent, so several runs may overlap.
+// on a schedule. It pages through the drifting committees in uid order, batch at a time, and recounts
+// each one once, so a committee that keeps failing cannot hold back the ones after it; it ends when a
+// listing comes back empty. Each recount goes through writer, which records a reindex projection
+// under audit and replicates in the dual modes, and then calls recounted (when not nil) for a changed
+// counter. Recounts are idempotent, so several runs may overlap.
 //
-// It returns how many committees it repaired and how many distinct committees failed. err is set when
-// the drift query fails or ctx ends before the reconcile finishes; the counts still say what was done.
-func ReconcileTotalMembers(ctx context.Context, drift port.CommitteeTotalMembersDrift, writer port.CommitteeBaseWriter, recounted TotalMembersRecounted, batch int) (repaired, failed int, err error) {
+// It returns how many committees it repaired and the uids that failed. err is set when the drift
+// query fails or ctx ends before the reconcile finishes; the other results still say what was done.
+func ReconcileTotalMembers(ctx context.Context, drift port.CommitteeTotalMembersDrift, writer port.CommitteeBaseWriter, recounted TotalMembersRecounted, batch int) (repaired int, failed []string, err error) {
 	started := time.Now()
-	failedUIDs := map[string]struct{}{}
+	after := ""
 	for {
-		batchRepaired, batchFailed, batchErr := ReconcileTotalMembersOnce(ctx, drift, writer, recounted, batch)
+		batchRepaired, batchFailed, last, batchErr := ReconcileTotalMembersOnce(ctx, drift, writer, recounted, after, batch)
 		repaired += batchRepaired
-		for _, uid := range batchFailed {
-			failedUIDs[uid] = struct{}{}
-		}
+		failed = append(failed, batchFailed...)
 		if batchErr != nil {
 			err = batchErr
 			break
 		}
-		if batchRepaired == 0 {
+		if last == "" {
 			break
 		}
+		after = last
 	}
-	failed = len(failedUIDs)
-	if repaired > 0 || failed > 0 || err != nil {
+	if repaired > 0 || len(failed) > 0 || err != nil {
 		slog.InfoContext(ctx, "reconciled committee total_members counters",
 			"repaired", repaired,
-			"failed", failed,
+			"failed", len(failed),
 			"complete", err == nil,
 			"duration_ms", time.Since(started).Milliseconds(),
 		)
@@ -84,25 +82,27 @@ func ReconcileTotalMembers(ctx context.Context, drift port.CommitteeTotalMembers
 	return repaired, failed, err
 }
 
-// ReconcileTotalMembersOnce runs one batch: it lists at most limit drifting committees and recounts
-// each one. It returns how many counters it changed and the uids whose recount (or recounted call)
-// failed; a failure is logged and left for a later reconcile. err is set when the listing fails or ctx
-// ends during the batch.
-func ReconcileTotalMembersOnce(ctx context.Context, drift port.CommitteeTotalMembersDrift, writer port.CommitteeBaseWriter, recounted TotalMembersRecounted, limit int) (repaired int, failed []string, err error) {
+// ReconcileTotalMembersOnce runs one batch: it lists at most limit drifting committees after the uid
+// after and recounts each one. It returns how many counters it changed, the uids whose recount (or
+// recounted call) failed, and the last uid it listed ("" when the listing was empty), from which the
+// next batch starts. A failure is logged and left for a later run. err is set when the listing fails
+// or ctx ends during the batch.
+func ReconcileTotalMembersOnce(ctx context.Context, drift port.CommitteeTotalMembersDrift, writer port.CommitteeBaseWriter, recounted TotalMembersRecounted, after string, limit int) (repaired int, failed []string, last string, err error) {
 	if err := ctx.Err(); err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	ctx = model.WithCommitteeSystemActor(ctx)
 	listCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	uids, err := drift.ListTotalMembersDrift(listCtx, limit)
+	uids, err := drift.ListTotalMembersDrift(listCtx, after, limit)
 	cancel()
 	if err != nil {
-		return 0, nil, fmt.Errorf("failed to list committees with total_members drift: %w", err)
+		return 0, nil, "", fmt.Errorf("failed to list committees with total_members drift: %w", err)
 	}
 	for _, uid := range uids {
 		if err := ctx.Err(); err != nil {
-			return repaired, failed, err
+			return repaired, failed, last, err
 		}
+		last = uid
 		recountCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		committee, changed, err := writer.RecountTotalMembers(recountCtx, uid)
 		if err == nil && changed && recounted != nil {
@@ -117,5 +117,5 @@ func ReconcileTotalMembersOnce(ctx context.Context, drift port.CommitteeTotalMem
 			repaired++
 		}
 	}
-	return repaired, failed, nil
+	return repaired, failed, last, nil
 }

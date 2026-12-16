@@ -61,6 +61,10 @@
 #      earlier dry-run Job first, or creating it again fails with AlreadyExists:
 #        kubectl --context <ctx> -n committee-service delete job total-members-dry-run
 #
+# A run that exits non-zero names the committees that failed. With audit capture
+# off, rerun each with `committee-cli sync total-members-attribute --committee-uid
+# <uid>`, which republishes it to the index even when its counter is already right.
+#
 # Pause:  kubectl --context <ctx> -n committee-service patch cronjob total-members-reconcile \
 #           -p '{"spec":{"suspend":true}}'
 # Remove: kubectl --context <ctx> -n committee-service delete cronjob total-members-reconcile

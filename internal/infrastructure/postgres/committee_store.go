@@ -458,14 +458,15 @@ func (s *Store) recountTotalMembers(ctx context.Context, uid string) (*model.Com
 	return nil, false, nil
 }
 
-// ListTotalMembersDrift returns up to limit committees, in uid order, whose total_members differs
-// from the number of their member rows. It only reads; RecountTotalMembers repairs each one.
-func (s *Store) ListTotalMembersDrift(ctx context.Context, limit int) ([]string, error) {
+// ListTotalMembersDrift returns up to limit committees, in uid order after the uid after, whose
+// total_members differs from the number of their member rows. It only reads; RecountTotalMembers
+// repairs each one.
+func (s *Store) ListTotalMembersDrift(ctx context.Context, after string, limit int) ([]string, error) {
 	rows, err := s.db().Query(ctx, `SELECT c.uid FROM committees c
 		LEFT JOIN (SELECT committee_uid, count(*)::integer AS count FROM committee_members GROUP BY committee_uid) m
 			ON m.committee_uid = c.uid
-		WHERE c.total_members <> COALESCE(m.count, 0)
-		ORDER BY c.uid LIMIT $1`, limit)
+		WHERE c.uid > $1 AND c.total_members <> COALESCE(m.count, 0)
+		ORDER BY c.uid LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, unexpected("failed to list committees with total_members drift", err)
 	}

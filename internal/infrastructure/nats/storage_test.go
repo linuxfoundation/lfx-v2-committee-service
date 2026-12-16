@@ -2123,11 +2123,34 @@ func TestContract_Committee(t *testing.T) {
 	})
 }
 
-// memberReadFailsKV wraps the members bucket so reading one member fails.
+// memberReadFailsKV wraps the members bucket so reading one member fails, and records whether the
+// key listings it opened were stopped.
 type memberReadFailsKV struct {
 	jetstream.KeyValue
 	failKey string
 	err     error
+	listers []*stopRecordingLister
+}
+
+func (k *memberReadFailsKV) ListKeysFiltered(ctx context.Context, filters ...string) (jetstream.KeyLister, error) {
+	lister, err := k.KeyValue.ListKeysFiltered(ctx, filters...)
+	if err != nil {
+		return nil, err
+	}
+	recording := &stopRecordingLister{KeyLister: lister}
+	k.listers = append(k.listers, recording)
+	return recording, nil
+}
+
+// stopRecordingLister records Stop.
+type stopRecordingLister struct {
+	jetstream.KeyLister
+	stopped bool
+}
+
+func (l *stopRecordingLister) Stop() error {
+	l.stopped = true
+	return l.KeyLister.Stop()
 }
 
 func (k *memberReadFailsKV) Get(ctx context.Context, key string) (jetstream.KeyValueEntry, error) {
@@ -2159,13 +2182,18 @@ func TestStorage_RecountCountsWithAStrictScan(t *testing.T) {
 			require.NoError(t, s.CreateMember(ctx, storetest.NewMember("m-1", "uid-1", "first.last@example.com")))
 			require.NoError(t, s.CreateMember(ctx, storetest.NewMember("m-2", "uid-1", "first.last2@example.com")))
 			real := client.kvStore[constants.KVBucketNameCommitteeMembers]
-			client.kvStore[constants.KVBucketNameCommitteeMembers] = &memberReadFailsKV{KeyValue: real, failKey: "m-2", err: tt.err}
+			members := &memberReadFailsKV{KeyValue: real, failKey: "m-2", err: tt.err}
+			client.kvStore[constants.KVBucketNameCommitteeMembers] = members
 
 			_, _, err := s.RecountTotalMembers(ctx, "uid-1")
 			if tt.wantErr {
 				require.Error(t, err)
 			} else {
 				require.NoError(t, err)
+			}
+			require.NotEmpty(t, members.listers)
+			for _, lister := range members.listers {
+				assert.True(t, lister.stopped, "every key listing is stopped, including one a failed scan left early")
 			}
 			client.kvStore[constants.KVBucketNameCommitteeMembers] = real
 			stored, _, err := s.GetBase(ctx, "uid-1")
