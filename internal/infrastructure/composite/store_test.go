@@ -214,10 +214,11 @@ func TestStore_DualWritesCarryTheKVRevisionToPostgreSQL(t *testing.T) {
 	require.NoError(t, r.store.UpdateSetting(ctx, settings, settingsRevision))
 	sameRecord(t, r, "uid-1")
 
-	changed, written, err := r.store.UpdateTotalMembers(ctx, "uid-1", 7)
+	// The fixture stores a count of 4 that no member backs.
+	changed, written, err := r.store.RecountTotalMembers(ctx, "uid-1")
 	require.NoError(t, err)
 	require.True(t, written)
-	assert.Equal(t, 7, changed.TotalMembers)
+	assert.Equal(t, 0, changed.TotalMembers)
 	sameRecord(t, r, "uid-1")
 
 	_, written, err = r.store.UpdateHasMailingList(ctx, "uid-1", !base.HasMailingList)
@@ -225,7 +226,7 @@ func TestStore_DualWritesCarryTheKVRevisionToPostgreSQL(t *testing.T) {
 	require.True(t, written)
 	sameRecord(t, r, "uid-1")
 
-	_, written, err = r.store.UpdateTotalMembers(ctx, "uid-1", 7)
+	_, written, err = r.store.RecountTotalMembers(ctx, "uid-1")
 	require.NoError(t, err)
 	assert.False(t, written, "an unchanged counter writes nothing, in either store")
 	sameRecord(t, r, "uid-1")
@@ -445,7 +446,7 @@ func TestStore_DualConcurrentWritersNeverLeavePostgreSQLAheadAndTheNextWriteHeal
 		go func() {
 			defer wg.Done()
 			for i := range 5 {
-				_, _, _ = r.store.UpdateTotalMembers(ctx, "uid-1", writer*100+i+1)
+				_, _, _ = r.store.UpdateHasMailingList(ctx, "uid-1", (writer+i)%2 == 0)
 				if base, revision, err := r.store.GetBase(ctx, "uid-1"); err == nil {
 					base.Description = fmt.Sprintf("writer %d, %d", writer, i)
 					_ = r.store.UpdateBase(ctx, &model.Committee{CommitteeBase: *base}, revision) // a stale token is refused by KV
@@ -461,7 +462,8 @@ func TestStore_DualConcurrentWritersNeverLeavePostgreSQLAheadAndTheNextWriteHeal
 	require.NoError(t, err)
 	assert.LessOrEqual(t, pgRevision, kvRevision, "PostgreSQL is never ahead of KV")
 
-	_, written, err := r.store.UpdateTotalMembers(ctx, "uid-1", 9999)
+	// The fixture stores a count of 4 that no member backs, so the recount writes.
+	_, written, err := r.store.RecountTotalMembers(ctx, "uid-1")
 	require.NoError(t, err)
 	require.True(t, written)
 	sameRecord(t, r, "uid-1")
@@ -542,7 +544,7 @@ func (failingPG) Delete(context.Context, string, uint64) error                  
 func (failingPG) UpdateHasMailingList(context.Context, string, bool) (*model.CommitteeBase, bool, error) {
 	return nil, false, errPG
 }
-func (failingPG) UpdateTotalMembers(context.Context, string, int) (*model.CommitteeBase, bool, error) {
+func (failingPG) RecountTotalMembers(context.Context, string) (*model.CommitteeBase, bool, error) {
 	return nil, false, errPG
 }
 
@@ -558,7 +560,7 @@ func TestStore_DualASecondaryFailureIsCountedAndNeverFailsTheRequest(t *testing.
 	settings, settingsRevision, err := r.store.GetSettings(ctx, "uid-1")
 	require.NoError(t, err)
 	require.NoError(t, r.store.UpdateSetting(ctx, settings, settingsRevision))
-	_, _, err = r.store.UpdateTotalMembers(ctx, "uid-1", 3)
+	_, _, err = r.store.RecountTotalMembers(ctx, "uid-1")
 	require.NoError(t, err)
 	current, _, err := r.store.GetBase(ctx, "uid-1")
 	require.NoError(t, err)
@@ -575,6 +577,38 @@ func TestStore_DualASecondaryFailureIsCountedAndNeverFailsTheRequest(t *testing.
 		"create_committee": 1, "update_committee": 1, "update_settings": 1, "update_total_members": 1,
 		"update_has_mailing_list": 1, "delete_committee": 1,
 	}, r.counts(t, failures))
+}
+
+// unconfirmedRecountKV is a KV store whose recount writes the count but then reports it unconfirmed.
+type unconfirmedRecountKV struct{ port.CommitteeReaderWriter }
+
+var errUnconfirmed = errors.New("count not confirmed")
+
+func (k unconfirmedRecountKV) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
+	base, changed, err := k.CommitteeReaderWriter.RecountTotalMembers(ctx, uid)
+	if err != nil || !changed {
+		return base, changed, err
+	}
+	return base, true, errUnconfirmed
+}
+
+// A recount the primary wrote but could not confirm is replicated, and its error still reaches the
+// caller, which retries.
+func TestStore_DualAnUnconfirmedRecountIsReplicatedAndReturnsTheError(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, ModeDual, nil)
+	require.NoError(t, r.store.Create(ctx, storetest.NewCommittee("uid-1", "project-1", "Committee One")))
+	r.store.src, r.store.CommitteeReaderWriter = unconfirmedRecountKV{r.kv}, unconfirmedRecountKV{r.kv}
+
+	base, changed, err := r.store.RecountTotalMembers(ctx, "uid-1")
+	require.ErrorIs(t, err, errUnconfirmed)
+	require.True(t, changed)
+	require.Equal(t, 0, base.TotalMembers)
+
+	pgBase, _, err := r.pg.GetBase(ctx, "uid-1")
+	require.NoError(t, err)
+	assert.Equal(t, 0, pgBase.TotalMembers, "the landed count reached PostgreSQL")
+	assert.Empty(t, r.counts(t, failures))
 }
 
 // panickingPG is a PostgreSQL store that panics on every call.
@@ -880,7 +914,7 @@ func TestStore_DualACommitteeKVHasLostIsNothingToCopy(t *testing.T) {
 	require.NoError(t, r.store.UpdateBase(ctx, &model.Committee{CommitteeBase: *base}, revision))
 	settings.ShowMeetingAttendees = !settings.ShowMeetingAttendees
 	require.NoError(t, r.store.UpdateSetting(ctx, settings, settingsRevision))
-	_, _, err = r.store.UpdateTotalMembers(ctx, "uid-1", 4)
+	_, _, err = r.store.RecountTotalMembers(ctx, "uid-1")
 	require.NoError(t, err)
 	require.NoError(t, r.store.Create(ctx, storetest.NewCommittee("uid-2", "project-1", "Committee Two")))
 

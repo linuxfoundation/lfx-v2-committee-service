@@ -47,3 +47,13 @@ type CommitteeAuditOutbox interface {
 type CommitteeAuditRetirement interface {
 	PruneRetiredAuditEvents(context.Context, time.Duration) (int64, error)
 }
+
+// CommitteeTotalMembersDrift finds committees whose stored total_members differs from the number of
+// their members, for the reconcile (sync total-members-attribute --drift-only) that repairs a counter
+// no member event will correct.
+type CommitteeTotalMembersDrift interface {
+	// ListTotalMembersDrift returns up to limit such committee uids, in uid order, after the uid
+	// after ("" starts from the first), so a caller pages through them with the last uid it got. It
+	// only reads.
+	ListTotalMembersDrift(ctx context.Context, after string, limit int) ([]string, error)
+}

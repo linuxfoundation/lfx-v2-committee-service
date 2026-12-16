@@ -140,7 +140,7 @@ These fields are indexed and queryable via `filters` or `cel_filter` in the quer
 | `key_dates` | []object (optional) | Committee key-dates timeline, each with `date` (`YYYY-MM`) and `label` |
 | `external_sources` | []object (optional) | Source-labeled external entities linked to the committee (e.g. OCG groups/events), each with `provider`, `entity_type`, `label`, `url`, and optional `external_id`, `external_category`, `external_region`, `external_event_category` |
 | `charter` | object (optional) | Committee charter: a link to an externally hosted document, with `url` (empty once cleared), `version`, `updated_at`, and optional `updated_by`. Present once a charter has ever existed for the committee, including after removal. `charter.updated_by` has `avatar` (string), `name` (string), `username` (string — LFX username) — **`email` is deliberately omitted**, as it is for link, folder, and document audit users, because a public committee's charter is reachable by anonymous callers via `GET /committees/{uid}`; see `sanitizeCommitteeBaseForPublish` in `internal/service/committee_writer.go` |
-| `total_members` | int | Current total member count |
+| `total_members` | int | Current total member count. A derived counter, not set by API writes: the service recounts it from the committee's members on each `committee_member.created`/`deleted` event and by the `committee-cli sync total-members-attribute` repair (scheduled with `--drift-only`). Under audit a changed count is emitted as a reindex (projection) event with the committee's unchanged authoritative revision |
 | `total_voting_repos` | int | Current total voting repos count |
 | `has_mailing_list` | bool | Whether a related mailing list exists |
 | `created_at` | timestamp | Creation time (RFC3339) |

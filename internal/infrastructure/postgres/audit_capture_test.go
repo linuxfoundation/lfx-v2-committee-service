@@ -233,14 +233,42 @@ func TestNewAuditedStore(t *testing.T) {
 		ctx := auditContext(t)
 		committee := testCommittee("committee-1", "project-1", "Group")
 		require.NoError(t, s.Create(ctx, committee))
-		_, changed, err := s.UpdateTotalMembers(ctx, "committee-1", committee.TotalMembers)
+		_, changed, err := s.UpdateHasMailingList(ctx, "committee-1", committee.HasMailingList)
 		require.NoError(t, err)
 		assert.False(t, changed)
 		assert.Len(t, capturedAuditEnvelopes(t, s), 2)
-		_, changed, err = s.UpdateTotalMembers(ctx, "committee-1", committee.TotalMembers+1)
+		_, changed, err = s.UpdateHasMailingList(ctx, "committee-1", !committee.HasMailingList)
 		require.NoError(t, err)
 		assert.True(t, changed)
 		assert.Len(t, capturedAuditEnvelopes(t, s), 3)
+	})
+
+	t.Run("a total_members recount records one reindex projection and nothing when unchanged", func(t *testing.T) {
+		plain := newTestStore(t)
+		s := NewAuditedStore(plain.pool)
+		ctx := auditContext(t)
+		committee := testCommittee("committee-1", "project-1", "Group")
+		committee.TotalMembers = 0
+		require.NoError(t, s.Create(ctx, committee))
+		require.NoError(t, s.CreateMember(ctx, testMember("member-1", "committee-1", "first.last@example.com")))
+		_, businessRevision, err := s.GetBase(ctx, "committee-1")
+		require.NoError(t, err)
+		before := len(capturedAuditEnvelopes(t, s))
+
+		base, changed, err := s.RecountTotalMembers(ctx, "committee-1")
+		require.NoError(t, err)
+		require.True(t, changed)
+		assert.Equal(t, 1, base.TotalMembers)
+		events := capturedAuditEnvelopes(t, s)
+		require.Len(t, events, before+1, "a changed recount records exactly one event")
+		last := events[len(events)-1]
+		assert.Equal(t, indexertypes.AuditOriginReindex, last.Audit.Origin)
+		assert.Equal(t, businessRevision, last.Audit.ResourceRevision, "a projection keeps the authoritative revision")
+
+		_, changed, err = s.RecountTotalMembers(ctx, "committee-1")
+		require.NoError(t, err)
+		assert.False(t, changed)
+		assert.Len(t, capturedAuditEnvelopes(t, s), before+1, "an unchanged recount records nothing")
 	})
 
 	t.Run("event construction failure rolls back the source mutation", func(t *testing.T) {

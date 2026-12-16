@@ -366,10 +366,15 @@ func (s *Store) classifyRejected(ctx context.Context, existsQuery string, args [
 // The counter updates change one column in one statement, so concurrent updates cannot lose each
 // other, and write nothing when the column already has the value. The text is built once here from
 // fixed column names.
-var (
-	updateHasMailingList = counterUpdate("has_mailing_list")
-	updateTotalMembers   = counterUpdate("total_members")
-)
+var updateHasMailingList = counterUpdate("has_mailing_list")
+
+// recountTotalMembers sets total_members to the number of member rows of committee $1 in one
+// statement, and matches no row when the column already has that number. $2 is the update time.
+var recountTotalMembers = "UPDATE committees SET total_members = n.count, updated_at = $2, " +
+	"revision = nextval('committee_revision_seq') " +
+	"FROM (SELECT count(*)::integer AS count FROM committee_members WHERE committee_uid = $1) n " +
+	"WHERE uid = $1 AND total_members IS DISTINCT FROM n.count " +
+	"RETURNING " + columnList(committeeColumns) + ", revision"
 
 // counter is a counter update and the query that tells why it changed nothing.
 type counter struct {
@@ -392,9 +397,86 @@ func (s *Store) UpdateHasMailingList(ctx context.Context, uid string, hasMailing
 	return s.updateCommitteeField(ctx, uid, updateHasMailingList, hasMailingList, "failed to update committee has_mailing_list flag")
 }
 
-// UpdateTotalMembers sets total_members; see UpdateHasMailingList.
-func (s *Store) UpdateTotalMembers(ctx context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
-	return s.updateCommitteeField(ctx, uid, updateTotalMembers, totalMembers, "failed to update committee total_members counter")
+// RecountTotalMembers sets total_members to the number of the committee's members. It returns
+// (nil, false, nil) when the counter already has that number and nothing is written.
+//
+// The committee row is locked before the members are counted, so recounts run one after another and
+// each counts every member committed before it started: a recount that started earlier can never
+// commit an older count over a newer one. Under audit capture the lock is the one captureAudit takes,
+// and a changed count is recorded as a reindex projection.
+func (s *Store) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
+	// A recount takes its revision from the sequence; it is never replayed from another store.
+	if _, ok := ctx.Value(primaryRevision).(int64); ok {
+		return nil, false, errs.NewValidation("a total_members recount does not take an explicit revision")
+	}
+	var base *model.CommitteeBase
+	var changed bool
+	recount := func(tx *Store) error {
+		var err error
+		base, changed, err = tx.recountTotalMembers(ctx, uid)
+		return err
+	}
+	var err error
+	if s.capturesAudit() {
+		err = s.captureAudit(ctx, auditTarget{kind: model.ResourceCommittee, uid: uid, projection: true}, recount)
+	} else {
+		err = s.withTx(ctx, func(tx pgx.Tx) error {
+			bound := &Store{pool: s.pool, tx: tx}
+			var locked string
+			if err := tx.QueryRow(ctx, "SELECT uid FROM committees WHERE uid = $1 FOR UPDATE", uid).Scan(&locked); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+				}
+				return unexpected("failed to lock committee for total_members recount", err)
+			}
+			return recount(bound)
+		})
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return base, changed, nil
+}
+
+// recountTotalMembers runs the recount statement on a store bound to a transaction that already
+// holds the committee's row lock.
+func (s *Store) recountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
+	base, _, err := scanCommittee(s.db().QueryRow(ctx, recountTotalMembers, uid, time.Now()))
+	if err == nil {
+		return base, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, unexpected("failed to recount committee total_members", err)
+	}
+	var exists bool
+	if err := s.db().QueryRow(ctx, committeeExists, uid).Scan(&exists); err != nil {
+		return nil, false, unexpected("failed to check the committee after a recount", err)
+	}
+	if !exists {
+		return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+	}
+	return nil, false, nil
+}
+
+// ListTotalMembersDrift returns up to limit committees, in uid order after the uid after, whose
+// total_members differs from the number of their member rows. The cursor bounds the member count as
+// well, so a later page does not count the members of committees an earlier page passed. It only
+// reads; RecountTotalMembers repairs each one.
+func (s *Store) ListTotalMembersDrift(ctx context.Context, after string, limit int) ([]string, error) {
+	rows, err := s.db().Query(ctx, `SELECT c.uid FROM committees c
+		LEFT JOIN (SELECT committee_uid, count(*)::integer AS count FROM committee_members
+			WHERE committee_uid > $1 GROUP BY committee_uid) m
+			ON m.committee_uid = c.uid
+		WHERE c.uid > $1 AND c.total_members <> COALESCE(m.count, 0)
+		ORDER BY c.uid LIMIT $2`, after, limit)
+	if err != nil {
+		return nil, unexpected("failed to list committees with total_members drift", err)
+	}
+	uids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, unexpected("failed to list committees with total_members drift", err)
+	}
+	return uids, nil
 }
 
 // updateCommitteeField runs one of the counter updates above.

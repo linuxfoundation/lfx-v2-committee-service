@@ -142,7 +142,15 @@ Persisted, erased and conflicting events are never sent again. See
 
 #### `sync total-members-attribute`
 
-Reconciles `CommitteeBase.TotalMembers` against the actual member count in the KV store. Drift can occur when a member event is missed or a consumer is lagged.
+Reconciles `CommitteeBase.TotalMembers` against the actual member count in the primary store for `STORAGE_MODE` (KV in `kv` and `dual`, PostgreSQL in `dual-pg` and `postgres`). Drift can occur when a member event is missed or a consumer is lagged, or for committees whose members all existed before the member-event consumer did.
+
+A real run recounts each committee with `RecountTotalMembers`, which counts the members and writes the counter in one step in the primary store, and replicates a changed committee to the secondary store in the dual modes. It then publishes the changed committee to the legacy `lfx.index.committee` subject, as the member-event handler does (under audit that subject is dropped and the reindex event below updates the index instead); a failed publish counts as a failure. `--dry-run` compares the stored counter with the listed members and writes nothing.
+
+The command is allowed while audit capture is enabled (`COMMITTEE_AUDIT_ENABLED=true`). It runs as the service actor, and each changed counter is recorded as a reindex (projection) outbox event with no new authoritative audit revision, which the relay then delivers to the indexer; an unchanged counter records nothing.
+
+`--drift-only` (PostgreSQL primary only: `dual-pg` and `postgres`) recounts just the committees whose counter differs from their member rows. It pages through them in uid order with one PostgreSQL query per batch of 100 and recounts each once, so a committee whose recount keeps failing cannot hold back the ones after it, and a run with nothing to repair is one read-only query. It exits non-zero when the drift query failed or any committee failed, and the error names the failed committees. With `--dry-run` it lists every drifting committee and writes nothing. This is the mode to run on a schedule: the CronJob manifest [`manifests/total-members-reconcile-cronjob.yaml`](../../manifests/total-members-reconcile-cronjob.yaml) runs it hourly, and its header has the runbook. It repairs counters that no member event will correct: committees counted before the member-event consumer existed and committees whose member events were lost.
+
+A committee can fail after its counter was repaired, when the index publish after the recount fails. A later `--drift-only` run no longer lists it, since its counter is right, so rerun it with `--committee-uid`: a run for one named committee publishes it to the index even when its counter is already right. With audit capture on, the outbox delivers the reindex event and retries it, so no rerun is needed for the index.
 
 **Subcommand flags**
 
@@ -152,12 +160,19 @@ Reconciles `CommitteeBase.TotalMembers` against the actual member count in the K
 | `--project-uid` | `""` | Limit sync to committees belonging to a project |
 | `--sleep` | `0` | Wait between each update to reduce indexer pressure (e.g. `200ms`, `1s`) |
 | `--dry-run` | `false` | Compute diffs without writing |
+| `--drift-only` | `false` | Recount only the committees whose counter differs from their member rows (PostgreSQL primary only); cannot be combined with `--committee-uid`, `--project-uid` or `--sleep` |
 
 **Exit code:** `0` if no committees failed, `1` otherwise.
 
 **Output:** Structured JSON log line on completion with fields `total`, `updated`, `skipped`, `failed`, `duration_ms`, `rate_per_sec`.
 
 **Examples**
+
+Recount only the drifting committees (PostgreSQL primary), as the scheduled job does:
+```sh
+STORAGE_MODE=dual-pg POSTGRES_URL=... NATS_URL=nats://localhost:4222 \
+  committee-cli sync total-members-attribute --drift-only --dry-run
+```
 
 Dry-run across all committees (safe first step):
 ```sh

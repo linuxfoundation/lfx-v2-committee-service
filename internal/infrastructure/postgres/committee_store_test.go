@@ -618,12 +618,67 @@ func testCounter(t *testing.T, update func(*Store, string) (*model.CommitteeBase
 	requireNotFound(t, err)
 }
 
-func TestStore_UpdateTotalMembers(t *testing.T) {
+func TestStore_RecountTotalMembers(t *testing.T) {
+	// The fixture stores a count of 4 and the committee has no members.
 	testCounter(t,
 		func(s *Store, uid string) (*model.CommitteeBase, bool, error) {
-			return s.UpdateTotalMembers(context.Background(), uid, 9)
+			return s.RecountTotalMembers(context.Background(), uid)
 		},
-		func(b *model.CommitteeBase) any { return b.TotalMembers }, 9)
+		func(b *model.CommitteeBase) any { return b.TotalMembers }, 0)
+
+	t.Run("an explicit revision is refused", func(t *testing.T) {
+		store := newTestStore(t)
+		ctx := context.Background()
+		require.NoError(t, store.Create(ctx, testCommittee("uid-1", "project-1", "Committee One")))
+		ctx, err := WithRevision(ctx, 1000)
+		require.NoError(t, err)
+		_, _, err = store.RecountTotalMembers(ctx, "uid-1")
+		var validation errs.Validation
+		require.ErrorAs(t, err, &validation)
+	})
+}
+
+func TestStore_ListTotalMembersDrift(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	for _, c := range []struct {
+		uid     string
+		stored  int
+		members int
+	}{
+		{"uid-a", 0, 2}, // never counted
+		{"uid-b", 1, 1}, // right
+		{"uid-c", 3, 0}, // members gone
+		{"uid-d", 0, 0}, // empty and right
+		{"uid-e", 1, 2}, // under by one
+	} {
+		committee := testCommittee(c.uid, "project-1", "Committee "+c.uid)
+		committee.TotalMembers = c.stored
+		require.NoError(t, store.Create(ctx, committee))
+		for i := range c.members {
+			require.NoError(t, store.CreateMember(ctx, testMember(fmt.Sprintf("%s-m%d", c.uid, i), c.uid, fmt.Sprintf("first.last+%d@example.com", i))))
+		}
+	}
+
+	uids, err := store.ListTotalMembersDrift(ctx, "", 10)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"uid-a", "uid-c", "uid-e"}, uids)
+
+	uids, err = store.ListTotalMembersDrift(ctx, "", 2)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"uid-a", "uid-c"}, uids, "the limit bounds a pass")
+	uids, err = store.ListTotalMembersDrift(ctx, "uid-c", 2)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"uid-e"}, uids, "the next page starts after the last uid")
+
+	for _, uid := range []string{"uid-a", "uid-c", "uid-e"} {
+		_, changed, err := store.RecountTotalMembers(ctx, uid)
+		require.NoError(t, err)
+		assert.True(t, changed)
+	}
+	uids, err = store.ListTotalMembersDrift(ctx, "", 10)
+	require.NoError(t, err)
+	assert.Empty(t, uids)
 }
 
 func TestStore_UpdateHasMailingList(t *testing.T) {

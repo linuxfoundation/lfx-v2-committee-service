@@ -262,41 +262,26 @@ func (h *committeeMemberHandler) HandleCommitteeTotalMembersSync(ctx context.Con
 
 	slog.DebugContext(ctx, "starting total_members sync", "subject", subject)
 
-	members, err := h.committeeReader.ListMembersByCommittee(ctx, committeeUID)
-	if err != nil {
-		return err
-	}
-	actualCount := len(members)
-
-	committee, changed, err := h.committeeWriter.UpdateTotalMembers(ctx, committeeUID, actualCount)
+	// The store counts the members itself, under the committee's lock where it has one, so events
+	// handled out of order cannot leave an older count behind.
+	committee, changed, err := h.committeeWriter.RecountTotalMembers(ctx, committeeUID)
 	if err != nil {
 		return err
 	}
 	if !changed {
-		slog.DebugContext(ctx, "total_members already correct — re-indexing in case of a prior incomplete delivery", "total_members", actualCount)
+		// The counter was already right. Publish the committee again anyway in case an earlier
+		// delivery wrote the counter and then failed before its index publish. That matters only to
+		// the legacy lfx.index.committee path; under audit the publisher drops that subject and a
+		// changed count reaches the index through the reindex event recorded with the write.
+		slog.DebugContext(ctx, "total_members already correct — republishing to the legacy index subject")
 		base, _, err := h.committeeReader.GetBase(ctx, committeeUID)
 		if err != nil {
 			return err
 		}
 		committee = base
 	} else {
-		slog.DebugContext(ctx, "updated total_members counter", "total_members", actualCount)
+		slog.DebugContext(ctx, "updated total_members counter", "total_members", committee.TotalMembers)
 	}
 
-	fullCommittee := &model.Committee{CommitteeBase: *committee}
-	if settings, _, errSettings := h.committeeReader.GetSettings(ctx, committeeUID); errSettings == nil {
-		fullCommittee.CommitteeSettings = settings
-	}
-
-	indexerMsg, err := buildIndexerMessage(ctx, model.ActionUpdated, sanitizeCommitteeBaseForPublish(*committee), fullCommittee.Tags())
-	if err != nil {
-		return err
-	}
-	indexerMsg.IndexingConfig = buildCommitteeIndexingConfig(fullCommittee)
-
-	if err := h.committeePublisher.Indexer(ctx, constants.IndexCommitteeSubject, indexerMsg, false); err != nil {
-		return err
-	}
-
-	return nil
+	return PublishCommitteeIndexUpdate(ctx, h.committeeReader, h.committeePublisher, committee)
 }

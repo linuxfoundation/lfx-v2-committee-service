@@ -2012,8 +2012,54 @@ func (k *vanishingKV) Get(ctx context.Context, key string) (jetstream.KeyValueEn
 	return k.KeyValue.Get(ctx, key)
 }
 
+// rereadFailsKV wraps a real bucket so every read after a successful Update fails.
+type rereadFailsKV struct {
+	jetstream.KeyValue
+	updated     bool
+	failedReads int
+}
+
+func (k *rereadFailsKV) Update(ctx context.Context, key string, value []byte, revision uint64) (uint64, error) {
+	rev, err := k.KeyValue.Update(ctx, key, value, revision)
+	k.updated = err == nil
+	return rev, err
+}
+
+func (k *rereadFailsKV) Get(ctx context.Context, key string) (jetstream.KeyValueEntry, error) {
+	if k.updated {
+		k.failedReads++
+		return nil, errors.New("simulated read failure")
+	}
+	return k.KeyValue.Get(ctx, key)
+}
+
+// A recount whose write landed reports the change even when the check after it fails, so the composite
+// store replicates it, and returns the error too, so the caller retries the unconfirmed count.
+func TestStorage_RecountReportsALandedWrite(t *testing.T) {
+	ctx := context.Background()
+	client := newKVClient(t)
+	s := NewStorage(client)
+	// The fixture stores a count of 4 that no member backs.
+	require.NoError(t, s.Create(ctx, storetest.NewCommittee("uid-1", "project-1", "Committee One")))
+	real := client.kvStore[constants.KVBucketNameCommittees]
+	kv := &rereadFailsKV{KeyValue: real}
+	client.kvStore[constants.KVBucketNameCommittees] = kv
+
+	base, changed, err := s.RecountTotalMembers(ctx, "uid-1")
+	require.Equal(t, 1, kv.failedReads, "the check after the write failed")
+	require.Error(t, err, "an unconfirmed count is retried")
+	require.True(t, changed, "the landed write is still reported, so it is replicated")
+	require.Equal(t, 0, base.TotalMembers)
+
+	client.kvStore[constants.KVBucketNameCommittees] = real
+	stored, _, err := s.GetBase(ctx, "uid-1")
+	require.NoError(t, err)
+	require.Equal(t, 0, stored.TotalMembers)
+}
+
 // The counter updates read the committee and write it back guarded by the revision they read, so another
-// writer in between makes the write lose the swap: a conflict, not an internal error. A different failure
+// writer in between makes the write lose the swap: a conflict, not an internal error (a recount retries a
+// lost swap a few times first). A different failure
 // stays an internal error.
 func TestStorage_CounterLostSwapIsConflict(t *testing.T) {
 	ctx := context.Background()
@@ -2023,14 +2069,14 @@ func TestStorage_CounterLostSwapIsConflict(t *testing.T) {
 	real := client.kvStore[constants.KVBucketNameCommittees]
 
 	client.kvStore[constants.KVBucketNameCommittees] = &failingUpdateKV{KeyValue: real, err: jetstream.ErrKeyExists}
-	_, _, err := s.UpdateTotalMembers(ctx, "uid-1", 9)
+	_, _, err := s.RecountTotalMembers(ctx, "uid-1")
 	requireOuterConflict(t, err)
 	requireNoBackendText(t, err)
 	_, _, err = s.UpdateHasMailingList(ctx, "uid-1", false)
 	requireOuterConflict(t, err)
 
 	client.kvStore[constants.KVBucketNameCommittees] = &failingUpdateKV{KeyValue: real, err: errors.New("simulated failure")}
-	_, _, err = s.UpdateTotalMembers(ctx, "uid-1", 9)
+	_, _, err = s.RecountTotalMembers(ctx, "uid-1")
 	_, ok := err.(errs.Unexpected)
 	require.True(t, ok, "want an internal error as the outer error, got %T: %v", err, err)
 }
@@ -2077,6 +2123,92 @@ func TestContract_Committee(t *testing.T) {
 	})
 }
 
+// memberReadFailsKV wraps the members bucket so reading one member fails, and records whether the
+// key listings it opened were stopped.
+type memberReadFailsKV struct {
+	jetstream.KeyValue
+	failKey string
+	err     error
+	listers []*stopRecordingLister
+}
+
+func (k *memberReadFailsKV) ListKeysFiltered(ctx context.Context, filters ...string) (jetstream.KeyLister, error) {
+	lister, err := k.KeyValue.ListKeysFiltered(ctx, filters...)
+	if err != nil {
+		return nil, err
+	}
+	recording := &stopRecordingLister{KeyLister: lister}
+	k.listers = append(k.listers, recording)
+	return recording, nil
+}
+
+// stopRecordingLister records Stop.
+type stopRecordingLister struct {
+	jetstream.KeyLister
+	stopped bool
+}
+
+func (l *stopRecordingLister) Stop() error {
+	l.stopped = true
+	return l.KeyLister.Stop()
+}
+
+func (k *memberReadFailsKV) Get(ctx context.Context, key string) (jetstream.KeyValueEntry, error) {
+	if key == k.failKey {
+		return nil, k.err
+	}
+	return k.KeyValue.Get(ctx, key)
+}
+
+// The recount counts with a strict scan: a member it cannot read fails the recount rather than being
+// left out of the count, while a member that is gone (deleted during the scan) is not counted.
+func TestStorage_RecountCountsWithAStrictScan(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		wantErr   bool
+		wantCount int
+	}{
+		{name: "an unreadable member fails the recount", err: errors.New("simulated read failure"), wantErr: true, wantCount: 4},
+		{name: "a deleted member is not counted", err: jetstream.ErrKeyNotFound, wantCount: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			client := newKVClient(t)
+			s := NewStorage(client)
+			// The fixture stores a count of 4 that no member backs.
+			require.NoError(t, s.Create(ctx, storetest.NewCommittee("uid-1", "project-1", "Committee One")))
+			require.NoError(t, s.CreateMember(ctx, storetest.NewMember("m-1", "uid-1", "first.last@example.com")))
+			require.NoError(t, s.CreateMember(ctx, storetest.NewMember("m-2", "uid-1", "first.last2@example.com")))
+			real := client.kvStore[constants.KVBucketNameCommitteeMembers]
+			members := &memberReadFailsKV{KeyValue: real, failKey: "m-2", err: tt.err}
+			client.kvStore[constants.KVBucketNameCommitteeMembers] = members
+
+			_, _, err := s.RecountTotalMembers(ctx, "uid-1")
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.NotEmpty(t, members.listers)
+			for _, lister := range members.listers {
+				assert.True(t, lister.stopped, "every key listing is stopped, including one a failed scan left early")
+			}
+			client.kvStore[constants.KVBucketNameCommitteeMembers] = real
+			stored, _, err := s.GetBase(ctx, "uid-1")
+			require.NoError(t, err)
+			require.Equal(t, tt.wantCount, stored.TotalMembers)
+		})
+	}
+}
+
+func TestTotalMembersRecountRace(t *testing.T) {
+	storetest.RunTotalMembersRecountRace(t, context.Background(), storetest.Backend{Name: "kv"}, func(t *testing.T) port.CommitteeReaderWriter {
+		return NewStorage(newKVClient(t))
+	})
+}
+
 // JetStream reports an update of a missing key as a lost swap, so a lost swap re-reads the key. A re-read that
 // itself fails says nothing about whether the record exists: that is an internal error, not a conflict. A key
 // that is gone is not found.
@@ -2087,18 +2219,18 @@ func TestStorage_LostSwapRereadOutcome(t *testing.T) {
 	require.NoError(t, s.Create(ctx, storetest.NewCommittee("uid-1", "project-1", "Committee One")))
 	real := client.kvStore[constants.KVBucketNameCommittees]
 
-	// The counter reads the committee once before it writes, so the second read is the re-read.
+	// The recount reads the committee once before it writes, so the second read is the one after the lost swap.
 	client.kvStore[constants.KVBucketNameCommittees] = &failingUpdateKV{KeyValue: real, err: jetstream.ErrKeyExists, getErr: errors.New("simulated read failure"), okGets: 1}
-	_, _, err := s.UpdateTotalMembers(ctx, "uid-1", 9)
+	_, _, err := s.RecountTotalMembers(ctx, "uid-1")
 	_, ok := err.(errs.Unexpected)
 	require.True(t, ok, "want an internal error when the re-read fails, got %T: %v", err, err)
 
 	client.kvStore[constants.KVBucketNameCommittees] = &failingUpdateKV{KeyValue: real, err: jetstream.ErrKeyExists, getErr: jetstream.ErrKeyNotFound, okGets: 1}
-	_, _, err = s.UpdateTotalMembers(ctx, "uid-1", 9)
+	_, _, err = s.RecountTotalMembers(ctx, "uid-1")
 	requireOuterNotFound(t, err)
 
 	client.kvStore[constants.KVBucketNameCommittees] = &failingUpdateKV{KeyValue: real, err: jetstream.ErrKeyExists}
-	_, _, err = s.UpdateTotalMembers(ctx, "uid-1", 9)
+	_, _, err = s.RecountTotalMembers(ctx, "uid-1")
 	requireOuterConflict(t, err)
 }
 
@@ -2353,7 +2485,7 @@ func TestStorage_ClusteredWrongLastSequenceReadsAsTaken(t *testing.T) {
 		require.NoError(t, s.Create(ctx, storetest.NewCommittee("uid-1", "project-1", "Committee One")))
 		real := client.kvStore[constants.KVBucketNameCommittees]
 		client.kvStore[constants.KVBucketNameCommittees] = &failingUpdateKV{KeyValue: real, err: inflight}
-		_, _, err := s.UpdateTotalMembers(ctx, "uid-1", 9)
+		_, _, err := s.RecountTotalMembers(ctx, "uid-1")
 		requireOuterConflict(t, err)
 	})
 }

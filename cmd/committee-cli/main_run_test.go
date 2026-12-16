@@ -51,6 +51,8 @@ func TestCommitteeAuditCommandContext(t *testing.T) {
 		{"sync", "member-avatar-attribute", true}, {"sync", "member-project-attribute", true}, {"sync", "promote-email-only-members", true},
 		{"sync", "member-data-issues", true},
 		{"sync", "committee-fields", false}, {"sync", "member-cdp-org-id", false}, {"audit", "bootstrap", false},
+		// The store records a recount as a projection itself, so the command needs only the system actor.
+		{"sync", "total-members-attribute", false},
 	} {
 		t.Run(tc.command+"/"+tc.subcommand, func(t *testing.T) {
 			ctx := committeeAuditCommandContext(context.Background(), tc.command, tc.subcommand)
@@ -231,6 +233,29 @@ func TestRun_AuditedOperationRefusesLegacyMaintenance(t *testing.T) {
 		t.Run(args[1], func(t *testing.T) {
 			_, err := runWithArgs(t, args...)
 			require.ErrorContains(t, err, "legacy storage/projection maintenance must be paused")
+		})
+	}
+}
+
+// The total_members repair is the sanctioned derived-counter repair under audit: the gate lets it through to
+// the stores (here it then fails to connect), in a dry run and in a real run.
+func TestRun_AuditedOperationAllowsTotalMembersRepair(t *testing.T) {
+	t.Setenv("COMMITTEE_AUDIT_ENABLED", "true")
+	t.Setenv("STORAGE_MODE", "postgres")
+	t.Setenv("COMMITTEE_AUDIT_OUTBOX_RETENTION", "24h")
+	t.Setenv("POSTGRES_URL", "postgres://127.0.0.1:1/committee?sslmode=disable")
+	for _, key := range []string{"AUTH_SOURCE", "JWT_AUTH_DISABLED_MOCK_LOCAL_PRINCIPAL", "REPOSITORY_SOURCE", "MESSAGING_SOURCE", "PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"} {
+		t.Setenv(key, "")
+	}
+	for _, args := range [][]string{
+		{"sync", "total-members-attribute", "--dry-run"},
+		{"sync", "total-members-attribute", "--committee-uid", "committee-1"},
+		{"sync", "total-members-attribute", "--drift-only"},
+	} {
+		t.Run(strings.Join(args[2:], " "), func(t *testing.T) {
+			_, err := runWithArgs(t, args...)
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), "legacy storage/projection maintenance must be paused")
 		})
 	}
 }

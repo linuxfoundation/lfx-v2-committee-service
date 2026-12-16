@@ -148,7 +148,7 @@ revisions and retained audit lineage. An out-of-order source revision fails clos
 | Social Listening access opt-in and category-transition resets | Settings mutations, including the persisted `members_can_view_social_listening` field. |
 | Member create/update/delete and actual reassignment | Mutation; preserve pre-delete scope. Each committed reassignment/compensation is its own event. |
 | Join/leave/invite acceptance/application approval | Their actual committed member/settings changes pass through audited storage. Invite/application resources are not adopted by these schemas. |
-| Counts and mailing-list-derived flags | Reindex, no mutation content and no new authoritative audit revision. Row ETags still protect concurrent changes. |
+| Counts and mailing-list-derived flags | Reindex, no mutation content and no new authoritative audit revision. Row ETags still protect concurrent changes. The sanctioned `total_members` repair is `committee-cli sync total-members-attribute` (below), which recounts through `RecountTotalMembers`. |
 | Committee/project metadata propagated into members | Reindex; already-synchronized records are skipped. |
 | Pure account/profile shadow refreshes in user handlers | Reindex for the affected member fields. Actual settings grants or membership changes remain mutations. |
 | Existing-seat invite username/name enrichment and CLI member-avatar/project/email-only refreshes | Reindex; business repairs and actual settings grants remain mutations. |
@@ -247,6 +247,18 @@ delete revision lineage or history. Coordinate credential-bearing outbox copies,
 backups, access controls, erasure/export and durable failed-work ownership with
 the approved retention policy. Monitor pending age and exhausted indexer delivery;
 do not retire unprocessed events merely to make a TTL pass.
+
+### total_members reconcile
+
+`committee-cli sync total-members-attribute` is allowed while capture is enabled
+and runs as the service actor. A recount locks the committee row and counts in one
+statement, so a changed counter becomes one reindex (projection) event and an
+unchanged one records nothing. Its `--drift-only` mode recounts only the committees
+whose counter differs from their member rows, which repairs counters no member event
+will correct: committees counted before the member-event consumer existed and
+committees whose member events were lost. Schedule it with
+`manifests/total-members-reconcile-cronjob.yaml`; concurrent runs are safe, since
+the row lock serializes recounts, but the CronJob forbids them.
 
 ## Rollout and compatibility
 

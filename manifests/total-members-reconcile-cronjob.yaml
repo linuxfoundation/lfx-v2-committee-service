@@ -1,0 +1,168 @@
+# Copyright The Linux Foundation and each contributor to LFX.
+# SPDX-License-Identifier: MIT
+#
+# CronJob that repairs committee total_members counters with
+# `committee-cli sync total-members-attribute --drift-only`. Each run lists the
+# committees whose stored counter differs from their member rows (one
+# PostgreSQL query per batch of 100) and recounts them until none is left, so
+# a run with nothing to repair is one read-only query. With committee audit on,
+# each changed counter is a reindex projection that the audit relay delivers to
+# the indexer. Idempotent; concurrent runs are safe but forbidden here. See
+# cmd/committee-cli/README.md, "sync total-members-attribute", and
+# docs/committee-audit.md, "total_members reconcile".
+#
+# Requires PostgreSQL as the primary store (STORAGE_MODE dual-pg or postgres);
+# the command refuses to run in kv or dual.
+#
+# Apply manually via kubectl apply — NOT managed by ArgoCD.
+#
+# ALWAYS pass --context, so the CronJob lands in the cluster you mean.
+#
+# Before applying it, replace every <...> placeholder below. The job must run
+# with the service's effective settings, per docs/storage-migration-runbook.md
+# ("Tools"): read them from the running Deployment
+# (kubectl --context <ctx> -n committee-service get deploy
+# lfx-v2-committee-service -o yaml), not from the chart defaults. A placeholder
+# left in STORAGE_MODE, the audit settings or the image stops the job at
+# startup.
+#   - STORAGE_MODE: the service's mode (dual-pg or postgres).
+#   - COMMITTEE_AUDIT_ENABLED and COMMITTEE_AUDIT_OUTBOX_RETENTION: the
+#     service's values. With audit off, remove the retention variable.
+#   - PGSSLMODE: the chart default is require. If the service verifies the
+#     server certificate (verify-full with database.caBundle), copy its
+#     PGSSLMODE and PGSSLROOTCERT and mount the same CA bundle ConfigMap.
+#   - image: the committee-cli image of the release the service runs, pinned
+#     by digest; update it when the service is upgraded. Find the digest with:
+#       TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:linuxfoundation/lfx-v2-committee-service/committee-cli:pull" | jq -r .token)
+#       curl -sI -H "Authorization: Bearer $TOKEN" \
+#         -H "Accept: application/vnd.oci.image.index.v1+json" \
+#         https://ghcr.io/v2/linuxfoundation/lfx-v2-committee-service/committee-cli/manifests/<tag> \
+#         | grep -i docker-content-digest
+#   - schedule: hourly by default; any cron expression works.
+#
+# Runbook (<ctx> is the target cluster's kube context). The CronJob is
+# applied suspended, so nothing writes until step 4.
+#   1. Apply it:
+#        kubectl --context <ctx> -n committee-service apply -f manifests/total-members-reconcile-cronjob.yaml
+#   2. Dry run once: generate a Job from the CronJob, add --dry-run to its args,
+#      create it and read the drift lines and the SUMMARY line.
+#        kubectl --context <ctx> -n committee-service create job total-members-dry-run \
+#          --from=cronjob/total-members-reconcile --dry-run=client -o yaml > total-members-dry-run.yaml
+#        (edit total-members-dry-run.yaml: append "- --dry-run" under args)
+#        kubectl --context <ctx> -n committee-service create -f total-members-dry-run.yaml
+#        kubectl --context <ctx> -n committee-service logs -f --timestamps=true job/total-members-dry-run
+#   3. With audit on, take an outbox baseline with `committee-cli audit status`.
+#   4. Resume the schedule:
+#        kubectl --context <ctx> -n committee-service patch cronjob total-members-reconcile \
+#          -p '{"spec":{"suspend":false}}'
+#      Watch the first run's log and, with audit on, the outbox pending count
+#      until it is back to the baseline.
+#   5. Verify: a dry run (step 2) must then report updated=0. Delete the
+#      earlier dry-run Job first, or creating it again fails with AlreadyExists:
+#        kubectl --context <ctx> -n committee-service delete job total-members-dry-run
+#
+# A run that exits non-zero names the committees that failed. With audit capture
+# off, rerun each with `committee-cli sync total-members-attribute --committee-uid
+# <uid>`, which republishes it to the index even when its counter is already right.
+#
+# Pause:  kubectl --context <ctx> -n committee-service patch cronjob total-members-reconcile \
+#           -p '{"spec":{"suspend":true}}'
+# Remove: kubectl --context <ctx> -n committee-service delete cronjob total-members-reconcile
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: total-members-reconcile
+  namespace: committee-service
+  labels:
+    app.kubernetes.io/name: lfx-v2-committee-service
+    app.kubernetes.io/component: reconcile
+spec:
+  schedule: "0 * * * *"
+  # Applied suspended; see the runbook, step 4.
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: lfx-v2-committee-service
+            app.kubernetes.io/component: reconcile
+        spec:
+          restartPolicy: Never
+          serviceAccountName: lfx-v2-committee-service
+          containers:
+            - name: total-members-reconcile
+              image: ghcr.io/linuxfoundation/lfx-v2-committee-service/committee-cli:<tag>@sha256:<digest>
+              imagePullPolicy: IfNotPresent
+              args:
+                - sync
+                - total-members-attribute
+                - --drift-only
+              env:
+                - name: NATS_URL
+                  value: nats://lfx-platform-nats.lfx.svc.cluster.local:4222
+                - name: LOG_LEVEL
+                  value: info
+                - name: STORAGE_MODE
+                  value: "<service STORAGE_MODE>"
+                - name: POSTGRES_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: lfx-v2-committee-service-secrets
+                      key: postgres_url
+                      optional: true
+                - name: PGHOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: lfx-v2-committee-service-secrets
+                      key: host
+                      optional: true
+                - name: PGPORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: lfx-v2-committee-service-secrets
+                      key: port
+                      optional: true
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: lfx-v2-committee-service-secrets
+                      key: username
+                      optional: true
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: lfx-v2-committee-service-secrets
+                      key: password
+                      optional: true
+                - name: PGDATABASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: lfx-v2-committee-service-secrets
+                      key: dbname
+                      optional: true
+                # The chart default; see the header for verify-full.
+                - name: PGSSLMODE
+                  value: require
+                # A member scan holds one connection while the command reads the store again.
+                - name: POSTGRES_MAX_CONNS
+                  value: "4"
+                - name: COMMITTEE_AUDIT_ENABLED
+                  value: "<service COMMITTEE_AUDIT_ENABLED>"
+                - name: COMMITTEE_AUDIT_OUTBOX_RETENTION
+                  value: "<service COMMITTEE_AUDIT_OUTBOX_RETENTION>"
+              resources:
+                requests:
+                  memory: "256Mi"
+                  cpu: "10m"
+                limits:
+                  memory: "1Gi"
+                  cpu: "200m"
+              securityContext:
+                allowPrivilegeEscalation: false

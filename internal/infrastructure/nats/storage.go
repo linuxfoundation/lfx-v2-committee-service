@@ -692,45 +692,83 @@ func (s *storage) UpdateHasMailingList(ctx context.Context, uid string, hasMaili
 	return committee, true, nil
 }
 
-// UpdateTotalMembers implements CommitteeBaseWriter.
-func (s *storage) UpdateTotalMembers(ctx context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
-	committee := &model.CommitteeBase{}
-	rev, err := s.get(ctx, constants.KVBucketNameCommittees, uid, committee, false)
-	if err != nil {
-		if errors.Is(err, jetstream.ErrKeyNotFound) {
-			return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+// recountTotalMembersAttempts bounds the read-count-swap rounds of one RecountTotalMembers call.
+const recountTotalMembersAttempts = 5
+
+// RecountTotalMembers implements CommitteeBaseWriter. The KV store has no transaction that covers the
+// committee and its members, so the recount converges instead: it reads the committee (and its
+// revision) before counting, and swaps on that revision, so a recount that counted earlier loses the
+// swap to any recount that wrote in between and counts again. After a write it counts once more and
+// returns when the stored counter matches the count.
+//
+// Once a write has landed, a later failure (the check fails, or the members keep changing) returns the
+// written committee and changed=true together with the error: the composite store replicates the
+// landed change, and the error makes the caller retry (the member event is redelivered), because the
+// landed count may be stale. A committee deleted in between is still not found.
+//
+// It counts with a strict member scan: a member that cannot be read fails the recount instead of
+// being left out of the count, while a member deleted during the scan is skipped.
+func (s *storage) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
+	kv := s.client.kvStore[constants.KVBucketNameCommittees]
+	var written *model.CommitteeBase
+	fail := func(err error) (*model.CommitteeBase, bool, error) {
+		var notFound errs.NotFound
+		if written == nil || errors.As(err, &notFound) {
+			return nil, false, err
 		}
-		return nil, false, readError("failed to get committee", err)
+		slog.WarnContext(ctx, "total_members recount wrote a count but did not confirm it",
+			"committee_uid", uid,
+			"total_members", written.TotalMembers,
+			"error", err,
+		)
+		return written, true, err
 	}
-
-	if committee.TotalMembers == totalMembers {
-		return nil, false, nil
-	}
-
-	committee.TotalMembers = totalMembers
-	committee.UpdatedAt = time.Now()
-
-	data, err := json.Marshal(committee)
-	if err != nil {
-		return nil, false, errs.NewUnexpected("failed to marshal committee", err)
-	}
-
-	newRevision, err := s.client.kvStore[constants.KVBucketNameCommittees].Update(ctx, uid, data, rev)
-	if err != nil {
-		if errors.Is(err, jetstream.ErrKeyNotFound) {
-			return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+	for attempt := 0; attempt < recountTotalMembersAttempts; attempt++ {
+		committee := &model.CommitteeBase{}
+		rev, err := s.get(ctx, constants.KVBucketNameCommittees, uid, committee, false)
+		if err != nil {
+			if errors.Is(err, jetstream.ErrKeyNotFound) {
+				return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+			}
+			return fail(readError("failed to get committee", err))
 		}
-		return nil, false, writeError(ctx, s.client.kvStore[constants.KVBucketNameCommittees], uid, "committee not found", "committee has been modified by another process", "failed to update committee total_members counter", err)
+		members, err := s.listMembersByCommittee(ctx, uid, true)
+		if err != nil {
+			return fail(err)
+		}
+		count := len(members)
+		if committee.TotalMembers == count {
+			if written != nil {
+				return committee, true, nil
+			}
+			return nil, false, nil
+		}
+
+		committee.TotalMembers = count
+		committee.UpdatedAt = time.Now()
+		data, err := json.Marshal(committee)
+		if err != nil {
+			return fail(errs.NewUnexpected("failed to marshal committee", err))
+		}
+		newRevision, err := kv.Update(ctx, uid, data, rev)
+		if err != nil {
+			if errors.Is(err, jetstream.ErrKeyNotFound) {
+				return nil, false, errs.NewNotFound("committee not found", fmt.Errorf("committee UID: %s", uid))
+			}
+			if isJetStreamCASConflict(err) {
+				continue
+			}
+			return fail(writeError(ctx, kv, uid, "committee not found", "committee has been modified by another process", "failed to update committee total_members counter", err))
+		}
+		written = committee
+		slog.DebugContext(ctx, "recounted total_members in NATS storage",
+			"committee_uid", uid,
+			"total_members", count,
+			"old_revision", rev,
+			"new_revision", newRevision,
+		)
 	}
-
-	slog.DebugContext(ctx, "updated total_members in NATS storage",
-		"committee_uid", uid,
-		"total_members", totalMembers,
-		"old_revision", rev,
-		"new_revision", newRevision,
-	)
-
-	return committee, true, nil
+	return fail(errs.NewConflict("committee total_members recount did not settle; the members are still changing"))
 }
 
 // UpdateSetting updates a committee's settings in the KV store using optimistic locking via the provided revision.
@@ -871,6 +909,13 @@ func (s *storage) GetMember(ctx context.Context, memberUID string) (*model.Commi
 // "lookup/committee-members-by-committee/<committeeUID>.*" so only members of the target
 // committee are fetched, rather than scanning the entire bucket.
 func (s *storage) ListMembersByCommittee(ctx context.Context, committeeUID string) ([]*model.CommitteeMember, error) {
+	return s.listMembersByCommittee(ctx, committeeUID, false)
+}
+
+// listMembersByCommittee lists the members of a committee. A lenient scan (ListMembersByCommittee)
+// logs and skips a member it cannot read; a strict scan, which a count relies on, fails instead, and
+// skips only a member deleted during the scan, and fails when ctx ends before the scan finishes.
+func (s *storage) listMembersByCommittee(ctx context.Context, committeeUID string, strict bool) ([]*model.CommitteeMember, error) {
 	if committeeUID == "" {
 		return nil, errs.NewValidation("committee UID cannot be empty")
 	}
@@ -882,6 +927,15 @@ func (s *storage) ListMembersByCommittee(ctx context.Context, committeeUID strin
 	if errKeys != nil {
 		return nil, errs.NewUnexpected("failed to list member index keys for committee", errKeys)
 	}
+
+	// Stop the listing and drain it, so a scan that returns early does not leave the lister's
+	// goroutine blocked on a full key channel. Stop ends the underlying watcher, which closes the
+	// channel once the goroutine sees it.
+	defer func() {
+		_ = keys.Stop()
+		for range keys.Keys() { //nolint:revive // drain only
+		}
+	}()
 
 	var members []*model.CommitteeMember
 
@@ -903,6 +957,9 @@ func (s *storage) ListMembersByCommittee(ctx context.Context, committeeUID strin
 		member := &model.CommitteeMember{}
 		_, errGet := s.get(ctx, constants.KVBucketNameCommitteeMembers, memberUID, member, false)
 		if errGet != nil {
+			if strict && !errors.Is(errGet, jetstream.ErrKeyNotFound) {
+				return nil, readError("failed to get committee member", errGet)
+			}
 			slog.WarnContext(ctx, "failed to get member while listing by committee",
 				"member_uid", memberUID,
 				"error", errGet,
@@ -912,6 +969,9 @@ func (s *storage) ListMembersByCommittee(ctx context.Context, committeeUID strin
 		}
 
 		members = append(members, member)
+	}
+	if err := ctx.Err(); strict && err != nil {
+		return nil, errs.NewServiceUnavailable("listing committee members was interrupted", err)
 	}
 
 	slog.DebugContext(ctx, "retrieved committee members from NATS storage",

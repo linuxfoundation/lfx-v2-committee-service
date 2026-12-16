@@ -6,10 +6,16 @@ package sync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/cmd/committee-cli/commands"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/port"
+	"github.com/linuxfoundation/lfx-v2-committee-service/internal/service"
 )
 
 // mockReader implements port.CommitteeReader with just the fields syncOne touches.
@@ -168,24 +174,38 @@ func (r *mockReader) EachCommitteeMemberStrict(_ context.Context, committeeUID s
 }
 
 // mockBaseWriter implements the CommitteeBaseWriter methods syncOne touches,
-// recording UpdateTotalMembers calls.
+// recording RecountTotalMembers calls. A recount counts the reader's members, as
+// the real stores count their own, and fails with the reader's membersErr.
 type mockBaseWriter struct {
+	reader    *mockReader
 	updateErr error
+	recounted []string
 	updated   []struct {
 		uid   string
 		total int
 	}
 }
 
-func (w *mockBaseWriter) UpdateTotalMembers(_ context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
+func (w *mockBaseWriter) RecountTotalMembers(_ context.Context, uid string) (*model.CommitteeBase, bool, error) {
 	if w.updateErr != nil {
 		return nil, false, w.updateErr
+	}
+	w.recounted = append(w.recounted, uid)
+	if err := w.reader.membersErr[uid]; err != nil {
+		return nil, false, err
+	}
+	total := len(w.reader.members[uid])
+	if base := w.reader.bases[uid]; base != nil && base.TotalMembers == total {
+		return nil, false, nil
 	}
 	w.updated = append(w.updated, struct {
 		uid   string
 		total int
-	}{uid, totalMembers})
-	return &model.CommitteeBase{UID: uid, TotalMembers: totalMembers}, true, nil
+	}{uid, total})
+	if base := w.reader.bases[uid]; base != nil {
+		base.TotalMembers = total
+	}
+	return &model.CommitteeBase{UID: uid, TotalMembers: total}, true, nil
 }
 
 func (w *mockBaseWriter) Create(_ context.Context, _ *model.Committee) error { return nil }
@@ -207,10 +227,17 @@ func (w *mockBaseWriter) UniqueSSOGroupName(_ context.Context, _ *model.Committe
 
 func run(t *testing.T, r *mockReader, w *mockBaseWriter, args ...string) error {
 	t.Helper()
+	return runWith(t, r, w, &mockPublisher{}, args...)
+}
+
+func runWith(t *testing.T, r *mockReader, w *mockBaseWriter, pub *mockPublisher, args ...string) error {
+	t.Helper()
+	w.reader = r
 	s := &totalMembersAttributeSubcommand{}
 	return s.Run(context.Background(), commands.RunContext{
 		CommitteeReader:     r,
 		CommitteeBaseWriter: w,
+		Publisher:           pub,
 		Args:                args,
 	})
 }
@@ -287,7 +314,7 @@ func TestDrift_DryRun_NoWrite(t *testing.T) {
 	if err := run(t, r, w, "--dry-run"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(w.updated) != 0 {
+	if len(w.recounted) != 0 {
 		t.Fatal("dry-run must not write")
 	}
 }
@@ -314,6 +341,69 @@ func TestDrift_WritesCorrectValue(t *testing.T) {
 	if w.updated[0].uid != uid {
 		t.Errorf("expected uid=%s, got %s", uid, w.updated[0].uid)
 	}
+}
+
+// A real run publishes each changed committee to the legacy index subject, and a failed publish fails
+// the run; an unchanged committee is not published.
+func TestDrift_PublishesTheRecountedCommittee(t *testing.T) {
+	newReader := func() *mockReader {
+		return &mockReader{
+			uids:     []string{"uid-1", "uid-2"},
+			bases:    map[string]*model.CommitteeBase{"uid-1": {UID: "uid-1", TotalMembers: 1}, "uid-2": {UID: "uid-2", TotalMembers: 1}},
+			revision: map[string]uint64{"uid-1": 1, "uid-2": 2},
+			members:  map[string][]*model.CommitteeMember{"uid-1": {{}, {}}, "uid-2": {{}}},
+		}
+	}
+
+	pub := &mockPublisher{}
+	require.NoError(t, runWith(t, newReader(), &mockBaseWriter{}, pub))
+	assert.Equal(t, 1, pub.indexerCalls, "only the changed committee is published")
+
+	err := runWith(t, newReader(), &mockBaseWriter{}, &mockPublisher{indexerErr: errors.New("indexer down")})
+	require.Error(t, err)
+
+	require.ErrorContains(t, (&totalMembersAttributeSubcommand{}).Run(context.Background(), commands.RunContext{
+		CommitteeReader: newReader(), CommitteeBaseWriter: &mockBaseWriter{},
+	}), "Publisher is not wired")
+}
+
+// A run for one named committee republishes it to the index even when its counter is already right,
+// so rerunning a committee whose earlier index publish failed repairs the index; a full run does not.
+func TestNamedCommitteeIsRepublishedWhenUnchanged(t *testing.T) {
+	newReader := func() *mockReader {
+		return &mockReader{
+			uids:     []string{"uid-1"},
+			bases:    map[string]*model.CommitteeBase{"uid-1": {UID: "uid-1", TotalMembers: 1}},
+			revision: map[string]uint64{"uid-1": 1},
+			members:  map[string][]*model.CommitteeMember{"uid-1": {{}}},
+		}
+	}
+
+	pub := &mockPublisher{}
+	require.NoError(t, runWith(t, newReader(), &mockBaseWriter{}, pub, "--committee-uid", "uid-1"))
+	assert.Equal(t, 1, pub.indexerCalls)
+
+	pub = &mockPublisher{}
+	require.NoError(t, runWith(t, newReader(), &mockBaseWriter{}, pub))
+	assert.Zero(t, pub.indexerCalls, "a full run publishes only changed committees")
+
+	pub = &mockPublisher{}
+	require.NoError(t, runWith(t, newReader(), &mockBaseWriter{}, pub, "--committee-uid", "uid-1", "--dry-run"))
+	assert.Zero(t, pub.indexerCalls, "a dry run publishes nothing")
+
+	err := runWith(t, newReader(), &mockBaseWriter{}, &mockPublisher{indexerErr: errors.New("indexer down")}, "--committee-uid", "uid-1")
+	require.ErrorContains(t, err, "uid-1")
+}
+
+func TestFailedCommitteesError_BoundsTheList(t *testing.T) {
+	var failed []string
+	for i := range maxFailedUIDsInError + 3 {
+		failed = append(failed, fmt.Sprintf("uid-%02d", i))
+	}
+	err := failedCommitteesError(failed)
+	assert.ErrorContains(t, err, "23 committee(s) failed")
+	assert.ErrorContains(t, err, "uid-19 and 3 more")
+	assert.NotContains(t, err.Error(), "uid-20")
 }
 
 func TestListMembersError_FailsAndContinues(t *testing.T) {
@@ -353,11 +443,12 @@ func TestUpdateError_FailsAndContinues(t *testing.T) {
 			uid2: {{}},
 		},
 	}
-	w := &conditionalFailWriter{inner: &mockBaseWriter{}, failOn: 0}
+	w := &conditionalFailWriter{inner: &mockBaseWriter{reader: r}, failOn: 0}
 	s := &totalMembersAttributeSubcommand{}
 	err := s.Run(context.Background(), commands.RunContext{
 		CommitteeReader:     r,
 		CommitteeBaseWriter: w,
+		Publisher:           &mockPublisher{},
 	})
 	if err == nil {
 		t.Fatal("expected error due to failed update")
@@ -403,13 +494,13 @@ type conditionalFailWriter struct {
 	calls  int
 }
 
-func (c *conditionalFailWriter) UpdateTotalMembers(ctx context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
+func (c *conditionalFailWriter) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
 	idx := c.calls
 	c.calls++
 	if idx == c.failOn {
 		return nil, false, errors.New("write error")
 	}
-	return c.inner.UpdateTotalMembers(ctx, uid, totalMembers)
+	return c.inner.RecountTotalMembers(ctx, uid)
 }
 
 func (c *conditionalFailWriter) Create(ctx context.Context, committee *model.Committee) error {
@@ -429,4 +520,129 @@ func (c *conditionalFailWriter) UniqueNameProject(ctx context.Context, committee
 }
 func (c *conditionalFailWriter) UniqueSSOGroupName(ctx context.Context, committee *model.Committee) (string, error) {
 	return c.inner.UniqueSSOGroupName(ctx, committee)
+}
+
+// readerDrift is the drift query over a mockReader: the committees whose stored count differs from
+// their members, plus any whose recount fails (membersErr), as PostgreSQL would still list them.
+type readerDrift struct {
+	reader *mockReader
+	limits []int
+	err    error
+}
+
+func (d *readerDrift) ListTotalMembersDrift(_ context.Context, after string, limit int) ([]string, error) {
+	d.limits = append(d.limits, limit)
+	if d.err != nil {
+		return nil, d.err
+	}
+	var uids []string
+	for _, uid := range d.reader.uids {
+		if len(uids) == limit {
+			break
+		}
+		if uid <= after {
+			continue
+		}
+		if d.reader.membersErr[uid] != nil || d.reader.bases[uid].TotalMembers != len(d.reader.members[uid]) {
+			uids = append(uids, uid)
+		}
+	}
+	return uids, nil
+}
+
+func runDriftOnly(t *testing.T, mode string, r *mockReader, w *mockBaseWriter, args ...string) (*readerDrift, error) {
+	t.Helper()
+	return runDriftOnlyWith(t, mode, r, w, &readerDrift{reader: r}, &mockPublisher{}, args...)
+}
+
+func runDriftOnlyWith(t *testing.T, mode string, r *mockReader, w *mockBaseWriter, drift *readerDrift, pub *mockPublisher, args ...string) (*readerDrift, error) {
+	t.Helper()
+	w.reader = r
+	s := &totalMembersAttributeSubcommand{drift: func(context.Context, commands.RunContext) (port.CommitteeTotalMembersDrift, func(), error) {
+		return drift, func() {}, nil
+	}}
+	return drift, s.Run(context.Background(), commands.RunContext{
+		CommitteeReader:     r,
+		CommitteeBaseWriter: w,
+		Publisher:           pub,
+		StorageMode:         mode,
+		Args:                append([]string{"--drift-only"}, args...),
+	})
+}
+
+func TestDriftOnly(t *testing.T) {
+	newReader := func() *mockReader {
+		return &mockReader{
+			uids: []string{"uid-1", "uid-2", "uid-3"},
+			bases: map[string]*model.CommitteeBase{
+				"uid-1": {TotalMembers: 0},
+				"uid-2": {TotalMembers: 1},
+				"uid-3": {TotalMembers: 5},
+			},
+			members: map[string][]*model.CommitteeMember{
+				"uid-1": {{}, {}},
+				"uid-2": {{}},
+				"uid-3": {{}},
+			},
+		}
+	}
+
+	t.Run("recounts only the drifting committees", func(t *testing.T) {
+		r, w := newReader(), &mockBaseWriter{}
+		_, err := runDriftOnly(t, "dual-pg", r, w)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"uid-1", "uid-3"}, w.recounted)
+		assert.Equal(t, 2, r.bases["uid-1"].TotalMembers)
+		assert.Equal(t, 1, r.bases["uid-3"].TotalMembers)
+	})
+
+	t.Run("a dry run lists the drift and writes nothing", func(t *testing.T) {
+		r, w := newReader(), &mockBaseWriter{}
+		drift, err := runDriftOnly(t, "postgres", r, w, "--dry-run")
+		require.NoError(t, err)
+		assert.Empty(t, w.recounted)
+		assert.Equal(t, []int{service.TotalMembersReconcileBatch, service.TotalMembersReconcileBatch}, drift.limits,
+			"the dry run pages until a listing is empty")
+	})
+
+	t.Run("a failed recount fails the run after the rest are repaired", func(t *testing.T) {
+		r, w := newReader(), &mockBaseWriter{}
+		r.membersErr = map[string]error{"uid-1": errors.New("boom")}
+		_, err := runDriftOnly(t, "postgres", r, w)
+		require.ErrorContains(t, err, "rerun each with --committee-uid: uid-1")
+		assert.Equal(t, 1, r.bases["uid-3"].TotalMembers)
+	})
+
+	t.Run("each repaired committee is published", func(t *testing.T) {
+		r, w, pub := newReader(), &mockBaseWriter{}, &mockPublisher{}
+		_, err := runDriftOnlyWith(t, "postgres", r, w, &readerDrift{reader: r}, pub)
+		require.NoError(t, err)
+		assert.Equal(t, 2, pub.indexerCalls)
+	})
+
+	t.Run("a failed drift query fails the run", func(t *testing.T) {
+		for _, args := range [][]string{nil, {"--dry-run"}} {
+			r, w := newReader(), &mockBaseWriter{}
+			_, err := runDriftOnlyWith(t, "postgres", r, w, &readerDrift{reader: r, err: errors.New("query timed out")}, &mockPublisher{}, args...)
+			require.ErrorContains(t, err, "query timed out")
+			assert.Empty(t, w.recounted)
+		}
+	})
+
+	t.Run("a KV primary is refused", func(t *testing.T) {
+		for _, mode := range []string{"kv", "dual"} {
+			r, w := newReader(), &mockBaseWriter{}
+			_, err := runDriftOnly(t, mode, r, w)
+			require.ErrorContains(t, err, "needs PostgreSQL as the primary store")
+			assert.Empty(t, w.recounted)
+		}
+	})
+
+	t.Run("the per-committee flags are refused", func(t *testing.T) {
+		for _, args := range [][]string{{"--committee-uid", "uid-1"}, {"--project-uid", "proj"}, {"--sleep", "1s"}} {
+			r, w := newReader(), &mockBaseWriter{}
+			_, err := runDriftOnly(t, "postgres", r, w, args...)
+			require.ErrorContains(t, err, "cannot be combined")
+		}
+	})
 }

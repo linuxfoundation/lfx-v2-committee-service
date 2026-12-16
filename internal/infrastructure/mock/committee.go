@@ -663,8 +663,9 @@ func (w *MockCommitteeWriter) UpdateHasMailingList(_ context.Context, uid string
 	return &committee.CommitteeBase, true, nil
 }
 
-// UpdateTotalMembers implements CommitteeBaseWriter.
-func (w *MockCommitteeWriter) UpdateTotalMembers(_ context.Context, uid string, totalMembers int) (*model.CommitteeBase, bool, error) {
+// RecountTotalMembers implements CommitteeBaseWriter: it counts the committee's members under the
+// repository lock, so the count and the write are one step as in the real stores.
+func (w *MockCommitteeWriter) RecountTotalMembers(_ context.Context, uid string) (*model.CommitteeBase, bool, error) {
 	w.mock.mu.Lock()
 	defer w.mock.mu.Unlock()
 
@@ -672,6 +673,7 @@ func (w *MockCommitteeWriter) UpdateTotalMembers(_ context.Context, uid string, 
 	if !exists {
 		return nil, false, errors.NewNotFound(fmt.Sprintf("committee with UID %s not found", uid))
 	}
+	totalMembers := len(w.mock.committeeMembers[uid])
 
 	if committee.TotalMembers == totalMembers {
 		return nil, false, nil
