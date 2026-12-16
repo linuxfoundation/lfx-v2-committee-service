@@ -117,5 +117,9 @@ func ReconcileTotalMembersOnce(ctx context.Context, drift port.CommitteeTotalMem
 			repaired++
 		}
 	}
+	// A context that ended during the last recount is still an error, not a finished batch.
+	if err := ctx.Err(); err != nil {
+		return repaired, failed, last, err
+	}
 	return repaired, failed, last, nil
 }

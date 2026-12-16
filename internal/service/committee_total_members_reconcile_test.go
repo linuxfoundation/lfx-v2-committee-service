@@ -227,3 +227,32 @@ func TestReconcileTotalMembersOnce_RecountedFailureAndCancellation(t *testing.T)
 	_, _, err = ReconcileTotalMembers(ctx, drift, mock.NewMockCommitteeWriter(repo), nil, 10)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// cancelingRecountWriter cancels the run's context during the recount it wraps, like a job that is
+// stopped part way through the last recount of a batch.
+type cancelingRecountWriter struct {
+	port.CommitteeWriter
+	cancel context.CancelFunc
+}
+
+func (w *cancelingRecountWriter) RecountTotalMembers(ctx context.Context, uid string) (*model.CommitteeBase, bool, error) {
+	w.cancel()
+	return nil, false, ctx.Err()
+}
+
+// A context cancelled during the last recount of a batch ends the batch with an error, even when
+// nothing in it was repaired.
+func TestReconcileTotalMembersOnce_CancelledDuringTheLastRecount(t *testing.T) {
+	repo := mock.NewMockRepository()
+	repo.ClearAll()
+	repo.AddCommittee(&model.Committee{CommitteeBase: model.CommitteeBase{UID: "committee-1", TotalMembers: 3}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	writer := &cancelingRecountWriter{CommitteeWriter: mock.NewMockCommitteeWriter(repo), cancel: cancel}
+
+	repaired, failed, last, err := ReconcileTotalMembersOnce(ctx, &fakeTotalMembersDrift{uids: []string{"committee-1"}}, writer, nil, "", 10)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Zero(t, repaired)
+	assert.Equal(t, []string{"committee-1"}, failed)
+	assert.Equal(t, "committee-1", last)
+}
