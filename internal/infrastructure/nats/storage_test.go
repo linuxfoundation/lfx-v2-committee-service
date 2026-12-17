@@ -2203,6 +2203,75 @@ func TestStorage_RecountCountsWithAStrictScan(t *testing.T) {
 	}
 }
 
+// pendingKeysLister is a key listing whose producer, like the NATS one, blocks sending each key until
+// it is read, and reports on done when it has finished.
+type pendingKeysLister struct {
+	keys chan string
+	done chan struct{}
+}
+
+func newPendingKeysLister(keys []string) *pendingKeysLister {
+	l := &pendingKeysLister{keys: make(chan string), done: make(chan struct{})}
+	go func() {
+		defer close(l.done)
+		defer close(l.keys)
+		for _, key := range keys {
+			l.keys <- key
+		}
+	}()
+	return l
+}
+
+func (l *pendingKeysLister) Keys() <-chan string { return l.keys }
+func (l *pendingKeysLister) Stop() error         { return nil }
+
+// pendingKeysKV lists the given keys for any filter and fails reading the member failKey.
+type pendingKeysKV struct {
+	jetstream.KeyValue
+	lister  *pendingKeysLister
+	failKey string
+}
+
+func (k *pendingKeysKV) ListKeysFiltered(context.Context, ...string) (jetstream.KeyLister, error) {
+	return k.lister, nil
+}
+
+func (k *pendingKeysKV) Get(ctx context.Context, key string) (jetstream.KeyValueEntry, error) {
+	if key == k.failKey {
+		return nil, errors.New("simulated read failure")
+	}
+	return k.KeyValue.Get(ctx, key)
+}
+
+// A strict scan that fails on its first member still reads the rest of the listing, so the listing's
+// producer is not left blocked on keys nobody reads.
+func TestStorage_RecountDrainsTheListingWhenTheScanFailsEarly(t *testing.T) {
+	ctx := context.Background()
+	client := newKVClient(t)
+	s := NewStorage(client)
+	require.NoError(t, s.Create(ctx, storetest.NewCommittee("uid-1", "project-1", "Committee One")))
+	keys := []string{fmt.Sprintf(constants.KVLookupMembersByCommitteePrefix, "uid-1", "m-unreadable")}
+	for i := range 300 {
+		keys = append(keys, fmt.Sprintf(constants.KVLookupMembersByCommitteePrefix, "uid-1", fmt.Sprintf("m-%d", i)))
+	}
+	lister := newPendingKeysLister(keys)
+	client.kvStore[constants.KVBucketNameCommitteeMembers] = &pendingKeysKV{
+		KeyValue: client.kvStore[constants.KVBucketNameCommitteeMembers],
+		lister:   lister,
+		failKey:  "m-unreadable",
+	}
+
+	_, _, err := s.RecountTotalMembers(ctx, "uid-1")
+	require.Error(t, err)
+	select {
+	case <-lister.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the listing's producer is still blocked on unread keys")
+	}
+	_, open := <-lister.keys
+	assert.False(t, open, "the listing was read to its end")
+}
+
 func TestTotalMembersRecountRace(t *testing.T) {
 	storetest.RunTotalMembersRecountRace(t, context.Background(), storetest.Backend{Name: "kv"}, func(t *testing.T) port.CommitteeReaderWriter {
 		return NewStorage(newKVClient(t))
