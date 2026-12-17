@@ -190,7 +190,7 @@ func TestCommitteeWriterOrchestrator_CreateMembers(t *testing.T) {
 				}
 				assert.Equal(t, model.BulkMemberAdded, results[4].Status)
 				assert.EqualValues(t, 1, f.writer.writes.Load())
-				assert.Len(t, f.publisher.IndexerMessages, 1)
+				assert.Len(t, f.publisher.IndexerMessages, 2, "the added row's member record and its roster record")
 			},
 		},
 		{

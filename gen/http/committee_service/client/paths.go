@@ -77,6 +77,11 @@ func ListCommitteeMembersCommitteeServicePath(uid string) string {
 	return fmt.Sprintf("/committees/%v/members", uid)
 }
 
+// ListMyCommitteeMembershipsCommitteeServicePath returns the URL path to the committee-service service list-my-committee-memberships HTTP endpoint.
+func ListMyCommitteeMembershipsCommitteeServicePath() string {
+	return "/committees/members/me"
+}
+
 // GetOrgCommitteeSeatsCommitteeServicePath returns the URL path to the committee-service service get-org-committee-seats HTTP endpoint.
 func GetOrgCommitteeSeatsCommitteeServicePath(uid string) string {
 	return fmt.Sprintf("/committees/b2b-org/%v/seats", uid)

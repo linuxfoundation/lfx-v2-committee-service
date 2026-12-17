@@ -541,6 +541,43 @@ var _ = dsl.Service("committee-service", func() {
 		})
 	})
 
+	// GET - List the caller's own committee memberships. Self-read: the caller is identified only
+	// by the authenticated principal, never by a request parameter, so it needs no FGA relation on
+	// the committees and keeps working for plain members whatever relation guards the roster.
+	dsl.Method("list-my-committee-memberships", func() {
+		dsl.Description("List the authenticated user's own committee member records, across every committee. " +
+			"The user is the token's principal, matched against each member record's username; a member record " +
+			"without a username is not returned. Records whose committee no longer exists are left out. " +
+			"Anonymous and machine (client credentials) callers get 403.")
+
+		dsl.Security(JWTAuth)
+
+		dsl.Payload(func() {
+			BearerTokenAttribute()
+			VersionAttribute()
+
+			dsl.Required("version")
+		})
+
+		dsl.Result(dsl.ArrayOf(CommitteeMemberFullWithReadonlyAttributes))
+
+		dsl.Error("BadRequest", BadRequestError, "Bad request")
+		dsl.Error("Forbidden", ForbiddenError, "Forbidden")
+		dsl.Error("InternalServerError", InternalServerError, "Internal server error")
+		dsl.Error("ServiceUnavailable", ServiceUnavailableError, "Service unavailable")
+
+		dsl.HTTP(func() {
+			dsl.GET("/committees/members/me")
+			dsl.Param("version:v")
+			dsl.Header("bearer_token:Authorization")
+			dsl.Response(dsl.StatusOK)
+			dsl.Response("BadRequest", dsl.StatusBadRequest)
+			dsl.Response("Forbidden", dsl.StatusForbidden)
+			dsl.Response("InternalServerError", dsl.StatusInternalServerError)
+			dsl.Response("ServiceUnavailable", dsl.StatusServiceUnavailable)
+		})
+	})
+
 	// GET - Org Lens Board & Committee tab (LFXV2-1865): list a B2B org's committee seats across
 	// the membership project family. Account-level read gated on b2b_org:{uid}#auditor by the
 	// Heimdall ruleset (b2b_org is ruleset-only). {uid} is the 18-char Salesforce Account SFID.

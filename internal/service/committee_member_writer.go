@@ -1188,6 +1188,9 @@ func (uc *committeeWriterOrchestrator) publishMemberMessages(ctx context.Context
 			return uc.committeePublisher.Indexer(ctx, constants.IndexCommitteeMemberSubject, indexerMessageBuild, sync)
 		},
 		func() error {
+			return uc.publishMemberRosterIndex(ctx, action, data.Member, sync)
+		},
+		func() error {
 			return uc.committeePublisher.Event(ctx, eventMessageBuild.Subject, eventMessageBuild, false)
 		},
 		func() error {
@@ -1234,6 +1237,32 @@ func (uc *committeeWriterOrchestrator) publishMemberMessages(ctx context.Context
 	}
 
 	return nil
+}
+
+// publishMemberRosterIndex publishes the member's e-mail-free roster record (see
+// model.CommitteeMemberRoster) on its own subject, alongside the full member record. A delete
+// carries only the member UID, like the member record's.
+func (uc *committeeWriterOrchestrator) publishMemberRosterIndex(ctx context.Context, action model.MessageAction, member *model.CommitteeMember, sync bool) error {
+	if member == nil {
+		return errs.NewValidation("committee member cannot be nil")
+	}
+	indexerMessage := model.CommitteeIndexerMessage{Action: action}
+	var payload any = member.UID
+	if action != model.ActionDeleted {
+		roster := member.Roster()
+		indexerMessage.Tags = roster.Tags()
+		indexerMessage.IndexingConfig = roster.IndexingConfig()
+		payload = roster
+	}
+	built, err := indexerMessage.Build(ctx, payload)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to build member roster indexer message",
+			"error", err,
+			"action", action,
+		)
+		return errs.NewUnexpected("failed to build member roster indexer message", err)
+	}
+	return uc.committeePublisher.Indexer(ctx, constants.IndexCommitteeMemberRosterSubject, built, sync)
 }
 
 // memberCreateRecovery respects the authoritative adapter's runtime capability.

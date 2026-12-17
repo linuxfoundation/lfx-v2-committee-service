@@ -27,6 +27,7 @@ func (c *command) Subcommands() map[string]commands.Subcommand {
 		"reindex-invites":               &reindexInvitesSubcommand{},
 		"reindex-applications":          &reindexApplicationsSubcommand{},
 		"reindex-settings":              &reindexSettingsSubcommand{},
+		"reindex-committee-access":      &reindexCommitteeAccessSubcommand{},
 		"repair-settings-index":         &repairSettingsIndexSubcommand{},
 		"document-audit-users":          &documentAuditUsersSubcommand{},
 		"member-data-issues":            &memberDataIssuesSubcommand{},

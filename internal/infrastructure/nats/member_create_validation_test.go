@@ -248,7 +248,7 @@ func TestBulkMemberRecoveryCurrentValidation(t *testing.T) {
 				created := event.Data.(*model.CommitteeMemberCreatedEventData)
 				require.Equal(t, base.Name, created.CommitteeName)
 				require.Equal(t, base.ProjectSlug, created.ProjectSlug)
-				require.Len(t, publisher.IndexerMessages, 1)
+				require.Len(t, publisher.IndexerMessages, 2, "the member record and its roster record")
 				return
 			}
 			if scenario == "data issues recomputed" {

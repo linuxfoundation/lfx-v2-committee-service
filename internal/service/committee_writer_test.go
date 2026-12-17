@@ -986,6 +986,91 @@ func TestCommitteeWriterOrchestrator_buildAccessControlMessage(t *testing.T) {
 					References: map[string][]string{
 						"project": {"project-3"},
 					},
+					// Visibility is unknown, so existing roster tuples are left alone.
+					ExcludeRelations: []string{"member", "roster_viewer", "committee_for_member_roster_access"},
+				},
+			},
+		},
+		{
+			name: "basic_profile on a private committee makes its members roster viewers",
+			committee: &model.Committee{
+				CommitteeBase:     model.CommitteeBase{UID: "committee-4", ProjectUID: "project-4"},
+				CommitteeSettings: &model.CommitteeSettings{MemberVisibility: "basic_profile"},
+			},
+			expected: fgatypes.GenericFGAMessage{
+				ObjectType: "committee",
+				Operation:  "update_access",
+				Data: fgatypes.GenericAccessData{
+					UID: "committee-4",
+					References: map[string][]string{
+						"project":                            {"project-4"},
+						"committee_for_member_roster_access": {"committee:committee-4"},
+					},
+					ExcludeRelations: []string{"member"},
+				},
+			},
+		},
+		{
+			name: "basic_profile on a public committee also makes everyone a roster viewer",
+			committee: &model.Committee{
+				CommitteeBase: model.CommitteeBase{UID: "committee-5", ProjectUID: "project-5", Public: true},
+				CommitteeSettings: &model.CommitteeSettings{
+					MemberVisibility: "basic_profile",
+					Auditors:         []model.CommitteeUser{{Username: "first-last"}},
+				},
+			},
+			expected: fgatypes.GenericFGAMessage{
+				ObjectType: "committee",
+				Operation:  "update_access",
+				Data: fgatypes.GenericAccessData{
+					UID:    "committee-5",
+					Public: true,
+					Relations: map[string][]string{
+						"auditor":       {"first-last"},
+						"roster_viewer": {"*"},
+					},
+					References: map[string][]string{
+						"project":                            {"project-5"},
+						"committee_for_member_roster_access": {"committee:committee-5"},
+					},
+					ExcludeRelations: []string{"member"},
+				},
+			},
+		},
+		{
+			name: "hidden on a public committee grants no roster access, so the sync removes any",
+			committee: &model.Committee{
+				CommitteeBase:     model.CommitteeBase{UID: "committee-6", ProjectUID: "project-6", Public: true},
+				CommitteeSettings: &model.CommitteeSettings{MemberVisibility: "hidden"},
+			},
+			expected: fgatypes.GenericFGAMessage{
+				ObjectType: "committee",
+				Operation:  "update_access",
+				Data: fgatypes.GenericAccessData{
+					UID:    "committee-6",
+					Public: true,
+					References: map[string][]string{
+						"project": {"project-6"},
+					},
+					ExcludeRelations: []string{"member"},
+				},
+			},
+		},
+		{
+			name: "an unrecognised member_visibility grants no roster access",
+			committee: &model.Committee{
+				CommitteeBase:     model.CommitteeBase{UID: "committee-7", ProjectUID: "project-7", Public: true},
+				CommitteeSettings: &model.CommitteeSettings{MemberVisibility: "full_profile"},
+			},
+			expected: fgatypes.GenericFGAMessage{
+				ObjectType: "committee",
+				Operation:  "update_access",
+				Data: fgatypes.GenericAccessData{
+					UID:    "committee-7",
+					Public: true,
+					References: map[string][]string{
+						"project": {"project-7"},
+					},
 					ExcludeRelations: []string{"member"},
 				},
 			},
@@ -3615,15 +3700,16 @@ func TestCommitteeWriterOrchestrator_Delete_StoreCascade(t *testing.T) {
 			slices.Sort(uidsBySubject[subject])
 		}
 		assert.Equal(t, map[string][]string{
-			constants.IndexCommitteeSubject:            {"committee-1"},
-			constants.IndexCommitteeSettingsSubject:    {"committee-1"},
-			constants.IndexCommitteeMemberSubject:      {"m-1", "m-2"},
-			constants.IndexCommitteeInviteSubject:      {"i-1"},
-			constants.IndexCommitteeLinkSubject:        {"l-1"},
-			constants.IndexCommitteeLinkFolderSubject:  {"f-1"},
-			constants.IndexCommitteeDocumentSubject:    {"d-1"},
-			constants.IndexGroupWeeklyBriefSubject:     {"b-1"},
-			constants.IndexCommitteeApplicationSubject: {"a-1"},
+			constants.IndexCommitteeSubject:             {"committee-1"},
+			constants.IndexCommitteeSettingsSubject:     {"committee-1"},
+			constants.IndexCommitteeMemberSubject:       {"m-1", "m-2"},
+			constants.IndexCommitteeMemberRosterSubject: {"m-1", "m-2"},
+			constants.IndexCommitteeInviteSubject:       {"i-1"},
+			constants.IndexCommitteeLinkSubject:         {"l-1"},
+			constants.IndexCommitteeLinkFolderSubject:   {"f-1"},
+			constants.IndexCommitteeDocumentSubject:     {"d-1"},
+			constants.IndexGroupWeeklyBriefSubject:      {"b-1"},
+			constants.IndexCommitteeApplicationSubject:  {"a-1"},
 		}, uidsBySubject)
 		assert.True(t, syncBySubject[constants.IndexCommitteeSubject], "the committee's own messages keep the caller's sync")
 		assert.False(t, syncBySubject[constants.IndexCommitteeMemberSubject])

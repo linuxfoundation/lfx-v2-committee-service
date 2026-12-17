@@ -239,7 +239,7 @@ func confirmCommitteesGone(ctx context.Context, rc commands.RunContext, orphans 
 	return nil
 }
 
-// prune deletes one orphan and tells the indexer. The indexer is told first: if that fails the member is left alone and counted,
+// prune deletes one orphan and tells the indexer to drop its member and roster records. The indexer is told first: if that fails the member is left alone and counted,
 // so the next run finds it again and retries both, where a member deleted first could not be found again, and its search
 // document would stay. The delete goes to the stores of the mode (KV, then in dual mode PostgreSQL), and in dual mode
 // PostgreSQL is read afterwards, because the composite store only logs a failed PostgreSQL delete: a row that is still there
@@ -251,6 +251,9 @@ func (s *pruneOrphansSubcommand) prune(ctx context.Context, rc commands.RunConte
 	built, err := message.Build(ctx, o.uid)
 	if err == nil {
 		err = rc.Publisher.Indexer(ctx, constants.IndexCommitteeMemberSubject, built, false)
+	}
+	if err == nil {
+		err = rc.Publisher.Indexer(ctx, constants.IndexCommitteeMemberRosterSubject, built, false)
 	}
 	if err != nil {
 		result.IndexerFailed++

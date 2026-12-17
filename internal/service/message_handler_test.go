@@ -499,6 +499,8 @@ func TestMessageHandlerOrchestratorIntegration(t *testing.T) {
 
 // spyCommitteePublisher records Indexer calls so tests can assert on them.
 type spyCommitteePublisher struct {
+	// mu guards the Indexer fields: a member publication sends its member and roster records concurrently.
+	mu               sync.Mutex
 	indexerCallCount int
 	lastSubject      string
 	// lastIndexerMessage captures the most recently published indexer message for content assertions.
@@ -514,6 +516,8 @@ type spyCommitteePublisher struct {
 }
 
 func (s *spyCommitteePublisher) Indexer(_ context.Context, subject string, message any, _ bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.indexerCallCount++
 	s.lastSubject = subject
 	s.lastIndexerMessage = message

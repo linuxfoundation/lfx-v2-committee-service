@@ -1062,6 +1062,11 @@ type GetCommitteeMemberResponseBody CommitteeMemberFullWithReadonlyAttributesRes
 // service "list-committee-members" endpoint HTTP response body.
 type ListCommitteeMembersResponseBody []*CommitteeMemberFullWithReadonlyAttributesResponse
 
+// ListMyCommitteeMembershipsResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body.
+type ListMyCommitteeMembershipsResponseBody []*CommitteeMemberFullWithReadonlyAttributesResponse
+
 // GetOrgCommitteeSeatsResponseBody is the type of the "committee-service"
 // service "get-org-committee-seats" endpoint HTTP response body.
 type GetOrgCommitteeSeatsResponseBody struct {
@@ -2264,6 +2269,38 @@ type ListCommitteeMembersNotFoundResponseBody struct {
 // "committee-service" service "list-committee-members" endpoint HTTP response
 // body for the "ServiceUnavailable" error.
 type ListCommitteeMembersServiceUnavailableResponseBody struct {
+	// Error message
+	Message string `form:"message" json:"message" xml:"message"`
+}
+
+// ListMyCommitteeMembershipsBadRequestResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body for the "BadRequest" error.
+type ListMyCommitteeMembershipsBadRequestResponseBody struct {
+	// Error message
+	Message string `form:"message" json:"message" xml:"message"`
+}
+
+// ListMyCommitteeMembershipsForbiddenResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body for the "Forbidden" error.
+type ListMyCommitteeMembershipsForbiddenResponseBody struct {
+	// Error message
+	Message string `form:"message" json:"message" xml:"message"`
+}
+
+// ListMyCommitteeMembershipsInternalServerErrorResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body for the "InternalServerError" error.
+type ListMyCommitteeMembershipsInternalServerErrorResponseBody struct {
+	// Error message
+	Message string `form:"message" json:"message" xml:"message"`
+}
+
+// ListMyCommitteeMembershipsServiceUnavailableResponseBody is the type of the
+// "committee-service" service "list-my-committee-memberships" endpoint HTTP
+// response body for the "ServiceUnavailable" error.
+type ListMyCommitteeMembershipsServiceUnavailableResponseBody struct {
 	// Error message
 	Message string `form:"message" json:"message" xml:"message"`
 }
@@ -5150,6 +5187,17 @@ func NewListCommitteeMembersResponseBody(res []*committeeservice.CommitteeMember
 	return body
 }
 
+// NewListMyCommitteeMembershipsResponseBody builds the HTTP response body from
+// the result of the "list-my-committee-memberships" endpoint of the
+// "committee-service" service.
+func NewListMyCommitteeMembershipsResponseBody(res []*committeeservice.CommitteeMemberFullWithReadonlyAttributes) ListMyCommitteeMembershipsResponseBody {
+	body := make([]*CommitteeMemberFullWithReadonlyAttributesResponse, len(res))
+	for i, val := range res {
+		body[i] = marshalCommitteeserviceCommitteeMemberFullWithReadonlyAttributesToCommitteeMemberFullWithReadonlyAttributesResponse(val)
+	}
+	return body
+}
+
 // NewGetOrgCommitteeSeatsResponseBody builds the HTTP response body from the
 // result of the "get-org-committee-seats" endpoint of the "committee-service"
 // service.
@@ -6646,6 +6694,46 @@ func NewListCommitteeMembersNotFoundResponseBody(res *committeeservice.NotFoundE
 // the "committee-service" service.
 func NewListCommitteeMembersServiceUnavailableResponseBody(res *committeeservice.ServiceUnavailableError) *ListCommitteeMembersServiceUnavailableResponseBody {
 	body := &ListCommitteeMembersServiceUnavailableResponseBody{
+		Message: res.Message,
+	}
+	return body
+}
+
+// NewListMyCommitteeMembershipsBadRequestResponseBody builds the HTTP response
+// body from the result of the "list-my-committee-memberships" endpoint of the
+// "committee-service" service.
+func NewListMyCommitteeMembershipsBadRequestResponseBody(res *committeeservice.BadRequestError) *ListMyCommitteeMembershipsBadRequestResponseBody {
+	body := &ListMyCommitteeMembershipsBadRequestResponseBody{
+		Message: res.Message,
+	}
+	return body
+}
+
+// NewListMyCommitteeMembershipsForbiddenResponseBody builds the HTTP response
+// body from the result of the "list-my-committee-memberships" endpoint of the
+// "committee-service" service.
+func NewListMyCommitteeMembershipsForbiddenResponseBody(res *committeeservice.ForbiddenError) *ListMyCommitteeMembershipsForbiddenResponseBody {
+	body := &ListMyCommitteeMembershipsForbiddenResponseBody{
+		Message: res.Message,
+	}
+	return body
+}
+
+// NewListMyCommitteeMembershipsInternalServerErrorResponseBody builds the HTTP
+// response body from the result of the "list-my-committee-memberships"
+// endpoint of the "committee-service" service.
+func NewListMyCommitteeMembershipsInternalServerErrorResponseBody(res *committeeservice.InternalServerError) *ListMyCommitteeMembershipsInternalServerErrorResponseBody {
+	body := &ListMyCommitteeMembershipsInternalServerErrorResponseBody{
+		Message: res.Message,
+	}
+	return body
+}
+
+// NewListMyCommitteeMembershipsServiceUnavailableResponseBody builds the HTTP
+// response body from the result of the "list-my-committee-memberships"
+// endpoint of the "committee-service" service.
+func NewListMyCommitteeMembershipsServiceUnavailableResponseBody(res *committeeservice.ServiceUnavailableError) *ListMyCommitteeMembershipsServiceUnavailableResponseBody {
+	body := &ListMyCommitteeMembershipsServiceUnavailableResponseBody{
 		Message: res.Message,
 	}
 	return body
@@ -8798,6 +8886,16 @@ func NewGetCommitteeMemberPayload(uid string, memberUID string, version string, 
 func NewListCommitteeMembersPayload(uid string, version string, bearerToken *string) *committeeservice.ListCommitteeMembersPayload {
 	v := &committeeservice.ListCommitteeMembersPayload{}
 	v.UID = uid
+	v.Version = version
+	v.BearerToken = bearerToken
+
+	return v
+}
+
+// NewListMyCommitteeMembershipsPayload builds a committee-service service
+// list-my-committee-memberships endpoint payload.
+func NewListMyCommitteeMembershipsPayload(version string, bearerToken *string) *committeeservice.ListMyCommitteeMembershipsPayload {
+	v := &committeeservice.ListMyCommitteeMembershipsPayload{}
 	v.Version = version
 	v.BearerToken = bearerToken
 

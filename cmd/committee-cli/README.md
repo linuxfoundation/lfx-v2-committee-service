@@ -431,7 +431,7 @@ OPENSEARCH_URL=http://localhost:9200 \
 
 #### `sync member-data-issues`
 
-Recomputes every committee member's `data_issues` (`organization_missing`, `organization_not_member`, `voting_status_missing`; see [Data Issues](../../docs/indexer-contract.md#data-issues)) against the committee's current settings, checking each organization id against member-service (`lfx.member.b2b_org_lookup`, memoized per id). Members whose codes changed are written straight to storage (no validation, no member event, no access-control message) and re-indexed with an `ActionUpdated` indexer message. It flags organization ids; it never clears them. Idempotent; run it once after deploying the release that introduced `data_issues`, and again whenever the stored codes are in doubt.
+Recomputes every committee member's `data_issues` (`organization_missing`, `organization_not_member`, `voting_status_missing`; see [Data Issues](../../docs/indexer-contract.md#data-issues)) against the committee's current settings, checking each organization id against member-service (`lfx.member.b2b_org_lookup`, memoized per id). Members whose codes changed are written straight to storage (no validation, no member event, no access-control message) and re-indexed with an `ActionUpdated` indexer message, for the member record and its [roster record](../../docs/indexer-contract.md#committee-member-roster). With `--reindex --dry-run=false` every member is re-indexed, which is how existing members get their roster records after the release that introduced them. It flags organization ids; it never clears them. Idempotent; run it once after deploying the release that introduced `data_issues`, and again whenever the stored codes are in doubt.
 
 The `SUMMARY sync member-data-issues` log line counts members per code and breaks `organization_not_member` down into members holding the v1 placeholder account and members created or updated after `--since` (by default the release that started clearing such ids on write), to locate any write path that still stores them. When a lookup fails, the member keeps its stored `organization_not_member` result and is counted in `org_lookup_unknown`.
 
@@ -701,6 +701,27 @@ NATS_URL=nats://localhost:4222 \
   committee-cli sync reindex-settings --committee-uid=abc-123
 ```
 
+#### `sync reindex-committee-access`
+
+Re-publishes every committee's `update_access` message to fga-sync from its stored base and settings: the same message a committee or settings write sends (see [`docs/fga-contract.md`](../../docs/fga-contract.md#update_access)). It brings committees written before a change to that message up to date without waiting for their next edit; the roster grants (`roster_viewer`, `committee_for_member_roster_access`, from `member_visibility`) are the reason it exists. A committee without a settings record is published with empty settings, as a committee write does. A dry run unless `--dry-run=false` is given.
+
+| Flag | Default | Description |
+|---|---|---|
+| `--committee-uid` | `""` | Limit to a single committee |
+| `--sleep` | `0` | Wait between each publish (e.g. `200ms`, `1s`) |
+| `--dry-run` | `true` | Log what would be published without publishing |
+
+**Exit code:** `0` if no committees failed, `1` otherwise.
+
+Like the other `sync reindex*` commands it is refused while `COMMITTEE_AUDIT_ENABLED=true`; in that mode committees get their grants on their next write.
+
+**When to run:** once per environment, after deploying the release that writes the roster grants. Prefer a period of low write traffic: like `reindex-settings`, it publishes the state it has just read, so a committee or settings write landing in that instant can be overtaken until that committee's next write. Re-running is safe.
+
+```sh
+NATS_URL=nats://localhost:4222 LOG_LEVEL=info committee-cli sync reindex-committee-access
+NATS_URL=nats://localhost:4222 committee-cli sync reindex-committee-access --dry-run=false --sleep=200ms
+```
+
 #### `sync repair-settings-index`
 
 Brings every committee settings document in OpenSearch onto the `committee:<uid>#auditor` access and history anchor with `public=false`, and removes settings documents whose settings record no longer exists. Settings used to be indexed against `committee_settings:<uid>`, an OpenFGA type that does not exist, so no caller could see them through the query service. Some were also indexed as public. A dry run unless `--apply` is given.
@@ -933,7 +954,7 @@ NATS_URL=nats://localhost:4222 POSTGRES_URL=postgres://user:password@localhost:5
 
 Deletes the committee members whose committee no longer exists in KV. KV and `dual` mode never delete a committee's members with it (only the PostgreSQL-primary modes do), so they stay behind, can never be listed again, and make `storage verify` report `orphans(postgresql)` for the copies in PostgreSQL: the rows that stop the `committee_uid` foreign key being added.
 
-It is **a dry run unless `--apply` is given**: it lists the orphans, grouped by committee, and deletes nothing. With `--apply` each orphan is handled in this order: the indexer is told to drop its document, then the member is deleted through the stores of the storage mode (in `dual` mode KV first, at the revision the scan read, and then PostgreSQL), and in `dual` mode PostgreSQL is read afterwards, because the composite store only logs a failed PostgreSQL delete: a row that is still there is deleted directly, and counted as failed if that fails too. The indexer goes first so that a failure at any step leaves the member where the next run finds it again, and a rerun repeats the steps (they are idempotent) and never leaves a stale search document behind. It does **not** publish the member deleted event or change any access tuple. The event notifies the person, and nobody should be told that they were removed from a committee that was deleted long ago; its other consumers have already handled the committee's own delete. The access tuples of a deleted committee are removed by that committee's `delete_access` (see `docs/fga-contract.md`).
+It is **a dry run unless `--apply` is given**: it lists the orphans, grouped by committee, and deletes nothing. With `--apply` each orphan is handled in this order: the indexer is told to drop its member and roster documents, then the member is deleted through the stores of the storage mode (in `dual` mode KV first, at the revision the scan read, and then PostgreSQL), and in `dual` mode PostgreSQL is read afterwards, because the composite store only logs a failed PostgreSQL delete: a row that is still there is deleted directly, and counted as failed if that fails too. The indexer goes first so that a failure at any step leaves the member where the next run finds it again, and a rerun repeats the steps (they are idempotent) and never leaves a stale search document behind. It does **not** publish the member deleted event or change any access tuple. The event notifies the person, and nobody should be told that they were removed from a committee that was deleted long ago; its other consumers have already handled the committee's own delete. The access tuples of a deleted committee are removed by that committee's `delete_access` (see `docs/fga-contract.md`).
 
 | Flag | Default | Meaning |
 |---|---|---|

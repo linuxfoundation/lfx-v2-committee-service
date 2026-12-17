@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -1448,7 +1449,10 @@ func TestCommitteeWriterOrchestrator_publishMemberMessages(t *testing.T) {
 			assert.NoError(t, err)
 
 			if tt.wantNameAndAliases != nil {
-				msg, ok := publisher.LastIndexerMessage.(*model.CommitteeIndexerMessage)
+				// The member and roster records publish concurrently, so pick the member record.
+				idx := slices.Index(publisher.IndexerSubjects, constants.IndexCommitteeMemberSubject)
+				require.GreaterOrEqual(t, idx, 0)
+				msg, ok := publisher.IndexerMessages[idx].(*model.CommitteeIndexerMessage)
 				require.True(t, ok)
 				require.NotNil(t, msg.IndexingConfig)
 				for _, want := range tt.wantNameAndAliases {
@@ -2542,9 +2546,59 @@ func TestPublishMemberMessages_SyncControlsOnlyIndexer(t *testing.T) {
 	}, true)
 	require.NoError(t, err)
 
-	require.Len(t, publisher.IndexerSyncValues, 1)
+	require.Len(t, publisher.IndexerSyncValues, 2, "the member record and its roster record")
 	assert.True(t, publisher.IndexerSyncValues[0], "indexer publication must honor sync=true")
+	assert.True(t, publisher.IndexerSyncValues[1], "roster publication must honor sync=true")
 	assert.Equal(t, 1, publisher.MemberPutCallCount, "member_put must publish regardless of sync")
+}
+
+// TestPublishMemberMessages_PublishesRosterRecord verifies that every member publication also
+// publishes the e-mail-free roster record on its own subject, checked against roster_viewer.
+func TestPublishMemberMessages_PublishesRosterRecord(t *testing.T) {
+	member := &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+		UID: "member-1", CommitteeUID: "committee-1",
+		Email: "first.last@example.com", Username: "first-last",
+		FirstName: "First", LastName: "Last",
+		LinkedInProfile: "https://www.linkedin.com/in/first-last",
+	}}
+
+	for _, action := range []model.MessageAction{model.ActionCreated, model.ActionUpdated, model.ActionDeleted} {
+		t.Run(string(action), func(t *testing.T) {
+			publisher := &mock.MockCommitteePublisher{}
+			orchestrator := &committeeWriterOrchestrator{committeePublisher: publisher}
+
+			err := orchestrator.publishMemberMessages(context.Background(), action, &model.CommitteeMemberMessageData{
+				Member: member, OldMember: member,
+			}, false)
+			require.NoError(t, err)
+
+			var roster *model.CommitteeIndexerMessage
+			for i, subject := range publisher.IndexerSubjects {
+				if subject == constants.IndexCommitteeMemberRosterSubject {
+					require.Nil(t, roster, "one roster message per member publication")
+					roster = publisher.IndexerMessages[i].(*model.CommitteeIndexerMessage)
+				}
+			}
+			require.NotNil(t, roster, "the roster record is published with the member record")
+			assert.Contains(t, publisher.IndexerSubjects, constants.IndexCommitteeMemberSubject, "the member record is still published")
+			assert.Equal(t, action, roster.Action)
+
+			if action == model.ActionDeleted {
+				assert.Equal(t, "member-1", roster.Data, "a delete carries only the member UID")
+				assert.Nil(t, roster.IndexingConfig)
+				return
+			}
+			data, ok := roster.Data.(map[string]any)
+			require.True(t, ok)
+			assert.NotContains(t, data, "email")
+			assert.NotContains(t, data, "linkedin_profile")
+			assert.Equal(t, "First", data["first_name"])
+			require.NotNil(t, roster.IndexingConfig)
+			assert.Equal(t, "committee:committee-1", roster.IndexingConfig.AccessCheckObject)
+			assert.Equal(t, constants.RelationRosterViewer, roster.IndexingConfig.AccessCheckRelation)
+			assert.NotContains(t, roster.Tags, "email:first.last@example.com")
+		})
+	}
 }
 
 func addMemberWriterTestCommittee(mockRepo *mock.MockRepository, uid string) {

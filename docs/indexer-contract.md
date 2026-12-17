@@ -61,7 +61,7 @@ outbox with JetStream acknowledgments. Other child types retain legacy delivery.
 
 In legacy mode, deleting a committee publishes `ActionDeleted` for the committee and its settings. The applications get one too,
 and, when the store removes the committee's children itself (the PostgreSQL store's `DeleteCommitteeCascade`), so does
-every removed member, invite, link, link folder, document and group weekly brief, on its own subject with the uid as
+every removed member (its member and roster records), invite, link, link folder, document and group weekly brief, on its own subject with the uid as
 the data and no tags. They are published fire-and-forget, with at most 32 in flight. The KV store removes only the
 committee, its settings and its applications, so no other child gets one there.
 
@@ -72,6 +72,7 @@ committee, its settings and its applications, so no other child gets one there.
 - [Committee](#committee)
 - [Committee Settings](#committee-settings)
 - [Committee Member](#committee-member)
+- [Committee Member Roster](#committee-member-roster)
 - [Committee Invite](#committee-invite)
 - [Committee Application](#committee-application)
 - [Committee Link](#committee-link)
@@ -358,6 +359,85 @@ The codes are computed on every member write and stored with the member, and the
 | `name_and_aliases` | `committee_name`, `first_name`, `last_name`, `username`, `"first_name last_name"` (non-empty values only) |
 | `sort_name` | `first_name` |
 | `public` | _(omitted; viewer access check required)_ |
+
+### Parent References
+
+| Ref | Condition |
+|---|---|
+| `committee:{committee_uid}` | Always set |
+
+---
+
+## Committee Member Roster
+
+**Object type:** `committee_member_roster`
+
+**NATS subject:** `lfx.index.committee_member_roster`
+
+**Source struct:** `internal/domain/model/committee_member_roster.go` — `CommitteeMemberRoster`, built from `CommitteeMember` by `CommitteeMember.Roster()`
+
+The roster record is the e-mail-free copy of a [committee member](#committee-member), readable by `committee#roster_viewer` (see [Roster access](fga-contract.md#roster-access-roster_viewer)). It is published alongside the member record and does not replace it: the member record, its subject, its data and its `viewer` access check are unchanged. It has the same document ID (the member UID) under its own object type.
+
+**Indexed on:** every publication of the member record: create, update and delete of a member (including bulk create, reassign, the member writes of user events and invite acceptance), the [data issues](#data-issues) re-index (`committee-cli sync member-data-issues`, which is also the backfill: with `--reindex --dry-run=false` it re-indexes every member and its roster record), the cascade delete of a committee by the PostgreSQL store, and `committee-cli storage prune-orphans`. A delete carries only the member UID, as the member record's does.
+
+In audited mode (`COMMITTEE_AUDIT_ENABLED=true`) the member record goes through the audit outbox, but the roster record keeps the legacy fire-and-forget delivery on every member write: it is a derived projection with no history of its own. `sync member-data-issues --reindex` is refused in that mode, so it cannot backfill roster records there.
+
+**Existing members:** a member gets its roster record on its next write. To publish every roster record without waiting, run `committee-cli sync member-data-issues --reindex --dry-run=false` after deploying. Until then, a roster query returns only the members written since the deploy.
+
+### Data Schema
+
+The fields are listed explicitly in `CommitteeMemberRoster`; a field added to the member record does not reach the roster record by itself.
+
+| Field | Type | Description |
+|---|---|---|
+| `uid` | string | Member unique identifier |
+| `committee_uid` | string | UID of the committee this member belongs to |
+| `committee_name` | string | Name of the committee |
+| `committee_category` | string | Category of the committee |
+| `project_uid` | string (optional) | UID of the owning project |
+| `project_slug` | string (optional) | Slug of the owning project |
+| `username` | string (optional) | Member's username |
+| `first_name` | string | Member's first name |
+| `last_name` | string | Member's last name |
+| `job_title` | string (optional) | Member's job title |
+| `avatar` | string (optional) | Member's avatar URL |
+| `appointed_by` | string | Who appointed this member |
+| `status` | string | Membership status |
+| `role.name` | string | Role name within the committee |
+| `role.start_date` | string (optional) | Role start date |
+| `role.end_date` | string (optional) | Role end date |
+| `voting.status` | string | Voting status |
+| `voting.start_date` | string (optional) | Voting eligibility start date |
+| `voting.end_date` | string (optional) | Voting eligibility end date |
+| `organization.id` | string (optional) | Member's organization ID |
+| `organization.name` | string | Member's organization name |
+| `organization.website` | string (optional) | Member's organization website |
+| `created_at` | timestamp | Creation time (RFC3339) |
+| `updated_at` | timestamp | Last update time (RFC3339) |
+
+Not included: `email`, `linkedin_profile` and `data_issues`. The keys are absent, not empty.
+
+### Tags
+
+The [member tags](#tags-2) without `email:{value}` and `data_issue:{code}`: `{uid}`, `committee_member_uid:{uid}`, `committee_uid:{value}`, `committee_category:{value}`, `project_uid:{value}`, `project_slug:{value}`, `username:{value}`, `voting_status:{value}`, `organization_id:{value}`, `organization_name:{value}` and `organization_website:{value}`, each only when the value is non-empty.
+
+### Access Control (IndexingConfig)
+
+| Field | Value |
+|---|---|
+| `access_check_object` | `committee:{committee_uid}` |
+| `access_check_relation` | `roster_viewer` |
+| `history_check_object` | `committee:{committee_uid}` |
+| `history_check_relation` | `auditor` |
+
+### Search Behavior
+
+| Field | Value |
+|---|---|
+| `fulltext` | `first_name`, `last_name`, `organization.name` (non-empty values only) |
+| `name_and_aliases` | `committee_name`, `first_name`, `last_name`, `username`, `"first_name last_name"` (non-empty values only) |
+| `sort_name` | `first_name` |
+| `public` | _(omitted; a public roster is granted through `roster_viewer` on `user:*`, not the indexer's public bypass)_ |
 
 ### Parent References
 

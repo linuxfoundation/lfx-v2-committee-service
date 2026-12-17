@@ -284,6 +284,13 @@ func buildIndexerMessage(ctx context.Context, action model.MessageAction, commit
 }
 
 func (uc *committeeWriterOrchestrator) buildAccessControlMessage(ctx context.Context, committee *model.Committee) fgatypes.GenericFGAMessage {
+	return BuildCommitteeAccessControlMessage(ctx, committee)
+}
+
+// BuildCommitteeAccessControlMessage builds the committee's update_access message from its base and
+// settings. Every committee update_access must be built here: fga-sync replaces all the relations the
+// message does not exclude, so a message built elsewhere would drop the roster grants.
+func BuildCommitteeAccessControlMessage(ctx context.Context, committee *model.Committee) fgatypes.GenericFGAMessage {
 	relations := map[string][]string{}
 
 	if committee.CommitteeSettings != nil && len(committee.Writers) > 0 {
@@ -304,6 +311,8 @@ func (uc *committeeWriterOrchestrator) buildAccessControlMessage(ctx context.Con
 		ExcludeRelations: []string{constants.RelationMember},
 	}
 
+	applyRosterAccess(committee, relations, &data)
+
 	if len(relations) > 0 {
 		data.Relations = relations
 	}
@@ -316,6 +325,33 @@ func (uc *committeeWriterOrchestrator) buildAccessControlMessage(ctx context.Con
 		ObjectType: "committee",
 		Operation:  "update_access",
 		Data:       data,
+	}
+}
+
+// applyRosterAccess adds the committee#roster_viewer grants that follow from member_visibility,
+// matching the roster rule Self Serve applies: under basic_profile everyone who can view the
+// committee may read its roster, otherwise only auditors (which roster_viewer always includes).
+//   - basic_profile: committee_for_member_roster_access points at the committee itself, so its
+//     members are roster viewers; a public committee also gets roster_viewer for user:*.
+//   - hidden or any other value: neither tuple, so the sync removes any previously written.
+//
+// Without settings the visibility is unknown, so both relations are excluded from the sync and
+// any tuples already written are kept.
+func applyRosterAccess(committee *model.Committee, relations map[string][]string, data *fgatypes.GenericAccessData) {
+	if committee.CommitteeSettings == nil {
+		data.ExcludeRelations = append(data.ExcludeRelations,
+			constants.RelationRosterViewer,
+			constants.RelationCommitteeForMemberRosterAccess,
+		)
+		return
+	}
+	if committee.MemberVisibility != constants.MemberVisibilityBasicProfile {
+		return
+	}
+	// The value carries its type prefix: fga-sync would otherwise prefix the relation name.
+	data.References[constants.RelationCommitteeForMemberRosterAccess] = []string{"committee:" + committee.CommitteeBase.UID}
+	if committee.Public {
+		relations[constants.RelationRosterViewer] = []string{"*"}
 	}
 }
 
@@ -1160,6 +1196,7 @@ func (uc *committeeWriterOrchestrator) cleanUpRemovedChildren(ctx context.Contex
 		uids    []string
 	}{
 		{constants.IndexCommitteeMemberSubject, removed.MemberUIDs},
+		{constants.IndexCommitteeMemberRosterSubject, removed.MemberUIDs},
 		{constants.IndexCommitteeInviteSubject, removed.InviteUIDs},
 		{constants.IndexCommitteeLinkSubject, removed.LinkUIDs},
 		{constants.IndexCommitteeLinkFolderSubject, removed.FolderUIDs},
