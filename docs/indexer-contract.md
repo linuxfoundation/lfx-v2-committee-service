@@ -62,8 +62,12 @@ outbox with JetStream acknowledgments. Other child types retain legacy delivery.
 In legacy mode, deleting a committee publishes `ActionDeleted` for the committee and its settings. The applications get one too,
 and, when the store removes the committee's children itself (the PostgreSQL store's `DeleteCommitteeCascade`), so does
 every removed member, invite, link, link folder, document and group weekly brief, on its own subject with the uid as
-the data and no tags. They are published fire-and-forget, with at most 32 in flight. The KV store removes only the
-committee, its settings and its applications, so no other child gets one there.
+the data and no tags. They are published fire-and-forget, with at most 32 in flight. The KV store (the `kv` and `dual`
+modes) removes only the committee, its settings and its applications; the service then removes the committee's members
+itself: for each member read through the by-committee index it publishes `ActionDeleted` on
+`lfx.index.committee_member` (the uid as the data, no tags, at most 32 in flight) and then deletes the member's record, so a
+member whose message fails keeps its record for `committee-cli storage prune-orphans`. It sends no member deleted event and
+no `member_remove` for them. Invites, links, link folders, documents and group weekly briefs get no index delete there.
 
 ---
 
@@ -271,7 +275,7 @@ _(none)_
 
 **Source struct:** `internal/domain/model/committee_member.go` — `CommitteeMember`
 
-**Indexed on:** create, update, delete of a committee member. A bulk member create publishes one create message per added row and none for skipped or failed rows. Also `ActionDeleted` when the parent committee is deleted, only when the store removes the committee's children itself (the PostgreSQL store; see [Committee delete](#committee-delete)). Also `ActionDeleted` from `committee-cli storage prune-orphans`, which deletes the members a deleted committee left behind in the `kv` and `dual` modes: it publishes only this indexer message, without the member deleted event and without a `member_remove`.
+**Indexed on:** create, update, delete of a committee member. A bulk member create publishes one create message per added row and none for skipped or failed rows. Also `ActionDeleted` when the parent committee is deleted, in every storage mode (see [Committee delete](#committee-delete)). Also `ActionDeleted` from `committee-cli storage prune-orphans`, which deletes the members an earlier committee delete left behind in the `kv` and `dual` modes: it publishes only this indexer message, without the member deleted event and without a `member_remove`.
 
 Also `ActionUpdated` when the member's [data issues](#data-issues) change without a member write: when the committee's `enable_voting` or `business_email_required` setting changes, and from `committee-cli sync member-data-issues`. These re-index the stored member as-is and publish only this indexer message, without a member event and without a `member_put`.
 

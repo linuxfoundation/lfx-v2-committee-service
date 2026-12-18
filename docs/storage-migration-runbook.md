@@ -49,13 +49,28 @@ running `dual` would delete the KV members and leave their PostgreSQL copies.
 | `storage migrate --direction pg-to-kv [--dry-run]` | The other way, through KV's own writers. Never deletes. |
 | `storage verify [--entity ...] [--include-orphans] [--by-content]` | Compare the stores. Read-only. |
 | `storage flip [--confirm]` | Advance the PostgreSQL revision sequence above every KV revision. Without `--confirm` it only says what it would do. |
-| `storage prune-orphans [--apply] [--max N]` | Delete the members of committees that no longer exist (not their invites, links, folders, documents or briefs). A dry run unless `--apply`. It runs only with `STORAGE_MODE=kv` or `dual`, and is refused while `COMMITTEE_AUDIT_ENABLED=true`. |
+| `storage prune-orphans [--apply] [--max N] [--skip-committee UID,...]` | Delete the members of committees that no longer exist (not their invites, links, folders, documents or briefs). `--skip-committee` leaves the members of the listed committees alone; see [Pruning orphan members](#pruning-orphan-members). A dry run unless `--apply`. It runs only with `STORAGE_MODE=kv` or `dual`, and is refused while `COMMITTEE_AUDIT_ENABLED=true`. |
 
 `verify` compares revisions by default. In `dual-pg` the two stores hold each record at a different
 revision, so use `--by-content` there; it also compares `updated_at` to the microsecond (except a weekly brief's, which KV stamps itself). Orphans (children of
 deleted committees) are only counted unless `--include-orphans` is set. In `kv` and `dual` the counts must be equal in both
 stores, apart from orphaned settings records (see step 1). In `dual-pg` and `postgres` a committee delete removes the PostgreSQL children and keeps most KV copies, so the
 counts differ: explain every change against a baseline taken at the start of the soak.
+
+### Pruning orphan members
+
+`prune-orphans` publishes an index delete for each member it removes. lfx-v1-sync-helper turns that into a delete of the
+member in v1, unless v1 has already deleted it, and tombstones the member's v1/v2 mappings. That is what fixes the mappings
+of the members a v1 committee delete left behind, but it would remove live v1 members of a committee that is gone in v2
+and still exists in v1. So:
+
+1. Run it without `--apply` and keep the list of committees it prints (a dry run lists every one).
+2. Check each committee against v1: find its v1 id in sync-helper's `committee.uid.<uid>` mapping and look it up in v1.
+   Pass every committee v1 still has to `--skip-committee`; those need a re-sync into v2, not a member delete.
+3. Run it again with `--apply`, the `--skip-committee` list, and `--max` at least the count it reports to delete.
+4. Watch sync-helper's member delete logs for errors, and rerun `prune-orphans` until it finds only skipped committees.
+
+Members whose KV record is already gone but whose search document is still live are not found by `prune-orphans`.
 
 ## Confirm the effective mode
 
@@ -121,9 +136,10 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
 - **Steps:** set `STORAGE_MODE=dual`, restart, [confirm the mode](#confirm-the-effective-mode).
 - **Soak:** _proposed_ at least 7 days with normal write traffic (prod ran 12), with `STORAGE_READ_COMPARE_RATE` raised if
   the traffic is low. Include at least one bulk delete or import in the soak.
-- **Orphans:** if the existing orphan members are to be removed, do it here, in `dual`, with `storage prune-orphans` (dry run
-  first): it cannot run in `dual-pg` or `postgres`, and it deletes members only, so orphaned invites, links, folders,
-  documents and briefs stay.
+- **Orphans:** if the existing orphan members are to be removed, do it here, in `dual`, with `storage prune-orphans` (see
+  [Pruning orphan members](#pruning-orphan-members)): it cannot run in `dual-pg` or `postgres`, and it deletes members only,
+  so orphaned invites, links, folders, documents and briefs stay. A committee deleted in `kv` or `dual` no longer leaves its
+  members behind; the orphans are from deletes made before that.
 - **Exit:** `storage verify` (the revision-level check `flip` itself runs; `--by-content` also works) clean for every entity and equal orphan counts, apart from orphaned settings records handled as in Entry; no `secondary_write_failures`
   that a rerun of `migrate` does not clear; no persistent `read_compare_mismatches`; no restarts caused by PostgreSQL.
   Post the `verify` result on the ticket. An orphaned settings record cannot be copied (see the entry above), so it is a
@@ -263,7 +279,7 @@ the composite store or PostgreSQL.
   before PostgreSQL is enabled in prod. The chart supports it (`database.caBundle` with the shared `aws-rds-ca` bundle); the
   rollout is deferred and tracked in lfx-self-serve-ops#2273.
 - **Orphans:** the children of committees deleted in `kv` or `dual` are copied to PostgreSQL and counted equal in both
-  stores. A committee delete cascades only in `dual-pg` and `postgres`; what to do with the existing orphans is undecided, and `storage prune-orphans` cannot run in those modes and removes members only.
+  stores. A committee delete cascades fully only in `dual-pg` and `postgres`; in `kv` and `dual` it removes the members and applications but not the other children. What to do with the existing orphaned invites, links, folders, documents and briefs is undecided, and `storage prune-orphans` cannot run in the PostgreSQL-primary modes and removes members only.
 - **Rollback tooling gaps:** no tool removes the records a `postgres` soak deleted from KV (the `missing` records of rollback
   step 3), and there is no audited rollback path while `COMMITTEE_AUDIT_ENABLED=true`. Both are in scope of the dev run-through
   and need an owner before `postgres`.

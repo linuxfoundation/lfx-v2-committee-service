@@ -3820,3 +3820,127 @@ func (f *failingFileDeleter) DeleteDocumentFile(ctx context.Context, documentUID
 	}
 	return f.MockDocumentRepository.DeleteDocumentFile(ctx, documentUID)
 }
+
+// partialMemberListReader reads the first member of a committee and then fails, as a KV listing can.
+type partialMemberListReader struct {
+	port.CommitteeReader
+}
+
+func (r partialMemberListReader) EachCommitteeMemberStrict(ctx context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error {
+	members, err := r.ListMembersByCommittee(ctx, committeeUID)
+	if err != nil {
+		return err
+	}
+	if len(members) > 0 {
+		if err := fn(members[0]); err != nil {
+			return err
+		}
+	}
+	return errors.New("nats timeout")
+}
+
+func TestCommitteeWriterOrchestrator_Delete_MemberCascade(t *testing.T) {
+	setup := func(t *testing.T, members int) *mock.MockRepository {
+		t.Helper()
+		mockRepo := mock.NewMockRepository()
+		mockRepo.ClearAll()
+		mockRepo.AddProject("project-1", "test-project", "Test Project")
+		for _, uid := range []string{"committee-1", "committee-2"} {
+			mockRepo.AddCommittee(&model.Committee{
+				CommitteeBase:     model.CommitteeBase{UID: uid, ProjectUID: "project-1", Name: "Group " + uid, Category: "governance"},
+				CommitteeSettings: &model.CommitteeSettings{UID: uid},
+			})
+		}
+		for i := range members {
+			mockRepo.AddCommitteeMember("committee-1", &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+				UID: fmt.Sprintf("member-%d", i), CommitteeUID: "committee-1", Email: fmt.Sprintf("first.last+%d@example.com", i),
+			}})
+		}
+		mockRepo.AddCommitteeMember("committee-2", &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+			UID: "member-other", CommitteeUID: "committee-2", Email: "first.last@example.com",
+		}})
+		return mockRepo
+	}
+	newOrchestrator := func(reader port.CommitteeReader, mockRepo *mock.MockRepository, publisher *mock.MockCommitteePublisher) CommitteeWriter {
+		return NewCommitteeWriterOrchestrator(
+			WithCommitteeRetriever(reader),
+			WithCommitteeWriter(NewTestMockCommitteeWriter(mockRepo)),
+			WithProjectRetriever(mock.NewMockProjectRetriever(mockRepo)),
+			WithCommitteePublisher(publisher),
+		)
+	}
+	memberIndexerDeletes := func(t *testing.T, publisher *mock.MockCommitteePublisher) map[string]bool {
+		t.Helper()
+		uids := map[string]bool{}
+		for i, subject := range publisher.IndexerSubjects {
+			if subject != constants.IndexCommitteeMemberSubject {
+				continue
+			}
+			msg, ok := publisher.IndexerMessages[i].(*model.CommitteeIndexerMessage)
+			require.True(t, ok)
+			assert.Equal(t, model.ActionDeleted, msg.Action)
+			uid, ok := msg.Data.(string)
+			require.True(t, ok)
+			uids[uid] = true
+		}
+		return uids
+	}
+	memberExists := func(mockRepo *mock.MockRepository, uid string) bool {
+		_, _, err := mockRepo.GetMember(context.Background(), uid)
+		return err == nil
+	}
+
+	t.Run("the members of the deleted committee are removed from the index and the store", func(t *testing.T) {
+		mockRepo := setup(t, 2)
+		publisher := &mock.MockCommitteePublisher{}
+
+		require.NoError(t, newOrchestrator(mockRepo, mockRepo, publisher).Delete(context.Background(), "committee-1", 1, false))
+
+		assert.Equal(t, map[string]bool{"member-0": true, "member-1": true}, memberIndexerDeletes(t, publisher))
+		assert.False(t, memberExists(mockRepo, "member-0"))
+		assert.False(t, memberExists(mockRepo, "member-1"))
+		assert.True(t, memberExists(mockRepo, "member-other"), "a member of another committee is untouched")
+		assert.Zero(t, publisher.MemberRemoveCallCount, "the committee's delete_access covers its members")
+		assert.Nil(t, publisher.LastEvent, "no member deleted event, which would notify each person")
+		assert.Equal(t, 1, publisher.DeleteAccessCallCount, "only the committee's delete_access")
+	})
+
+	t.Run("a failed indexer delete keeps the member and fails the request", func(t *testing.T) {
+		mockRepo := setup(t, 2)
+		publisher := &mock.MockCommitteePublisher{IndexerErrors: map[string]error{
+			constants.IndexCommitteeMemberSubject: errors.New("nats down"),
+		}}
+
+		err := newOrchestrator(mockRepo, mockRepo, publisher).Delete(context.Background(), "committee-1", 1, false)
+		require.Error(t, err)
+
+		_, _, errGet := mockRepo.GetBase(context.Background(), "committee-1")
+		assert.Error(t, errGet, "the committee delete has committed")
+		assert.True(t, memberExists(mockRepo, "member-0"), "prune-orphans can find the member again")
+		assert.True(t, memberExists(mockRepo, "member-1"))
+	})
+
+	t.Run("a listing that fails part-way still removes the members it read", func(t *testing.T) {
+		mockRepo := setup(t, 1)
+		publisher := &mock.MockCommitteePublisher{}
+
+		reader := partialMemberListReader{CommitteeReader: mockRepo}
+		require.NoError(t, newOrchestrator(reader, mockRepo, publisher).Delete(context.Background(), "committee-1", 1, false))
+
+		assert.Equal(t, map[string]bool{"member-0": true}, memberIndexerDeletes(t, publisher))
+		assert.False(t, memberExists(mockRepo, "member-0"))
+	})
+
+	t.Run("more members than the publishers at once are all removed", func(t *testing.T) {
+		count := 2*maxCascadePublishers + 1
+		mockRepo := setup(t, count)
+		publisher := &mock.MockCommitteePublisher{}
+
+		require.NoError(t, newOrchestrator(mockRepo, mockRepo, publisher).Delete(context.Background(), "committee-1", 1, false))
+
+		assert.Len(t, memberIndexerDeletes(t, publisher), count)
+		members, err := mockRepo.ListMembersByCommittee(context.Background(), "committee-1")
+		require.NoError(t, err)
+		assert.Empty(t, members)
+	})
+}

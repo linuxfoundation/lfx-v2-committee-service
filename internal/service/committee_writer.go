@@ -985,6 +985,7 @@ func (uc *committeeWriterOrchestrator) Delete(ctx context.Context, uid string, r
 		errDelete    error
 		removed      *model.CommitteeRemovedChildren
 		applications []*model.CommitteeApplication
+		memberUIDs   []string
 	)
 	cascader, cascades := uc.committeeWriter.(port.CommitteeCascadeDeleter)
 	if cascades {
@@ -1021,6 +1022,7 @@ func (uc *committeeWriterOrchestrator) Delete(ctx context.Context, uid string, r
 			)
 			applications = nil
 		}
+		memberUIDs = uc.listMembersOfDeletedCommittee(ctx, uid)
 	}
 
 	// Prepare messages for publishing
@@ -1117,6 +1119,8 @@ func (uc *committeeWriterOrchestrator) Delete(ctx context.Context, uid string, r
 		if errCleanup := uc.cleanUpRemovedChildren(ctx, removed); errCleanup != nil && errPublishingMessage == nil {
 			errPublishingMessage = errCleanup
 		}
+	} else if errCleanup := uc.deleteMembersOfDeletedCommittee(ctx, uid, memberUIDs); errCleanup != nil && errPublishingMessage == nil {
+		errPublishingMessage = errCleanup
 	}
 	if errPublishingMessage != nil {
 		slog.ErrorContext(ctx, "failed to publish deletion messages",
@@ -1241,6 +1245,89 @@ func (uc *committeeWriterOrchestrator) cleanUpRemovedChildren(ctx context.Contex
 	_ = concurrent.NewWorkerPool(min(max(len(messages), 1), maxCascadePublishers)).Run(ctx, messages...)
 	if n := failures.Load(); n > 0 {
 		return errs.NewUnexpected(fmt.Sprintf("failed to clean up %d children of the deleted committee", n))
+	}
+	return nil
+}
+
+// listMembersOfDeletedCommittee returns the uids of the members of a committee whose delete left them in place, as a
+// store without a cascading delete does, read through the by-committee index, which outlives the committee. A read
+// that fails part-way is logged and the members read so far are returned: the committee is already gone, and
+// `committee-cli storage prune-orphans` removes any member left behind.
+func (uc *committeeWriterOrchestrator) listMembersOfDeletedCommittee(ctx context.Context, committeeUID string) []string {
+	var uids []string
+	errList := uc.committeeReader.EachCommitteeMemberStrict(ctx, committeeUID, func(member *model.CommitteeMember) error {
+		uids = append(uids, member.UID)
+		return nil
+	})
+	if errList != nil {
+		slog.WarnContext(ctx, "failed to list all the members of the deleted committee — members not listed are left in place",
+			"error", errList,
+			"committee_uid", committeeUID,
+			"members_listed", len(uids),
+			log.PriorityCritical(),
+		)
+	}
+	return uids
+}
+
+// deleteMembersOfDeletedCommittee removes the members of a deleted committee that the store left in place: for each
+// one it publishes the indexer delete and then deletes the record. The indexer is told first, so a member whose
+// message fails keeps its record, and `committee-cli storage prune-orphans` can find it and retry both; a record
+// deleted first could not be found again, and its search document would stay.
+//
+// It does not publish the member deleted event or a member_remove: the event would tell each person they were
+// removed and recount a committee that is gone, and the committee's delete_access already removes the tuples on the
+// committee, which covers its members. It runs on a context detached from the request, because the committee
+// delete has committed, runs every member even when one fails, and returns an error when any did.
+func (uc *committeeWriterOrchestrator) deleteMembersOfDeletedCommittee(ctx context.Context, committeeUID string, memberUIDs []string) error {
+	if len(memberUIDs) == 0 {
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	var failures atomic.Int64
+	fail := func(err error, msg, memberUID string) {
+		failures.Add(1)
+		slog.ErrorContext(ctx, msg,
+			"error", err,
+			"committee_uid", committeeUID,
+			"member_uid", memberUID,
+			log.PriorityCritical(),
+		)
+	}
+
+	messages := make([]func() error, 0, len(memberUIDs))
+	for _, memberUID := range memberUIDs {
+		messages = append(messages, func() error {
+			indexerMessage := model.CommitteeIndexerMessage{Action: model.ActionDeleted}
+			built, errBuild := indexerMessage.Build(ctx, memberUID)
+			if errBuild != nil {
+				fail(errBuild, "failed to build the indexer delete of a member of a deleted committee — the member is left in place", memberUID)
+				return nil
+			}
+			if errIndexer := uc.committeePublisher.Indexer(ctx, constants.IndexCommitteeMemberSubject, built, false); errIndexer != nil {
+				fail(errIndexer, "failed to publish the indexer delete of a member of a deleted committee — the member is left in place", memberUID)
+				return nil
+			}
+
+			var notFound errs.NotFound
+			revision, errRevision := uc.committeeReader.GetMemberRevision(ctx, memberUID)
+			if errRevision != nil {
+				if !errors.As(errRevision, &notFound) {
+					fail(errRevision, "failed to read a member of a deleted committee — the member is left in place", memberUID)
+				}
+				return nil
+			}
+			if errDelete := uc.committeeWriter.DeleteMember(ctx, memberUID, revision); errDelete != nil && !errors.As(errDelete, &notFound) {
+				fail(errDelete, "failed to delete a member of a deleted committee — the member is left in place", memberUID)
+			}
+			return nil
+		})
+	}
+
+	// The functions report their own failures and return nil, so none cancels the rest.
+	_ = concurrent.NewWorkerPool(min(len(messages), maxCascadePublishers)).Run(ctx, messages...)
+	if n := failures.Load(); n > 0 {
+		return errs.NewUnexpected(fmt.Sprintf("failed to clean up %d members of the deleted committee", n))
 	}
 	return nil
 }
