@@ -3839,6 +3839,32 @@ func (r partialMemberListReader) EachCommitteeMemberStrict(ctx context.Context, 
 	return errors.New("nats timeout")
 }
 
+// goneMemberReader reports one member as already gone when its revision is read.
+type goneMemberReader struct {
+	port.CommitteeReader
+	gone string
+}
+
+func (r goneMemberReader) GetMemberRevision(ctx context.Context, uid string) (uint64, error) {
+	if uid == r.gone {
+		return 0, errs.NewNotFound("committee member not found")
+	}
+	return r.CommitteeReader.GetMemberRevision(ctx, uid)
+}
+
+// failingMemberDeleteWriter fails the delete of one member.
+type failingMemberDeleteWriter struct {
+	*TestMockCommitteeWriter
+	failing string
+}
+
+func (w failingMemberDeleteWriter) DeleteMember(ctx context.Context, uid string, revision uint64) error {
+	if uid == w.failing {
+		return errs.NewUnexpected("simulated member delete failure")
+	}
+	return w.TestMockCommitteeWriter.DeleteMember(ctx, uid, revision)
+}
+
 func TestCommitteeWriterOrchestrator_Delete_MemberCascade(t *testing.T) {
 	setup := func(t *testing.T, members int) *mock.MockRepository {
 		t.Helper()
@@ -3929,6 +3955,32 @@ func TestCommitteeWriterOrchestrator_Delete_MemberCascade(t *testing.T) {
 
 		assert.Equal(t, map[string]bool{"member-0": true}, memberIndexerDeletes(t, publisher))
 		assert.False(t, memberExists(mockRepo, "member-0"))
+	})
+
+	t.Run("a member already gone is not a failure", func(t *testing.T) {
+		mockRepo := setup(t, 2)
+		publisher := &mock.MockCommitteePublisher{}
+		reader := goneMemberReader{CommitteeReader: mockRepo, gone: "member-0"}
+
+		require.NoError(t, newOrchestrator(reader, mockRepo, publisher).Delete(context.Background(), "committee-1", 1, false))
+
+		assert.False(t, memberExists(mockRepo, "member-1"))
+	})
+
+	t.Run("a failed record delete fails the request and the others are still removed", func(t *testing.T) {
+		mockRepo := setup(t, 2)
+		publisher := &mock.MockCommitteePublisher{}
+		orchestrator := NewCommitteeWriterOrchestrator(
+			WithCommitteeRetriever(mockRepo),
+			WithCommitteeWriter(failingMemberDeleteWriter{TestMockCommitteeWriter: NewTestMockCommitteeWriter(mockRepo), failing: "member-0"}),
+			WithProjectRetriever(mock.NewMockProjectRetriever(mockRepo)),
+			WithCommitteePublisher(publisher),
+		)
+
+		require.Error(t, orchestrator.Delete(context.Background(), "committee-1", 1, false))
+
+		assert.True(t, memberExists(mockRepo, "member-0"))
+		assert.False(t, memberExists(mockRepo, "member-1"))
 	})
 
 	t.Run("more members than the publishers at once are all removed", func(t *testing.T) {

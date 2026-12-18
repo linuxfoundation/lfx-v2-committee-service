@@ -342,8 +342,8 @@ Weekly briefs and their throttle entries (get by window, put, index keys) follow
   index delete), so a committee's invites, links, folders, documents and briefs stay behind as orphans there; this
   difference lasts until KV mode is retired. The composite
   store gives the service this cascade only where PostgreSQL is the primary store (`composite.WithCascade`, which returns a
-  `CascadingStore` for `dual-pg` and `postgres`); in `kv` and `dual` the writer has no cascade, so the committee delete is the
-  one KV has always had. In `dual-pg` the committee, its settings and the removed applications are then removed from KV too,
+  `CascadingStore` for `dual-pg` and `postgres`); in `kv` and `dual` the writer has no cascade, so KV removes the committee and its settings and the service removes the
+  applications and members. In `dual-pg` the committee, its settings and the removed applications are then removed from KV too,
   under the revisions KV has, and the other children are left in KV as a delete in KV mode leaves them.
 
 ## Selecting a storage mode
@@ -407,7 +407,7 @@ The per-environment procedure, with entry and exit criteria, soak, rollback and 
 
 Going back is the rollback checklist above: from `dual-pg` or `postgres`, `storage migrate --direction pg-to-kv`, verify, switch to
 `kv`. A committee delete in `dual-pg` and `postgres` removes the committee's children too (the cascade); in `kv` and `dual` it
-is the delete the service has always had.
+removes the committee, its settings, its applications and its members, and leaves the other children.
 
 ## Running the tests
 

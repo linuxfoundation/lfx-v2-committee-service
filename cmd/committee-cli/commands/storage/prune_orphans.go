@@ -50,8 +50,9 @@ func (l committeeList) Set(value string) error {
 	return nil
 }
 
-// pruneOrphansSubcommand deletes the members whose committee no longer exists in KV. Deleting a committee in the kv and
-// dual modes does not delete its members, so they stay behind; they can never be listed again, and PostgreSQL cannot
+// pruneOrphansSubcommand deletes the members whose committee no longer exists in KV. Committee deletes in the kv and dual
+// modes made before they removed the committee's members left them behind, and so does a member cleanup that fails during
+// one; such members can never be listed again, and PostgreSQL cannot
 // validate the committee_uid foreign key while a copy of one is there.
 type pruneOrphansSubcommand struct {
 	// out receives the summary; os.Stdout when nil.
