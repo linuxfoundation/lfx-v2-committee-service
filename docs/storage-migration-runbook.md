@@ -154,8 +154,10 @@ Each transition has entry criteria, steps, exit criteria and a way back. Thresho
   the traffic is low. Include at least one bulk delete or import in the soak.
 - **Orphans:** if the existing orphan members are to be removed, do it here, in `dual`, with `storage prune-orphans` (see
   [Pruning orphan members](#pruning-orphan-members)): it cannot run in `dual-pg` or `postgres`, and it deletes members only,
-  so orphaned invites, links, folders, documents and briefs stay. A committee deleted in `kv` or `dual` no longer leaves its
-  members behind; the orphans are from deletes made before that.
+  so orphaned invites, links, folders, documents and briefs stay. A committee deleted in `kv` or `dual` now deletes its
+  members too, so most orphans are from deletes made before that. A recent delete can still leave members behind when its
+  member cleanup fails part-way (a failed member listing, index delete or record delete is logged at ERROR or WARN with the
+  `committee_uid`), so do not rule out recent deletes when tracing where an orphan came from.
 - **Exit:** `storage verify` (the revision-level check `flip` itself runs; `--by-content` also works) clean for every entity and equal orphan counts, apart from orphaned settings records handled as in Entry; no `secondary_write_failures`
   that a rerun of `migrate` does not clear; no persistent `read_compare_mismatches`; no restarts caused by PostgreSQL.
   Post the `verify` result on the ticket. An orphaned settings record cannot be copied (see the entry above), so it is a
