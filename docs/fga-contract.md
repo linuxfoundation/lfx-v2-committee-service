@@ -204,7 +204,9 @@ of their own (`committee_invite`), so each removed invite also gets a `delete_ac
 the defensive branch described under [delete_access (Delete)](#delete_access-delete), of which a cascade is the first
 caller. A plain invite delete keeps the object so history queries work; after a cascade the invite and its index entry
 are gone, so nothing could read those tuples. The application and invite messages are published after the committee's own, on a
-context detached from the request, at most 32 at a time, and a failure of one does not skip the rest.
+context detached from the request, at most 32 at a time, and a failure of one does not skip the rest. In every storage
+mode the committee's own index deletes and `delete_access` also run on a context detached from the request once the
+committee delete has committed, so a client that disconnects does not skip them.
 
 ### Event Summary
 

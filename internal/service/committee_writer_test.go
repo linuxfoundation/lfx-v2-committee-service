@@ -3776,6 +3776,8 @@ func TestCommitteeWriterOrchestrator_Delete_StoreCascade(t *testing.T) {
 
 		_ = orchestrator.Delete(ctx, "committee-1", 1, false)
 
+		assert.Contains(t, publisher.IndexerSubjects, constants.IndexCommitteeSubject)
+		assert.Contains(t, publisher.IndexerSubjects, constants.IndexCommitteeSettingsSubject)
 		assert.Contains(t, publisher.IndexerSubjects, constants.IndexCommitteeMemberSubject)
 		assert.Contains(t, publisher.IndexerSubjects, constants.IndexCommitteeInviteSubject)
 		assert.Contains(t, publisher.IndexerSubjects, constants.IndexCommitteeApplicationSubject)
@@ -3785,6 +3787,7 @@ func TestCommitteeWriterOrchestrator_Delete_StoreCascade(t *testing.T) {
 			require.True(t, ok)
 			deleted[msg.ObjectType] = true
 		}
+		assert.True(t, deleted["committee"], "the committee's delete_access")
 		assert.True(t, deleted["committee_invite"])
 		assert.True(t, deleted["committee_application"])
 	})
@@ -3849,6 +3852,19 @@ func (w cancelAfterDeleteWriter) Delete(ctx context.Context, uid string, revisio
 	err := w.TestMockCommitteeWriter.Delete(ctx, uid, revision)
 	w.cancel()
 	return err
+}
+
+// committeeAccessDeleted reports whether the committee's own delete_access was published.
+func committeeAccessDeleted(t *testing.T, publisher *mock.MockCommitteePublisher) bool {
+	t.Helper()
+	for _, raw := range publisher.DeleteAccessMessages {
+		msg, ok := raw.(fgatypes.GenericFGAMessage)
+		require.True(t, ok)
+		if msg.ObjectType == "committee" {
+			return true
+		}
+	}
+	return false
 }
 
 // ctxMemberListReader fails a member listing on a cancelled context, as a KV listing does.
@@ -4019,9 +4035,12 @@ func TestCommitteeWriterOrchestrator_Delete_MemberCascade(t *testing.T) {
 			WithCommitteePublisher(publisher),
 		)
 
-		// The committee's own messages run on the request and may fail with it; the members must not.
+		// Everything after the committee delete commits runs detached from the request.
 		_ = orchestrator.Delete(ctx, "committee-1", 1, false)
 
+		assert.Contains(t, publisher.IndexerSubjects, constants.IndexCommitteeSubject)
+		assert.Contains(t, publisher.IndexerSubjects, constants.IndexCommitteeSettingsSubject)
+		assert.True(t, committeeAccessDeleted(t, publisher), "the committee's delete_access")
 		assert.Equal(t, map[string]bool{"member-0": true, "member-1": true}, memberIndexerDeletes(t, publisher))
 		assert.False(t, memberExists(mockRepo, "member-0"))
 		assert.False(t, memberExists(mockRepo, "member-1"))

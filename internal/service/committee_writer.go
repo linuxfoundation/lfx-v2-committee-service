@@ -1005,6 +1005,11 @@ func (uc *committeeWriterOrchestrator) Delete(ctx context.Context, uid string, r
 		"committee_uid", uid,
 	)
 
+	// The delete has committed, and a retry would find no committee, so everything after it runs on a context
+	// detached from the request: a client that goes away must not skip the committee's index deletes and
+	// delete_access, nor the cleanup of its children.
+	ctx = context.WithoutCancel(ctx)
+
 	if cascades {
 		if removed == nil {
 			removed = &model.CommitteeRemovedChildren{}

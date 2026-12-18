@@ -74,7 +74,10 @@ and still exists in v1. So:
 3. Run it again with `--apply`, the `--skip-committee` list, and `--max` at least the count it reports to delete.
    A uid in the list that has no orphans refuses the run before anything is deleted, since it is likely mistyped: fix it,
    or drop it once that committee's members are no longer orphans.
-4. Rerun `prune-orphans` until it finds only skipped committees. That retries only the members whose record is still
+4. Rerun `prune-orphans` until it finds only skipped committees. Each rerun repeats steps 1 to 3: a dry run first, then
+   the v1 check of every committee it lists that you have not checked yet (a committee deleted in v2 since the last
+   run may still exist in v1), then `--apply` with the updated `--skip-committee` list. Never rerun `--apply` on the
+   previous list alone. A rerun retries only the members whose record is still
    in KV (a failed index delete keeps it). It does not retry a member whose index delete was published and whose
    delete then failed downstream: its record is gone, and the publish only buffers the message in the NATS client
    (see the [indexer contract](indexer-contract.md)). So also watch sync-helper's errors for `lfx.committee_member.*`
