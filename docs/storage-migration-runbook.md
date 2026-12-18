@@ -68,6 +68,8 @@ and still exists in v1. So:
 2. Check each committee against v1: find its v1 id in sync-helper's `committee.uid.<uid>` mapping and look it up in v1.
    Pass every committee v1 still has to `--skip-committee`; those need a re-sync into v2, not a member delete.
 3. Run it again with `--apply`, the `--skip-committee` list, and `--max` at least the count it reports to delete.
+   A uid in the list that has no orphans refuses the run before anything is deleted, since it is likely mistyped: fix it,
+   or drop it once that committee's members are no longer orphans.
 4. Watch sync-helper's member delete logs for errors, and rerun `prune-orphans` until it finds only skipped committees.
 
 Members whose KV record is already gone but whose search document is still live are not found by `prune-orphans`.

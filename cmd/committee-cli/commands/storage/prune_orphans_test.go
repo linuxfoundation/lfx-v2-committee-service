@@ -499,7 +499,7 @@ func TestPruneOrphans_ASkippedCommitteeKeepsItsMembers(t *testing.T) {
 func TestPruneOrphans_MaxCountsOnlyTheMembersToDelete(t *testing.T) {
 	writer := &recordingMemberWriter{}
 
-	_, err := runPrune(t, pruneFixture(), writer, &recordingPublisher{}, "--apply", "--max", "1", "--skip-committee", "c-gone,unknown")
+	_, err := runPrune(t, pruneFixture(), writer, &recordingPublisher{}, "--apply", "--max", "1", "--skip-committee", "c-gone")
 
 	require.NoError(t, err)
 	assert.Equal(t, []deletedMember{{"o-3", 32}}, writer.deleted)
@@ -510,6 +510,21 @@ func TestPruneOrphans_ASkipWithoutOrphansIsReported(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "--skip-committee c-typo: no orphan members")
+}
+
+func TestPruneOrphans_AnApplyWithASkipWithoutOrphansDeletesNothing(t *testing.T) {
+	writer, publisher := &recordingMemberWriter{}, &recordingPublisher{}
+
+	out, err := runPrune(t, pruneFixture(), writer, publisher, "--apply", "--skip-committee", "c-gone,c-typo")
+
+	require.Error(t, err)
+	var validation errs.Validation
+	assert.ErrorAs(t, err, &validation)
+	assert.Contains(t, err.Error(), "c-typo")
+	assert.Empty(t, writer.deleted, "a mistyped skip uid must not let the committee it meant to protect be deleted")
+	assert.Empty(t, publisher.messages, "and no indexer delete reaches v1")
+	assert.Contains(t, out, "--skip-committee c-typo: no orphan members")
+	assert.Contains(t, out, "nothing was deleted")
 }
 
 func TestPruneOrphans_ADryRunListsEveryCommittee(t *testing.T) {

@@ -3839,6 +3839,30 @@ func (r partialMemberListReader) EachCommitteeMemberStrict(ctx context.Context, 
 	return errors.New("nats timeout")
 }
 
+// cancelAfterDeleteWriter cancels the request once the committee delete has committed, as a client that goes away does.
+type cancelAfterDeleteWriter struct {
+	*TestMockCommitteeWriter
+	cancel context.CancelFunc
+}
+
+func (w cancelAfterDeleteWriter) Delete(ctx context.Context, uid string, revision uint64) error {
+	err := w.TestMockCommitteeWriter.Delete(ctx, uid, revision)
+	w.cancel()
+	return err
+}
+
+// ctxMemberListReader fails a member listing on a cancelled context, as a KV listing does.
+type ctxMemberListReader struct {
+	port.CommitteeReader
+}
+
+func (r ctxMemberListReader) EachCommitteeMemberStrict(ctx context.Context, committeeUID string, fn func(*model.CommitteeMember) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return r.CommitteeReader.EachCommitteeMemberStrict(ctx, committeeUID, fn)
+}
+
 // goneMemberReader reports one member as already gone when its revision is read.
 type goneMemberReader struct {
 	port.CommitteeReader
@@ -3980,6 +4004,26 @@ func TestCommitteeWriterOrchestrator_Delete_MemberCascade(t *testing.T) {
 		require.Error(t, orchestrator.Delete(context.Background(), "committee-1", 1, false))
 
 		assert.True(t, memberExists(mockRepo, "member-0"))
+		assert.False(t, memberExists(mockRepo, "member-1"))
+	})
+
+	t.Run("a request cancelled after the committee delete still removes the members", func(t *testing.T) {
+		mockRepo := setup(t, 2)
+		publisher := &mock.MockCommitteePublisher{}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		orchestrator := NewCommitteeWriterOrchestrator(
+			WithCommitteeRetriever(ctxMemberListReader{CommitteeReader: mockRepo}),
+			WithCommitteeWriter(cancelAfterDeleteWriter{TestMockCommitteeWriter: NewTestMockCommitteeWriter(mockRepo), cancel: cancel}),
+			WithProjectRetriever(mock.NewMockProjectRetriever(mockRepo)),
+			WithCommitteePublisher(publisher),
+		)
+
+		// The committee's own messages run on the request and may fail with it; the members must not.
+		_ = orchestrator.Delete(ctx, "committee-1", 1, false)
+
+		assert.Equal(t, map[string]bool{"member-0": true, "member-1": true}, memberIndexerDeletes(t, publisher))
+		assert.False(t, memberExists(mockRepo, "member-0"))
 		assert.False(t, memberExists(mockRepo, "member-1"))
 	})
 

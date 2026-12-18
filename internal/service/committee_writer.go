@@ -1252,8 +1252,10 @@ func (uc *committeeWriterOrchestrator) cleanUpRemovedChildren(ctx context.Contex
 // listMembersOfDeletedCommittee returns the uids of the members of a committee whose delete left them in place, as a
 // store without a cascading delete does, read through the by-committee index, which outlives the committee. A read
 // that fails part-way is logged and the members read so far are returned: the committee is already gone, and
-// `committee-cli storage prune-orphans` removes any member left behind.
+// `committee-cli storage prune-orphans` removes any member left behind. It reads on a context detached from the
+// request, because the committee delete has committed: a client that goes away must not cut the listing short.
 func (uc *committeeWriterOrchestrator) listMembersOfDeletedCommittee(ctx context.Context, committeeUID string) []string {
+	ctx = context.WithoutCancel(ctx)
 	var uids []string
 	errList := uc.committeeReader.EachCommitteeMemberStrict(ctx, committeeUID, func(member *model.CommitteeMember) error {
 		uids = append(uids, member.UID)

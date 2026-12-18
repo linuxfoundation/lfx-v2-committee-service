@@ -196,6 +196,11 @@ func (s *pruneOrphansSubcommand) Run(ctx context.Context, rc commands.RunContext
 		s.print(result, false)
 		return nil
 	}
+	// A skip uid with no orphans is likely mistyped, and the committee it meant to protect would be deleted.
+	if len(result.UnknownSkips) > 0 {
+		s.print(result, false)
+		return errs.NewValidation(fmt.Sprintf("--skip-committee has no orphan members for %s: check the uids, then run again", strings.Join(result.UnknownSkips, ",")))
+	}
 	if len(toPrune) > *maxDelete {
 		s.print(result, false)
 		return errs.NewValidation(fmt.Sprintf("%d orphan members to delete is more than --max=%d: check the list above, then raise --max to delete them", len(toPrune), *maxDelete))
