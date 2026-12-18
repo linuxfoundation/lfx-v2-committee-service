@@ -67,10 +67,21 @@ and still exists in v1. So:
 1. Run it without `--apply` and keep the list of committees it prints (a dry run lists every one).
 2. Check each committee against v1: find its v1 id in sync-helper's `committee.uid.<uid>` mapping and look it up in v1.
    Pass every committee v1 still has to `--skip-committee`; those need a re-sync into v2, not a member delete.
+   A committee mapping that is tombstoned (its value is replaced, so the v1 id is lost) or missing proves nothing about
+   v1: take the v1 committee id from the second field of an orphan member's `committee_member.uid.<member_uid>`
+   mapping instead, which is the id sync-helper's member delete uses. A member with no live mapping of its own is never
+   deleted in v1, so a committee none of whose orphans has one cannot lose v1 members to the prune.
 3. Run it again with `--apply`, the `--skip-committee` list, and `--max` at least the count it reports to delete.
    A uid in the list that has no orphans refuses the run before anything is deleted, since it is likely mistyped: fix it,
    or drop it once that committee's members are no longer orphans.
-4. Watch sync-helper's member delete logs for errors, and rerun `prune-orphans` until it finds only skipped committees.
+4. Rerun `prune-orphans` until it finds only skipped committees. That retries only the members whose record is still
+   in KV (a failed index delete keeps it). It does not retry a member whose index delete was published and whose
+   delete then failed downstream: its record is gone, and the publish only buffers the message in the NATS client
+   (see the [indexer contract](indexer-contract.md)). So also watch sync-helper's errors for `lfx.committee_member.*`
+   deletes (`retries exhausted` or `manual reconciliation`), which carry the member uid as `object_id`. sync-helper
+   tombstones a member's mappings only after its v1 delete succeeds, so that member's
+   `committee_member.uid.<member_uid>` mapping still names its v1 project and committee: find the member there and
+   remove or reconcile it by hand.
 
 Members whose KV record is already gone but whose search document is still live are not found by `prune-orphans`.
 
