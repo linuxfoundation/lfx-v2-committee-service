@@ -146,7 +146,7 @@ Published to `lfx.fga-sync.member_remove` when a committee member is deleted and
 
 ### Delete
 
-On delete, a `delete_access` message is sent to `lfx.fga-sync.delete_access` with only the committee `uid` — all FGA tuples for `committee:{uid}` are removed by the fga-sync service. That is why `committee-cli storage prune-orphans`, which deletes the members a deleted committee left behind, sends no `member_remove`: their tuples were removed with the committee.
+On delete, a `delete_access` message is sent to `lfx.fga-sync.delete_access` with only the committee `uid` — all FGA tuples for `committee:{uid}` are removed by the fga-sync service. That is why the committee delete, which removes the committee's members in every storage mode, and `committee-cli storage prune-orphans`, which deletes the members an earlier committee delete left behind, send no `member_remove`: their tuples were removed with the committee.
 
 ---
 
@@ -204,7 +204,9 @@ of their own (`committee_invite`), so each removed invite also gets a `delete_ac
 the defensive branch described under [delete_access (Delete)](#delete_access-delete), of which a cascade is the first
 caller. A plain invite delete keeps the object so history queries work; after a cascade the invite and its index entry
 are gone, so nothing could read those tuples. The application and invite messages are published after the committee's own, on a
-context detached from the request, at most 32 at a time, and a failure of one does not skip the rest.
+context detached from the request, at most 32 at a time, and a failure of one does not skip the rest. In every storage
+mode the committee's own index deletes and `delete_access` also run on a context detached from the request once the
+committee delete has committed, so a client that disconnects does not skip them.
 
 ### Event Summary
 

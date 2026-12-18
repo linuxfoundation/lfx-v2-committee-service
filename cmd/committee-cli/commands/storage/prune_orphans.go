@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/linuxfoundation/lfx-v2-committee-service/cmd/committee-cli/commands"
 	"github.com/linuxfoundation/lfx-v2-committee-service/internal/domain/model"
@@ -24,11 +25,34 @@ import (
 // wrongly finds a whole store orphaned deletes nothing.
 const defaultMaxPrune = 1000
 
-// maxPrintedCommittees bounds the committees the summary lists.
+// maxPrintedCommittees bounds the committees the summary of an applied run lists. A dry run lists every committee, so
+// the operator can check each one before deleting anything (see --skip-committee).
 const maxPrintedCommittees = 50
 
-// pruneOrphansSubcommand deletes the members whose committee no longer exists in KV. Deleting a committee in the kv and
-// dual modes does not delete its members, so they stay behind; they can never be listed again, and PostgreSQL cannot
+// committeeList is a flag.Value of committee uids: comma-separated, and the flag may be repeated.
+type committeeList map[string]struct{}
+
+func (l committeeList) String() string {
+	uids := make([]string, 0, len(l))
+	for uid := range l {
+		uids = append(uids, uid)
+	}
+	sort.Strings(uids)
+	return strings.Join(uids, ",")
+}
+
+func (l committeeList) Set(value string) error {
+	for _, uid := range strings.Split(value, ",") {
+		if uid = strings.TrimSpace(uid); uid != "" {
+			l[uid] = struct{}{}
+		}
+	}
+	return nil
+}
+
+// pruneOrphansSubcommand deletes the members whose committee no longer exists in KV. Committee deletes in the kv and dual
+// modes made before they removed the committee's members left them behind, and so does a member cleanup that fails during
+// one; such members can never be listed again, and PostgreSQL cannot
 // validate the committee_uid foreign key while a copy of one is there.
 type pruneOrphansSubcommand struct {
 	// out receives the summary; os.Stdout when nil.
@@ -75,11 +99,16 @@ type orphanMember struct {
 type pruneResult struct {
 	Orphans       int
 	PostgresOnly  int
+	Skipped       int
 	Deleted       int
 	AlreadyGone   int
 	Failed        int
 	IndexerFailed int
 	ByCommittee   map[string]int
+	// SkippedCommittees are the committees of --skip-committee that have orphans.
+	SkippedCommittees map[string]struct{}
+	// UnknownSkips are the committees of --skip-committee that have none, which is likely a mistyped uid.
+	UnknownSkips []string
 }
 
 func (s *pruneOrphansSubcommand) Run(ctx context.Context, rc commands.RunContext) error {
@@ -90,6 +119,9 @@ func (s *pruneOrphansSubcommand) Run(ctx context.Context, rc commands.RunContext
 	}
 	apply := fs.Bool("apply", false, "delete the orphans; without it the run only reports what it would delete")
 	maxDelete := fs.Int("max", defaultMaxPrune, "refuse to delete more than this many members in one run")
+	skip := committeeList{}
+	fs.Var(skip, "skip-committee", "leave the orphans of this committee uid alone (comma-separated, may be repeated): for a committee "+
+		"that is gone in v2 but still live in v1, whose members need a re-sync, not a delete")
 	if err := fs.Parse(rc.Args); err != nil {
 		if err == flag.ErrHelp {
 			return nil
@@ -137,24 +169,44 @@ func (s *pruneOrphansSubcommand) Run(ctx context.Context, rc commands.RunContext
 	if err != nil {
 		return err
 	}
-	result := &pruneResult{Orphans: len(orphans), ByCommittee: map[string]int{}}
+	// The indexer delete of a member reaches lfx-v1-sync-helper, which deletes the member in v1 unless v1 has already
+	// deleted it, so the members of a committee that v1 still has are skipped.
+	result := &pruneResult{Orphans: len(orphans), ByCommittee: map[string]int{}, SkippedCommittees: map[string]struct{}{}}
+	toPrune := make([]orphanMember, 0, len(orphans))
 	for _, o := range orphans {
 		result.ByCommittee[o.committeeUID]++
 		if !o.inKV {
 			result.PostgresOnly++
 		}
+		if _, skipped := skip[o.committeeUID]; skipped {
+			result.Skipped++
+			result.SkippedCommittees[o.committeeUID] = struct{}{}
+			continue
+		}
+		toPrune = append(toPrune, o)
 	}
+	for uid := range skip {
+		if _, found := result.SkippedCommittees[uid]; !found {
+			result.UnknownSkips = append(result.UnknownSkips, uid)
+		}
+	}
+	sort.Strings(result.UnknownSkips)
 
 	if !*apply {
 		s.print(result, false)
 		return nil
 	}
-	if len(orphans) > *maxDelete {
+	// A skip uid with no orphans is likely mistyped, and the committee it meant to protect would be deleted.
+	if len(result.UnknownSkips) > 0 {
 		s.print(result, false)
-		return errs.NewValidation(fmt.Sprintf("%d orphan members is more than --max=%d: check the list above, then raise --max to delete them", len(orphans), *maxDelete))
+		return errs.NewValidation(fmt.Sprintf("--skip-committee has no orphan members for %s: check the uids, then run again", strings.Join(result.UnknownSkips, ",")))
+	}
+	if len(toPrune) > *maxDelete {
+		s.print(result, false)
+		return errs.NewValidation(fmt.Sprintf("%d orphan members to delete is more than --max=%d: check the list above, then raise --max to delete them", len(toPrune), *maxDelete))
 	}
 
-	for _, o := range orphans {
+	for _, o := range toPrune {
 		s.prune(ctx, rc, pg, o, result)
 	}
 	s.print(result, true)
@@ -305,7 +357,13 @@ func (s *pruneOrphansSubcommand) print(result *pruneResult, applied bool) {
 	if result.PostgresOnly > 0 {
 		_, _ = fmt.Fprintf(out, ", %d of them only in PostgreSQL", result.PostgresOnly)
 	}
+	if result.Skipped > 0 {
+		_, _ = fmt.Fprintf(out, ", %d of them skipped (--skip-committee)", result.Skipped)
+	}
 	_, _ = fmt.Fprintln(out)
+	for _, uid := range result.UnknownSkips {
+		_, _ = fmt.Fprintf(out, "  --skip-committee %s: no orphan members\n", uid)
+	}
 
 	type group struct {
 		uid   string
@@ -322,11 +380,15 @@ func (s *pruneOrphansSubcommand) print(result *pruneResult, applied bool) {
 		return groups[i].uid < groups[j].uid
 	})
 	for i, g := range groups {
-		if i == maxPrintedCommittees {
+		if applied && i == maxPrintedCommittees {
 			_, _ = fmt.Fprintf(out, "  ... %d more committees\n", len(groups)-i)
 			break
 		}
-		_, _ = fmt.Fprintf(out, "  committee %s: %d\n", g.uid, g.count)
+		suffix := ""
+		if _, skipped := result.SkippedCommittees[g.uid]; skipped {
+			suffix = " (skipped)"
+		}
+		_, _ = fmt.Fprintf(out, "  committee %s: %d%s\n", g.uid, g.count, suffix)
 	}
 
 	if !applied {

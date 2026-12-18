@@ -136,8 +136,8 @@ func (s *memberDataIssuesSubcommand) Run(ctx context.Context, rc commands.RunCon
 			return nil
 		}
 
-		// The kv and dual modes keep a deleted committee's members until storage prune-orphans
-		// removes them. They have no settings to compute codes against, so they are skipped, whether
+		// The kv and dual modes keep the members an earlier committee delete, or a failed member cleanup
+		// during one, left behind, until storage prune-orphans removes them. They have no settings to compute codes against, so they are skipped, whether
 		// the committee was gone before the scan or is deleted while the run writes its members.
 		skipOrphan := func() {
 			slog.WarnContext(ctx, "skipping member of a committee that no longer exists; run storage prune-orphans",
