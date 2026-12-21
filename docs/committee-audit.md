@@ -68,6 +68,22 @@ system identity for a source write. Read-only HTTP calls do not capture evidence
 At dispatch the relay obtains and validates its own machine credential;
 `headers.authorization` identifies the publisher. Exactly one source is configured:
 
+- **Token rule** (`COMMITTEE_AUDIT_TOKEN_URL`, `COMMITTEE_AUDIT_TOKEN_SA_FILE`): the
+  relay POSTs its projected Kubernetes service-account token to a Heimdall token rule.
+  Heimdall authenticates the service account, looks its subject up in the rule's
+  policy table, and returns a signed Heimdall token whose `principal` and audience come
+  from that table entry, in the response `Authorization` header. The relay reuses the
+  token until a minute before expiry and rereads the (kubelet-rotated) service-account
+  token for each request. The pod holds no signing key or credential Secret, so a
+  compromise yields tokens for this service's one principal and audience only, not
+  platform-wide identity forgery. `COMMITTEE_AUDIT_PRINCIPAL` and
+  `COMMITTEE_AUDIT_AUDIENCE` must match this service account's policy entry; the relay
+  checks the returned token against them. The chart sets the URL and service-account token path from
+  `audit.tokenURL` and projects the token (audience `audit.tokenServiceAccountAudience`,
+  default `lfx-v2-heimdall`). The token is sent as a bearer, so the URL must be
+  Heimdall's in-cluster decision service or a TLS endpoint, and the pod's service
+  account must be the subject Heimdall's policy lists. Set it only together with
+  `COMMITTEE_AUDIT_DISPATCH_ENABLED=true`.
 - **Token file** (`COMMITTEE_AUDIT_TOKEN_FILE`): an externally refreshed Heimdall
   service bearer, reloaded for each delivery. The chart mounts it from the Secret
   `audit.authorizationSecretName`, key `audit.authorizationSecretKey` (default
@@ -90,13 +106,13 @@ At dispatch the relay obtains and validates its own machine credential;
   `<client>@clients` service principal), never a user, never actor evidence, and
   never for any other purpose.
 
-Either way, every token passes the same signature, audience, expiry and principal
+In every mode, every token passes the same signature, audience, expiry and principal
 checks before use. Its verified expiry claim is required, and authorization is capped at 64 KiB
 including the Bearer prefix. Capture and bootstrap preview reserve the same bound.
-Invalid static dispatch configuration fails startup. With the token file, credential
+Invalid static dispatch configuration fails startup. With the token file or the token rule, credential
 availability is checked only at delivery. With the signing key, the key is a startup
 prerequisite: a missing, unreadable or non-RSA key fails startup. After startup, in
-either mode, missing/expired credentials, a key that cannot be reread, transient JWKS
+any mode, missing/expired credentials, a key that cannot be reread, transient JWKS
 failures and failed renewals pause dispatch without stopping the API. Events remain retained and retry
 with refreshed credentials; delivery failure logs and pending-event age must be
 monitored. No unauthenticated publishing or user-token fallback is permitted.

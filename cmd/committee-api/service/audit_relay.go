@@ -94,16 +94,27 @@ type committeeAuditCredential interface {
 }
 
 // committeeAuditCredentialSource selects how the relay authenticates: a token
-// file refreshed externally (COMMITTEE_AUDIT_TOKEN_FILE), or tokens minted for
-// COMMITTEE_AUDIT_PRINCIPAL with the Heimdall signing key
+// file refreshed externally (COMMITTEE_AUDIT_TOKEN_FILE), a token obtained from
+// a Heimdall token rule with the pod's projected service-account token
+// (COMMITTEE_AUDIT_TOKEN_URL and COMMITTEE_AUDIT_TOKEN_SA_FILE), or tokens
+// minted for COMMITTEE_AUDIT_PRINCIPAL with the Heimdall signing key
 // (COMMITTEE_AUDIT_SIGNER_KEY_FILE, optional COMMITTEE_AUDIT_SIGNER_KEY_ID).
 // Exactly one must be configured.
 func committeeAuditCredentialSource(getenv func(string) string) (committeeAuditCredential, error) {
-	tokenFile, signerKeyFile := getenv("COMMITTEE_AUDIT_TOKEN_FILE"), getenv("COMMITTEE_AUDIT_SIGNER_KEY_FILE")
+	tokenFile, signerKeyFile, tokenURL := getenv("COMMITTEE_AUDIT_TOKEN_FILE"), getenv("COMMITTEE_AUDIT_SIGNER_KEY_FILE"), getenv("COMMITTEE_AUDIT_TOKEN_URL")
 	principal, audience, jwksURL := getenv("COMMITTEE_AUDIT_PRINCIPAL"), getenv("COMMITTEE_AUDIT_AUDIENCE"), getenv("JWKS_URL")
+	configured := 0
+	for _, v := range []string{tokenFile, signerKeyFile, tokenURL} {
+		if v != "" {
+			configured++
+		}
+	}
+	if configured > 1 {
+		return nil, errs.NewValidation("set only one of COMMITTEE_AUDIT_TOKEN_FILE, COMMITTEE_AUDIT_SIGNER_KEY_FILE and COMMITTEE_AUDIT_TOKEN_URL")
+	}
 	switch {
-	case tokenFile != "" && signerKeyFile != "":
-		return nil, errs.NewValidation("set only one of COMMITTEE_AUDIT_TOKEN_FILE and COMMITTEE_AUDIT_SIGNER_KEY_FILE")
+	case tokenURL != "":
+		return auth.NewAuditTokenEndpointSource(tokenURL, getenv("COMMITTEE_AUDIT_TOKEN_SA_FILE"), principal, audience, jwksURL)
 	case signerKeyFile != "":
 		return auth.NewAuditSigningSource(signerKeyFile, principal, audience, jwksURL, getenv("COMMITTEE_AUDIT_SIGNER_KEY_ID"))
 	default:
