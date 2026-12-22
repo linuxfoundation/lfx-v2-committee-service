@@ -292,6 +292,19 @@ func TestCommitteeWriterOrchestrator_CreateMember_DataIssues(t *testing.T) {
 		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
 	})
 
+	t.Run("a placeholder id sent with another name keeps that name", func(t *testing.T) {
+		orchestrator, _, _ := setupDataIssuesUpdate(t, true, false, model.CommitteeMemberBase{})
+		_, err := orchestrator.CreateMember(context.Background(),
+			newMember(model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: "Example"}, "Voting Rep"), false, true)
+		var validation errs.Validation
+		require.ErrorAs(t, err, &validation)
+
+		created, err := orchestrator.CreateMember(context.Background(),
+			newMember(model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: "Example", Website: "https://example.com"}, "Voting Rep"), false, true)
+		require.NoError(t, err)
+		assert.Equal(t, model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"}, created.Organization)
+	})
+
 	t.Run("a member with only a name and website is created without organization_missing", func(t *testing.T) {
 		orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, false, true, model.CommitteeMemberBase{})
 		created, err := orchestrator.CreateMember(context.Background(),

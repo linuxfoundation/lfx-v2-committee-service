@@ -200,7 +200,7 @@ When `join_mode: open`, any authenticated user can join without an invite or app
 **How it works:**
 
 - User calls `POST /committees/{uid}/join`.
-- Optional body field `organization` (`id`, `name`, `website`) stores the caller's confirmed organization on the new member record when provided. This is the organization the user entered in the join dialog. Committees with `enable_voting` or `business_email_required` reject the join with `400 Bad Request` when no usable organization is supplied (either an organization `id`, or both `name` and `website`) — the same gate applied to invites and applications.
+- Optional body field `organization` (`id`, `name`, `website`) stores the caller's confirmed organization on the new member record when provided. This is the organization the user entered in the join dialog. Committees with `enable_voting` or `business_email_required` reject the join with `400 Bad Request` when no usable organization is supplied (an organization `id`, both `name` and `website`, or an explicit "no organization": the name `Individual - No Account` or the placeholder id, as defined in [Data Issues](indexer-contract.md#data-issues)) — the same gate applied to invites and applications.
 - When the body is omitted or carries no organization, the member's organization is populated only by the normal `enrichMemberOrganization` fallback (profile metadata, `name` only); non-gated committees join successfully as before.
 - A committee member is created immediately with `status: Active`.
 

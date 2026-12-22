@@ -82,6 +82,14 @@ func TestCommitteeMember_NoOrganization_MembershipSeat(t *testing.T) {
 		member.AppointedBy = "Membership Entitlement"
 		require.NoError(t, member.ValidateCreate(voting))
 	})
+
+	t.Run("a stored placeholder id is no organization whatever the name", func(t *testing.T) {
+		member := dataIssuesMember("0014100001NrJWnAAN", "Example", "https://company.example", "Voting Rep")
+		member.AppointedBy = "Community"
+		assert.Equal(t, []string{DataIssueOrganizationNotMember}, member.ComputeDataIssues(voting, true))
+		member.AppointedBy = "Membership Entitlement"
+		assert.Equal(t, []string{DataIssueOrganizationMissing, DataIssueOrganizationNotMember}, member.ComputeDataIssues(voting, true))
+	})
 }
 
 func TestCommitteeMember_ValidateUpdate_BecomesMembershipSeat(t *testing.T) {

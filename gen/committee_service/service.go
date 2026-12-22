@@ -179,32 +179,32 @@ type Service interface {
 	// Replace an existing committee member (requires complete resource). The
 	// committee's organization requirement and its rejection of voting status
 	// "None" are enforced only when the update changes the member's organization
-	// or voting status, so an edit to other fields succeeds for a member whose
-	// existing data no longer meets them; such problems are reported in the
-	// member's read-only data_issues. When the payload sends an organization whose
-	// id is absent or null and whose name and website, trimmed, equal the stored
-	// ones, the stored organization id is kept; an explicit empty id clears it, a
-	// different name or website with no id clears it, and an update with no
-	// organization object replaces the organization as it does any other field.
-	// Update semantics (PUT): full replace of the member fields: an omitted
-	// optional field is cleared, not kept, except for fields that reset to their
-	// schema default (an omitted status becomes Active, so it can reactivate an
-	// inactive member, and an omitted appointed_by becomes None) and, unless
-	// X-Skip-Enrichment is true, an empty first_name or last_name, which is filled
-	// from the user's auth profile when one is found. The server preserves uid and
-	// created_at, derives the committee name, category and project from the
-	// committee, and handles username by mode. With enrichment on (the default),
-	// the submitted username is ignored and replaced by the identity resolved from
-	// the submitted email, whether the username is omitted, empty or set; if the
-	// email resolves to no identity the stored username is kept when the email is
-	// unchanged and cleared when the email changed. With X-Skip-Enrichment: true
-	// no lookup runs and the submitted username is stored as sent, with no
-	// stored-value fallback, so omitting it clears it even when the email is
-	// unchanged (no existence check is performed on it today). If-Match is
-	// required in practice: the header is declared optional in the schema, but the
-	// handler rejects a missing or non-numeric value with 400, and a stale
-	// revision returns 409 (not 412). Missing If-Match returns 400 here, not 428.
-	// See
+	// or voting status, or changes appointed_by to Membership Entitlement, so an
+	// edit to other fields succeeds for a member whose existing data no longer
+	// meets them; such problems are reported in the member's read-only
+	// data_issues. When the payload sends an organization whose id is absent or
+	// null and whose name and website, trimmed, equal the stored ones, the stored
+	// organization id is kept; an explicit empty id clears it, a different name or
+	// website with no id clears it, and an update with no organization object
+	// replaces the organization as it does any other field. Update semantics
+	// (PUT): full replace of the member fields: an omitted optional field is
+	// cleared, not kept, except for fields that reset to their schema default (an
+	// omitted status becomes Active, so it can reactivate an inactive member, and
+	// an omitted appointed_by becomes None) and, unless X-Skip-Enrichment is true,
+	// an empty first_name or last_name, which is filled from the user's auth
+	// profile when one is found. The server preserves uid and created_at, derives
+	// the committee name, category and project from the committee, and handles
+	// username by mode. With enrichment on (the default), the submitted username
+	// is ignored and replaced by the identity resolved from the submitted email,
+	// whether the username is omitted, empty or set; if the email resolves to no
+	// identity the stored username is kept when the email is unchanged and cleared
+	// when the email changed. With X-Skip-Enrichment: true no lookup runs and the
+	// submitted username is stored as sent, with no stored-value fallback, so
+	// omitting it clears it even when the email is unchanged (no existence check
+	// is performed on it today). If-Match is required in practice: the header is
+	// declared optional in the schema, but the handler rejects a missing or
+	// non-numeric value with 400, and a stale revision returns 409 (not 412).
+	// Missing If-Match returns 400 here, not 428. See
 	// https://github.com/linuxfoundation/lfx-skills/blob/main/skills/lfx-platform-architecture/references/update-semantics-policy.md
 	UpdateCommitteeMember(context.Context, *UpdateCommitteeMemberPayload) (res *CommitteeMemberFullWithReadonlyAttributes, err error)
 	// Remove a member from a committee
@@ -367,9 +367,11 @@ type AcceptInviteOptionalBody struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -480,9 +482,11 @@ type CommitteeApplicationWithReadonlyAttributes struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -800,9 +804,11 @@ type CommitteeInviteWithReadonlyAttributes struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -917,9 +923,11 @@ type CommitteeMemberBulkCreateRow struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -998,9 +1006,11 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1013,8 +1023,9 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
 	// the member has neither an organization id nor both an organization name and
-	// website, and is not explicitly recorded as having no organization, which a
-	// member appointed by Membership Entitlement cannot be; values are trimmed),
+	// website, and is not explicitly recorded as having no organization; a member
+	// appointed by Membership Entitlement who is recorded that way, or whose
+	// stored id is still the placeholder id, is flagged; values are trimmed),
 	// organization_not_member (the organization id does not resolve to a B2B
 	// organization), voting_status_missing (the committee has voting enabled and
 	// the voting status is empty or None). Omitted when there are none, and for
@@ -1201,9 +1212,11 @@ type CreateCommitteeMemberPayload struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1382,9 +1395,11 @@ type CreateInvitePayload struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1856,9 +1871,11 @@ type JoinCommitteeOptionalBody struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -2127,9 +2144,11 @@ type SubmitApplicationPayload struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -2398,9 +2417,11 @@ type UpdateCommitteeMemberPayload struct {
 	// Organization information for the committee member. When the committee has
 	// voting enabled or requires a business email, send an id, both a name and a
 	// website, or an explicit "no organization": the placeholder id
-	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
-	// is not stored; the name records the choice. On those committees a member
-	// appointed by Membership Entitlement must have a real organization.
+	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
+	// placeholder id with another organization's name: that name is kept and the
+	// choice is not recorded. A newly submitted placeholder id is not stored; the
+	// name records the choice. On those committees a member appointed by
+	// Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string

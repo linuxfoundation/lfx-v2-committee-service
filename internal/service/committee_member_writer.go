@@ -481,7 +481,8 @@ func (uc *committeeWriterOrchestrator) UpdateMember(ctx context.Context, member 
 	}
 
 	// The settings-dependent rules run only when the update changes the organization or voting
-	// fields (ValidateUpdate decides), and never for an internal write that carries stored data forward.
+	// fields, or turns the seat into a membership seat (ValidateUpdate decides), and never for an
+	// internal write that carries stored data forward.
 	validationOpts := model.MemberValidationOptions{SkipSettingsRules: model.IsInternalMemberWrite(ctx)}
 	if errValidation := member.ValidateUpdateWithOptions(fullCommittee, existing, validationOpts); errValidation != nil {
 		slog.WarnContext(ctx, "committee member validation failed during update",
