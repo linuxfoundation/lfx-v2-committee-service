@@ -908,7 +908,9 @@ const b2bOrgLookupTimeout = 10 * time.Second
 // SFID-shaped but does not resolve is cleared directly, without a fallback attempt: a well-formed
 // but unknown SFID is a stronger signal of a stale or mistaken reference than a legacy id in need
 // of migration, and retrying it via a name/website match risks silently attaching an unrelated
-// organization to the member. The v1 placeholder Account id is treated the same way.
+// organization to the member. The v1 placeholder Account id is cleared the same way, but it is an
+// explicit "no organization": the placeholder name is kept, or filled in when no name was sent, so
+// the choice survives (see model.CommitteeMemberOrganization.IsNone).
 func (uc *committeeWriterOrchestrator) sanitizeMemberOrganization(ctx context.Context, org *model.CommitteeMemberOrganization, memo *orgResolutionMemo) (OrgStatus, error) {
 	if org == nil {
 		return OrgStatusNone, nil
@@ -949,6 +951,11 @@ func (uc *committeeWriterOrchestrator) sanitizeMemberOrganization(ctx context.Co
 			"organization_name", org.Name,
 			"organization_website", org.Website,
 		)
+		// The placeholder id is an explicit "no organization". Once the id is cleared only the
+		// name records that choice, so fill it in when the caller sent the id alone.
+		if utils.IsV1PlaceholderOrgSFID(org.ID) && strings.TrimSpace(org.Name) == "" {
+			org.Name = model.NoOrganizationName
+		}
 		org.ID = ""
 		return OrgStatusNone, nil
 	case status == OrgStatusMember:

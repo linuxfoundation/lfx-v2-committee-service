@@ -1,0 +1,97 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+package model
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCommitteeMemberOrganization_IsNone(t *testing.T) {
+	tests := []struct {
+		name string
+		org  CommitteeMemberOrganization
+		want bool
+	}{
+		{name: "empty is not explicit", org: CommitteeMemberOrganization{}},
+		{name: "whitespace is not explicit", org: CommitteeMemberOrganization{ID: " ", Name: " "}},
+		{name: "placeholder id", org: CommitteeMemberOrganization{ID: "0014100001NrJWnAAN"}, want: true},
+		{name: "placeholder name without an id", org: CommitteeMemberOrganization{Name: NoOrganizationName}, want: true},
+		{name: "placeholder name ignores case and whitespace", org: CommitteeMemberOrganization{Name: "  individual - no account "}, want: true},
+		{name: "a real id wins over the placeholder name", org: CommitteeMemberOrganization{ID: "001B000000IqhSLIAZ", Name: NoOrganizationName}},
+		{name: "another name", org: CommitteeMemberOrganization{Name: "Individual"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.org.IsNone())
+		})
+	}
+}
+
+func TestCommitteeMember_ValidateCreate_NoOrganization(t *testing.T) {
+	for _, committee := range []*Committee{dataIssuesCommittee(true, false), dataIssuesCommittee(false, true)} {
+		require.NoError(t, dataIssuesMember("", NoOrganizationName, "", "Voting Rep").ValidateCreate(committee))
+		require.ErrorContains(t, dataIssuesMember("", "", "", "Voting Rep").ValidateCreate(committee), "organization id or organization name and domain are required")
+		require.ErrorContains(t, dataIssuesMember("", "Example", "", "Voting Rep").ValidateCreate(committee), "organization id or organization name and domain are required")
+	}
+}
+
+func TestCommitteeMember_NoOrganization_MembershipSeat(t *testing.T) {
+	const wantErr = "an organization is required for a member appointed by Membership Entitlement"
+	voting := dataIssuesCommittee(true, false)
+	tests := []struct {
+		name        string
+		committee   *Committee
+		status      string
+		appointedBy string
+		rejected    bool
+	}{
+		{name: "voting rep from a membership", committee: voting, status: "Voting Rep", appointedBy: "Membership Entitlement", rejected: true},
+		{name: "alternate from a membership", committee: voting, status: "Alternate Voting Rep", appointedBy: "Membership Entitlement", rejected: true},
+		{name: "observer from a membership", committee: voting, status: "Observer", appointedBy: "Membership Entitlement", rejected: true},
+		{name: "voting rep from the community", committee: voting, status: "Voting Rep", appointedBy: "Community"},
+		{name: "voting rep with no appointment", committee: voting, status: "Voting Rep"},
+		{name: "business email only, from a membership", committee: dataIssuesCommittee(false, true), appointedBy: "Membership Entitlement", rejected: true},
+		{name: "business email only, from the community", committee: dataIssuesCommittee(false, true), appointedBy: "Community"},
+		{name: "organization not required", committee: dataIssuesCommittee(false, false), appointedBy: "Membership Entitlement"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// The website a v1-synced individual can carry must not count as an organization.
+			for _, website := range []string{"", "http://placeholder.example"} {
+				member := dataIssuesMember("", NoOrganizationName, website, tt.status)
+				member.AppointedBy = tt.appointedBy
+				err := member.ValidateCreate(tt.committee)
+				issues := member.ComputeDataIssues(tt.committee, false)
+				if tt.rejected {
+					require.ErrorContains(t, err, wantErr)
+					assert.Contains(t, issues, DataIssueOrganizationMissing)
+					continue
+				}
+				require.NoError(t, err)
+				assert.NotContains(t, issues, DataIssueOrganizationMissing)
+			}
+		})
+	}
+
+	t.Run("a real organization is accepted", func(t *testing.T) {
+		member := dataIssuesMember("", "Example", "https://company.example", "Voting Rep")
+		member.AppointedBy = "Membership Entitlement"
+		require.NoError(t, member.ValidateCreate(voting))
+	})
+}
+
+func TestCommitteeMember_ValidateUpdate_BecomesMembershipSeat(t *testing.T) {
+	committee := dataIssuesCommittee(true, false)
+	existing := dataIssuesMember("", NoOrganizationName, "", "Voting Rep")
+	existing.AppointedBy = "Community"
+	updated := dataIssuesMember("", NoOrganizationName, "", "Voting Rep")
+	updated.AppointedBy = "Membership Entitlement"
+
+	require.ErrorContains(t, updated.ValidateUpdate(committee, existing), "an organization is required")
+	// An unrelated edit never fails on a seat that already had the problem.
+	require.NoError(t, updated.ValidateUpdate(committee, updated))
+}

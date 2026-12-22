@@ -134,6 +134,7 @@ func TestCommitteeWriterOrchestrator_UpdateMember_DataIssues(t *testing.T) {
 		ctx          func(context.Context) context.Context
 		wantErr      bool
 		wantOrgID    string
+		wantOrgName  string
 		wantIssues   []string
 	}{
 		{
@@ -171,6 +172,24 @@ func TestCommitteeWriterOrchestrator_UpdateMember_DataIssues(t *testing.T) {
 				m.Organization.ID = placeholderOrgSFID
 			},
 			businessMail: true,
+		},
+		{
+			name:     "submitting the placeholder id alone records an explicit no organization",
+			voting:   true,
+			existing: model.CommitteeMemberBase{Voting: model.CommitteeMemberVotingInfo{Status: "Voting Rep"}, Organization: model.CommitteeMemberOrganization{ID: liveOrgSFID, Name: "Example"}},
+			edit: func(m *model.CommitteeMember) {
+				m.Organization = model.CommitteeMemberOrganization{ID: placeholderOrgSFID}
+			},
+			businessMail: true,
+			wantOrgName:  model.NoOrganizationName,
+		},
+		{
+			name:         "a voting change on a member with an explicit no organization is accepted",
+			voting:       true,
+			existing:     model.CommitteeMemberBase{Voting: model.CommitteeMemberVotingInfo{Status: "Observer"}, Organization: model.CommitteeMemberOrganization{Name: model.NoOrganizationName}},
+			edit:         func(m *model.CommitteeMember) { m.Voting.Status = "Voting Rep" },
+			businessMail: true,
+			wantOrgName:  model.NoOrganizationName,
 		},
 		{
 			name:     "resolving the organization clears the flag",
@@ -227,6 +246,9 @@ func TestCommitteeWriterOrchestrator_UpdateMember_DataIssues(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantOrgID, result.Organization.ID)
+			if tt.wantOrgName != "" {
+				assert.Equal(t, tt.wantOrgName, result.Organization.Name)
+			}
 			assert.Equal(t, tt.wantIssues, result.DataIssues)
 			assert.Equal(t, tt.wantIssues, memberWriter.members["member-data-issues"].DataIssues)
 		})
@@ -257,6 +279,16 @@ func TestCommitteeWriterOrchestrator_CreateMember_DataIssues(t *testing.T) {
 		created, err := orchestrator.CreateMember(context.Background(), newMember(model.CommitteeMemberOrganization{ID: liveOrgSFID}, "Voting Rep"), false, true)
 		require.NoError(t, err)
 		assert.Empty(t, created.DataIssues)
+		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
+	})
+
+	t.Run("a member explicitly without an organization is created without issues", func(t *testing.T) {
+		orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, true, true, model.CommitteeMemberBase{})
+		created, err := orchestrator.CreateMember(context.Background(),
+			newMember(model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: model.NoOrganizationName}, "Voting Rep"), false, true)
+		require.NoError(t, err)
+		assert.Empty(t, created.Organization.ID)
+		assert.Equal(t, model.NoOrganizationName, created.Organization.Name)
 		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
 	})
 

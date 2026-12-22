@@ -364,7 +364,12 @@ var MethodNames = [49]string{"create-committee", "get-committee-base", "update-c
 
 // Optional accept-invite request body.
 type AcceptInviteOptionalBody struct {
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -472,7 +477,12 @@ type CommitteeApplicationWithReadonlyAttributes struct {
 	Status string
 	// Notes from the reviewer
 	ReviewerNotes *string
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -787,7 +797,12 @@ type CommitteeInviteWithReadonlyAttributes struct {
 	InviteeEmail *string
 	// Suggested role for the invitee
 	Role *string
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -899,7 +914,12 @@ type CommitteeMemberBulkCreateRow struct {
 		// Voting end date
 		EndDate *string
 	}
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -975,7 +995,12 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 		// Voting end date
 		EndDate *string
 	}
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -988,11 +1013,13 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 	// write and when the committee's enable_voting or business_email_required
 	// changes: organization_missing (the committee requires an organization and
 	// the member has neither an organization id nor both an organization name and
-	// website; values are trimmed), organization_not_member (the organization id
-	// does not resolve to a B2B organization), voting_status_missing (the
-	// committee has voting enabled and the voting status is empty or None).
-	// Omitted when there are none, and for members not written since this field
-	// was introduced until the backfill has run.
+	// website, and is not explicitly recorded as having no organization, which a
+	// member appointed by Membership Entitlement cannot be; values are trimmed),
+	// organization_not_member (the organization id does not resolve to a B2B
+	// organization), voting_status_missing (the committee has voting enabled and
+	// the voting status is empty or None). Omitted when there are none, and for
+	// members not written since this field was introduced until the backfill has
+	// run.
 	DataIssues []string
 	// The timestamp when the resource was created (read-only)
 	CreatedAt *string
@@ -1171,7 +1198,12 @@ type CreateCommitteeMemberPayload struct {
 		// Voting end date
 		EndDate *string
 	}
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1347,7 +1379,12 @@ type CreateInvitePayload struct {
 	InviteeEmail string
 	// Suggested role for the invitee
 	Role *string
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1816,7 +1853,12 @@ type GroupWeeklyBriefWithReadonlyAttributes struct {
 
 // Optional join-committee request body.
 type JoinCommitteeOptionalBody struct {
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -2082,7 +2124,12 @@ type SubmitApplicationPayload struct {
 	// When true, send email notifications to committee writers about the new
 	// application. Defaults to false.
 	Notify bool
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -2348,7 +2395,12 @@ type UpdateCommitteeMemberPayload struct {
 		// Voting end date
 		EndDate *string
 	}
-	// Organization information for the committee member
+	// Organization information for the committee member. When the committee has
+	// voting enabled or requires a business email, send an id, both a name and a
+	// website, or an explicit "no organization": the placeholder id
+	// 0014100001NrJWnAAN or the name "Individual - No Account". The placeholder id
+	// is not stored; the name records the choice. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string

@@ -71,6 +71,11 @@ func TestCommitteeMember_ComputeDataIssues(t *testing.T) {
 			want:      []string{DataIssueOrganizationMissing},
 		},
 		{
+			name:      "an explicit no organization is not organization_missing",
+			committee: dataIssuesCommittee(true, true),
+			member:    dataIssuesMember("", " individual - no account ", "", "Voting Rep"),
+		},
+		{
 			name:      "website without a name is organization_missing",
 			committee: dataIssuesCommittee(false, true),
 			member:    dataIssuesMember("", "", "https://example.com", ""),
