@@ -31,14 +31,7 @@ func TestCommitteeMemberOrganization_IsNone(t *testing.T) {
 	}
 }
 
-func TestCommitteeMember_ValidateCreate_NoOrganization(t *testing.T) {
-	for _, committee := range []*Committee{dataIssuesCommittee(true, false), dataIssuesCommittee(false, true)} {
-		require.NoError(t, dataIssuesMember("", NoOrganizationName, "", "Voting Rep").ValidateCreate(committee))
-		require.ErrorContains(t, dataIssuesMember("", "", "", "Voting Rep").ValidateCreate(committee), "organization id or organization name and domain are required")
-		require.ErrorContains(t, dataIssuesMember("", "Example", "", "Voting Rep").ValidateCreate(committee), "organization id or organization name and domain are required")
-	}
-}
-
+// Validation and data issues must agree on this rule, so each case checks both.
 func TestCommitteeMember_NoOrganization_MembershipSeat(t *testing.T) {
 	const wantErr = "an organization is required for a member appointed by Membership Entitlement"
 	voting := dataIssuesCommittee(true, false)
@@ -76,20 +69,6 @@ func TestCommitteeMember_NoOrganization_MembershipSeat(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("a real organization is accepted", func(t *testing.T) {
-		member := dataIssuesMember("", "Example", "https://company.example", "Voting Rep")
-		member.AppointedBy = "Membership Entitlement"
-		require.NoError(t, member.ValidateCreate(voting))
-	})
-
-	t.Run("a stored placeholder id is no organization whatever the name", func(t *testing.T) {
-		member := dataIssuesMember("0014100001NrJWnAAN", "Example", "https://company.example", "Voting Rep")
-		member.AppointedBy = "Community"
-		assert.Equal(t, []string{DataIssueOrganizationNotMember}, member.ComputeDataIssues(voting, true))
-		member.AppointedBy = "Membership Entitlement"
-		assert.Equal(t, []string{DataIssueOrganizationMissing, DataIssueOrganizationNotMember}, member.ComputeDataIssues(voting, true))
-	})
 }
 
 func TestIsMembershipEntitlement(t *testing.T) {

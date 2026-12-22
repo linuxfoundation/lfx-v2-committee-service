@@ -35,6 +35,7 @@ func TestCommitteeMember_ComputeDataIssues(t *testing.T) {
 		name         string
 		committee    *Committee
 		member       *CommitteeMember
+		appointedBy  string
 		orgNotMember bool
 		want         []string
 	}{
@@ -140,9 +141,26 @@ func TestCommitteeMember_ComputeDataIssues(t *testing.T) {
 			orgNotMember: true,
 			want:         []string{DataIssueOrganizationNotMember, DataIssueVotingStatusMissing},
 		},
+		{
+			name:         "a stored placeholder id is no organization whatever the name",
+			committee:    dataIssuesCommittee(true, false),
+			member:       dataIssuesMember("0014100001NrJWnAAN", "Example", "https://company.example", "Voting Rep"),
+			appointedBy:  "Community",
+			orgNotMember: true,
+			want:         []string{DataIssueOrganizationNotMember},
+		},
+		{
+			name:         "a stored placeholder id does not meet a membership seat",
+			committee:    dataIssuesCommittee(true, false),
+			member:       dataIssuesMember("0014100001NrJWnAAN", "Example", "https://company.example", "Voting Rep"),
+			appointedBy:  "Membership Entitlement",
+			orgNotMember: true,
+			want:         []string{DataIssueOrganizationMissing, DataIssueOrganizationNotMember},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.member.AppointedBy = tt.appointedBy
 			assert.Equal(t, tt.want, tt.member.ComputeDataIssues(tt.committee, tt.orgNotMember))
 		})
 	}

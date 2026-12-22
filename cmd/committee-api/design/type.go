@@ -909,7 +909,7 @@ var JoinCommitteeOptionalBody = dsl.Type("join-committee-optional-body", func() 
 // Organization Information Attributes
 func OrganizationInfoAttributes() {
 	dsl.Attribute("organization", func() {
-		dsl.Description("Organization information for the committee member. When the committee has voting enabled or requires a business email, send an id, both a name and a website, or an explicit \"no organization\": the placeholder id 0014100001NrJWnAAN or the name \"Individual - No Account\". Do not send the placeholder id with another organization's name: that name is kept and the choice is not recorded. A newly submitted placeholder id is not stored; the name records the choice. On those committees a member appointed by Membership Entitlement must have a real organization.")
+		dsl.Description("Organization information for the committee member. When the committee has voting enabled or requires a business email, send an id, both a name and a website, or an explicit \"no organization\": the placeholder id 0014100001NrJWnAAN or the name \"Individual - No Account\". Do not send the placeholder id with another organization's name: that name is kept and the choice is not recorded. When a member is written, a newly submitted placeholder id is not stored; the name records the choice. Invites and applications keep the placeholder id. On those committees a member appointed by Membership Entitlement must have a real organization.")
 		OrganizationIDAttribute()
 		OrganizationNameAttribute()
 		OrganizationWebsiteAttribute()

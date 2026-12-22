@@ -369,9 +369,10 @@ type AcceptInviteOptionalBody struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -484,9 +485,10 @@ type CommitteeApplicationWithReadonlyAttributes struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -806,9 +808,10 @@ type CommitteeInviteWithReadonlyAttributes struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -925,9 +928,10 @@ type CommitteeMemberBulkCreateRow struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1008,9 +1012,10 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1214,9 +1219,10 @@ type CreateCommitteeMemberPayload struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1397,9 +1403,10 @@ type CreateInvitePayload struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1873,9 +1880,10 @@ type JoinCommitteeOptionalBody struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -2146,9 +2154,10 @@ type SubmitApplicationPayload struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -2419,9 +2428,10 @@ type UpdateCommitteeMemberPayload struct {
 	// website, or an explicit "no organization": the placeholder id
 	// 0014100001NrJWnAAN or the name "Individual - No Account". Do not send the
 	// placeholder id with another organization's name: that name is kept and the
-	// choice is not recorded. A newly submitted placeholder id is not stored; the
-	// name records the choice. On those committees a member appointed by
-	// Membership Entitlement must have a real organization.
+	// choice is not recorded. When a member is written, a newly submitted
+	// placeholder id is not stored; the name records the choice. Invites and
+	// applications keep the placeholder id. On those committees a member appointed
+	// by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
