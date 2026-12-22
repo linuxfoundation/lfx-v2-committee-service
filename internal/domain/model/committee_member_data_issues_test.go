@@ -205,6 +205,11 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 		return &c
 	}
 	nonCompliant := dataIssuesMember("", "", "", "")
+	noOrganization := func(appointedBy string) *CommitteeMember {
+		m := dataIssuesMember("", NoOrganizationName, "", "Voting Rep")
+		m.AppointedBy = appointedBy
+		return m
+	}
 
 	tests := []struct {
 		name      string
@@ -271,6 +276,19 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 			committee: dataIssuesCommittee(true, false),
 			incoming:  dataIssuesMember("001B000000IqhSLIAZ", "", "", "None"),
 			existing:  nonCompliant,
+		},
+		{
+			name:      "becoming a membership seat runs the organization rule",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  noOrganization("Membership Entitlement"),
+			existing:  noOrganization("Community"),
+			wantErr:   "an organization is required for a member appointed by Membership Entitlement",
+		},
+		{
+			name:      "unrelated edit on a membership seat without organization succeeds",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  withJobTitle(noOrganization("Membership Entitlement"), "Engineer"),
+			existing:  noOrganization("Membership Entitlement"),
 		},
 		{
 			name:      "email is still required when the settings rules are skipped",

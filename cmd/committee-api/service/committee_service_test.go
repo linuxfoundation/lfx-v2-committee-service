@@ -4690,6 +4690,13 @@ func TestEnrichMemberOrganization_AuthServiceMetadata(t *testing.T) {
 	svc.enrichMemberOrganization(ctx, member)
 	assert.Equal(t, "Example Corp", member.Organization.Name)
 	assert.Empty(t, member.Organization.Website)
+
+	t.Run("a profile value of no organization is not an explicit choice", func(t *testing.T) {
+		reader.metadata[principal] = &model.UserMetadata{Organization: " individual - no account "}
+		member := &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{Email: "first.last@example.com"}}
+		svc.enrichMemberOrganization(ctx, member)
+		assert.Equal(t, model.CommitteeMemberOrganization{}, member.Organization)
+	})
 }
 
 type metadataByKeyReader struct {

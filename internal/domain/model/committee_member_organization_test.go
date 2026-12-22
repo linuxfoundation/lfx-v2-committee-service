@@ -92,14 +92,23 @@ func TestCommitteeMember_NoOrganization_MembershipSeat(t *testing.T) {
 	})
 }
 
-func TestCommitteeMember_ValidateUpdate_BecomesMembershipSeat(t *testing.T) {
-	committee := dataIssuesCommittee(true, false)
-	existing := dataIssuesMember("", NoOrganizationName, "", "Voting Rep")
-	existing.AppointedBy = "Community"
-	updated := dataIssuesMember("", NoOrganizationName, "", "Voting Rep")
-	updated.AppointedBy = "Membership Entitlement"
-
-	require.ErrorContains(t, updated.ValidateUpdate(committee, existing), "an organization is required")
-	// An unrelated edit never fails on a seat that already had the problem.
-	require.NoError(t, updated.ValidateUpdate(committee, updated))
+func TestIsMembershipEntitlement(t *testing.T) {
+	cases := []struct {
+		in   string
+		want bool
+	}{
+		{"Membership Entitlement", true},
+		{"membership entitlement", true},        // case-insensitive
+		{"MEMBERSHIP ENTITLEMENT", true},        // case-insensitive
+		{"  Membership Entitlement  ", true},    // surrounding whitespace trimmed
+		{"\tMembership Entitlement\n", true},    // other whitespace trimmed
+		{"", false},                             // empty
+		{"   ", false},                          // whitespace-only
+		{"Community", false},                    // other appointment type
+		{"Membership", false},                   // partial match must not pass
+		{"Membership Entitlement Extra", false}, // superset must not pass
+	}
+	for _, c := range cases {
+		assert.Equalf(t, c.want, IsMembershipEntitlement(c.in), "input=%q", c.in)
+	}
 }

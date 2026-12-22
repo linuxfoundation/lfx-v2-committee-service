@@ -300,27 +300,6 @@ func TestDecodeSeatCursor(t *testing.T) {
 	})
 }
 
-func TestIsMembershipEntitlement(t *testing.T) {
-	cases := []struct {
-		in   string
-		want bool
-	}{
-		{"Membership Entitlement", true},
-		{"membership entitlement", true},        // case-insensitive
-		{"MEMBERSHIP ENTITLEMENT", true},        // case-insensitive
-		{"  Membership Entitlement  ", true},    // surrounding whitespace trimmed
-		{"\tMembership Entitlement\n", true},    // other whitespace trimmed
-		{"", false},                             // empty
-		{"   ", false},                          // whitespace-only
-		{"Community", false},                    // other appointment type
-		{"Membership", false},                   // partial match must not pass
-		{"Membership Entitlement Extra", false}, // superset must not pass
-	}
-	for _, c := range cases {
-		assert.Equalf(t, c.want, isMembershipEntitlement(c.in), "input=%q", c.in)
-	}
-}
-
 func TestReassignOrgCommitteeSeat(t *testing.T) {
 	newHolder := func() *committeeservice.ReassignOrgCommitteeSeatPayload {
 		return &committeeservice.ReassignOrgCommitteeSeatPayload{
@@ -476,7 +455,7 @@ func TestOrgSeatFromMember_DefaultsBlankEnums(t *testing.T) {
 		},
 		{
 			// Surrounding whitespace is trimmed so the wire value matches the enum and agrees with
-			// isMembershipEntitlement, which already ignores it when computing editability.
+			// model.IsMembershipEntitlement, which already ignores it when computing editability.
 			name: "padded enum values are trimmed and the seat is editable",
 			role: " Director ", voting: "\tVoting Rep\n", appointedBy: " Membership Entitlement ",
 			wantRole: "Director", wantVoting: "Voting Rep", wantAppt: "Membership Entitlement", wantEditable: true,

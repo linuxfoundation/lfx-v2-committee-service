@@ -105,7 +105,7 @@ accepted ──re-invite──▶ pending  (only when the member is no longer in
 **Accepting an invite** (`POST .../accept`):
 
 - Only the invitee can accept their own invite. The caller's email is resolved via the two-phase identity resolution described in [Identity Resolution](#identity-resolution): auth-service primary email (primary path) or the Heimdall JWT `email` claim (fallback for new accounts not yet propagated).
-- Optional body field `organization` replaces the stored invite organization when the payload includes an `id`; otherwise the invite record organization is used as-is (no field-level merging).
+- Optional body field `organization` replaces the stored invite organization as a whole when the payload includes any of `id`, `name` or `website`, so an explicit "no organization" sent by name alone is honored; otherwise the invite record organization is used as-is (no field-level merging).
 - Allowed from: `pending`, `declined`.
 - Blocked from: `revoked` (invite was withdrawn) — returns `409 Conflict`.
 - **Blocked when expired:** a `pending`/`declined` invite whose stored non-zero `expires_at` has passed is rejected with `409 Conflict` ("invite has expired"), keeping in-app acceptance consistent with the email link, whose token shares the same TTL and is already dead. `expires_at` is `created_at + 30 days` for a fresh invite, but a reinstated invite gets a fresh `now + 30 days` window (its original `created_at` is preserved), so the check reads the stored value rather than deriving it. Legacy records with a zero `expires_at` are never treated as expired. The check runs after the `accepted`-status short-circuit, so an already-accepted invite still returns its member idempotently regardless of expiry.
@@ -201,7 +201,7 @@ When `join_mode: open`, any authenticated user can join without an invite or app
 
 - User calls `POST /committees/{uid}/join`.
 - Optional body field `organization` (`id`, `name`, `website`) stores the caller's confirmed organization on the new member record when provided. This is the organization the user entered in the join dialog. Committees with `enable_voting` or `business_email_required` reject the join with `400 Bad Request` when no usable organization is supplied (an organization `id`, both `name` and `website`, or an explicit "no organization": the name `Individual - No Account` or the placeholder id, as defined in [Data Issues](indexer-contract.md#data-issues)) — the same gate applied to invites and applications.
-- When the body is omitted or carries no organization, the member's organization is populated only by the normal `enrichMemberOrganization` fallback (profile metadata, `name` only); non-gated committees join successfully as before.
+- When the body is omitted or carries no organization, the member's organization is populated only by the normal `enrichMemberOrganization` fallback (profile metadata, `name` only; a profile organization of `Individual - No Account` is ignored, because it is not an explicit choice for this committee); non-gated committees join successfully as before.
 - A committee member is created immediately with `status: Active`.
 
 ---

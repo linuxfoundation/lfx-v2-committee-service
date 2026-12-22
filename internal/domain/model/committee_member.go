@@ -25,8 +25,15 @@ import (
 const votingStatusNone = "None"
 
 // appointedByMembershipEntitlement is the appointed_by value of a seat an
-// organization holds through its membership (see hasMembershipSeat).
+// organization holds through its membership (see IsMembershipEntitlement).
 const appointedByMembershipEntitlement = "Membership Entitlement"
+
+// IsMembershipEntitlement reports whether an appointed_by value marks a seat that comes from an
+// organization's membership. Case and surrounding whitespace are ignored. Validation, org seat
+// reassignment and the CLI board-seats report share it so they cannot disagree.
+func IsMembershipEntitlement(appointedBy string) bool {
+	return strings.EqualFold(strings.TrimSpace(appointedBy), appointedByMembershipEntitlement)
+}
 
 // Data issue codes report stored member data that does not meet the
 // committee's current requirements or references an organization that is
@@ -475,7 +482,7 @@ func (cm *CommitteeMember) ValidateUpdateWithOptions(committee *Committee, exist
 		if votingStatusMissing(existingStatus) {
 			existingStatus = votingStatusNone
 		}
-		becameMembershipSeat := cm != nil && cm.hasMembershipSeat() && !existing.hasMembershipSeat()
+		becameMembershipSeat := cm != nil && IsMembershipEntitlement(cm.AppointedBy) && !IsMembershipEntitlement(existing.AppointedBy)
 		if !cm.OrganizationChanged(existing) && !cm.VotingChanged(existing) && !becameMembershipSeat {
 			skipSettingsRules = true
 		}
@@ -560,12 +567,6 @@ func (cm *CommitteeMember) validateVotingStatus(committee *Committee, existingSt
 	return nil
 }
 
-// hasMembershipSeat reports whether the member's seat comes from an organization's membership.
-// Such a seat belongs to the organization, so its holder cannot be recorded as having none.
-func (cm *CommitteeMember) hasMembershipSeat() bool {
-	return strings.EqualFold(strings.TrimSpace(cm.AppointedBy), appointedByMembershipEntitlement)
-}
-
 // checkOrganizationRequirement returns a validation error when the committee requires an
 // organization (business_email_required or voting enabled) and the member does not have one.
 // The member meets it with an organization id, with both an organization name and website, or
@@ -578,7 +579,7 @@ func (cm *CommitteeMember) checkOrganizationRequirement(committee *Committee) er
 	}
 
 	if cm.Organization.IsNone() {
-		if cm.hasMembershipSeat() {
+		if IsMembershipEntitlement(cm.AppointedBy) {
 			return errs.NewValidation("an organization is required for a member appointed by Membership Entitlement")
 		}
 		return nil
