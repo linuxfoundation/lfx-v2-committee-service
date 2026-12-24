@@ -41,6 +41,15 @@ const (
 	DataIssueVotingStatusMissing = "voting_status_missing"
 )
 
+// individualNoAccountOrgName is the sentinel organization name assigned to a committee
+// member who genuinely has no organization (self/individual/independent), so voting- and
+// business-email-required committees still have a resolvable organization value for every
+// member without forcing a real, but nonexistent, affiliation. Mirrors the "Individual - No
+// Account" convention used to align v1 data in lfx-self-serve-ops#2044. Such a member still
+// has no usable organization information (see hasOrganizationInfo), so they continue to be
+// reported via DataIssueOrganizationMissing for audit visibility even though the write succeeds.
+const individualNoAccountOrgName = "Individual - No Account"
+
 // CommitteeMember represents the complete committee member business entity
 type CommitteeMember struct {
 	CommitteeMemberBase
@@ -551,14 +560,26 @@ func (cm *CommitteeMember) hasOrganizationInfo() bool {
 // validateOrganizationFields validates that organization information is provided when required.
 // When business_email_required or voting is enabled on the committee, the member must supply
 // either an organization ID or both an organization name and domain (website); see hasOrganizationInfo.
+//
+// A member who supplies no organization information at all is a true individual (self/
+// independent), not an incomplete submission -- legacy v1 always allowed this, so a member with
+// a completely empty Organization is assigned the individualNoAccountOrgName sentinel here rather
+// than rejected. A member who supplies partial or malformed organization info (e.g. a name with
+// no domain, or whitespace-only values) still fails validation: that is not a deliberate "no
+// organization" signal.
 func (cm *CommitteeMember) validateOrganizationFields(committee *Committee) error {
 	if !committeeRequiresOrganization(committee) {
 		return nil
 	}
 
-	if !cm.hasOrganizationInfo() {
-		return errs.NewValidation("organization id or organization name and domain are required when business email is required or voting is enabled")
+	if cm.hasOrganizationInfo() {
+		return nil
 	}
 
-	return nil
+	if cm.Organization.ID == "" && cm.Organization.Name == "" && cm.Organization.Website == "" {
+		cm.Organization.Name = individualNoAccountOrgName
+		return nil
+	}
+
+	return errs.NewValidation("organization id or organization name and domain are required when business email is required or voting is enabled")
 }

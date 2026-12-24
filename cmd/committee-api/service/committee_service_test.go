@@ -3609,21 +3609,31 @@ func TestJoinCommittee_Organization(t *testing.T) {
 		assert.Empty(t, member.Organization.ID)
 	})
 
-	t.Run("no body on voting-enabled committee still rejected", func(t *testing.T) {
+	t.Run("no body on voting-enabled committee defaults to individual sentinel org", func(t *testing.T) {
 		svc, mockOrch, repo := setupServiceTestWithRepo()
 		svc.userReader = mockReaderForPrincipalEmail("first-last", "first.last@example.com")
 
 		repo.SetJoinMode("committee-1", "open")
 		mockOrch.createMemberValidator = domainMemberValidator(t, repo)
+		mockOrch.createMember = &model.CommitteeMember{
+			CommitteeMemberBase: model.CommitteeMemberBase{
+				UID:          "new-member-uid",
+				CommitteeUID: "committee-1",
+				Email:        "first.last@example.com",
+				Status:       "Active",
+			},
+		}
 
 		result, err := svc.JoinCommittee(testCtx("first-last"), &committeeservice.JoinCommitteePayload{
 			UID: "committee-1",
 		})
-		require.Error(t, err)
-		assert.Nil(t, result)
-		var badReq *committeeservice.BadRequestError
-		assert.ErrorAs(t, err, &badReq, "expected a 400 bad-request error")
-		assert.Contains(t, badReq.Message, "organization id or organization name and domain")
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Len(t, mockOrch.createMemberCalls, 1)
+		member := mockOrch.createMemberCalls[0]
+		assert.Equal(t, "Individual - No Account", member.Organization.Name)
+		assert.Empty(t, member.Organization.ID)
+		assert.Empty(t, member.Organization.Website)
 	})
 
 	t.Run("no body on non-gated open committee succeeds", func(t *testing.T) {

@@ -230,11 +230,10 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 			wantErr:   noneError,
 		},
 		{
-			name:      "changing the voting status also runs the organization rule",
+			name:      "changing the voting status runs the organization rule, which defaults a completely empty organization to the individual sentinel",
 			committee: dataIssuesCommittee(true, false),
 			incoming:  dataIssuesMember("", "", "", "Voting Rep"),
 			existing:  dataIssuesMember("", "", "", "Observer"),
-			wantErr:   orgRequiredError,
 		},
 		{
 			name:      "internal writes skip the rules even when the fields change",
@@ -299,8 +298,9 @@ func TestCommitteeMember_ValidateCreateWithExistingStatus(t *testing.T) {
 		"a reassignment carrying None over from the replaced seat is exempt, as an update would be")
 
 	noOrg := dataIssuesMember("", "", "", "Voting Rep")
-	assert.Error(t, noOrg.ValidateCreateWithExistingStatus(committee, "None"),
-		"the organization rule still applies to a reassignment")
+	assert.NoError(t, noOrg.ValidateCreateWithExistingStatus(committee, "None"),
+		"a completely empty organization on a reassignment defaults to the individual sentinel, as it would on any other write")
+	assert.Equal(t, individualNoAccountOrgName, noOrg.Organization.Name)
 }
 
 func TestCommitteeMember_Tags_DataIssues(t *testing.T) {
