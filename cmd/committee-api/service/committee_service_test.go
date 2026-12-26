@@ -2381,6 +2381,59 @@ func TestAcceptInvite_Organization(t *testing.T) {
 		assert.Empty(t, member.Organization.ID)
 	})
 
+	t.Run("whitespace-only payload organization on voting-enabled committee is rejected, not defaulted", func(t *testing.T) {
+		// Regression test for PR #320 review feedback (Issue B): an accept-invite body that
+		// supplies an organization object whose fields are all whitespace must fail validation,
+		// not be silently trimmed away and defaulted to the individual sentinel or the invite's
+		// own stored organization. Wires the real domain validator (as TestJoinCommittee_Organization
+		// does) against committee-1, which is gated: enable_voting=true and business_email_required=true.
+		svc, mockOrch, repo := setupServiceTestWithRepo()
+		svc.userReader = mockReaderForPrincipalEmail("accept@example.com", "accept@example.com")
+
+		repo.AddCommitteeInvite(&model.CommitteeInvite{
+			UID:          "invite-org-whitespace",
+			CommitteeUID: "committee-1",
+			InviteeEmail: "accept@example.com",
+			Status:       "pending",
+			CreatedAt:    time.Now(),
+		})
+		mockOrch.createMemberValidator = func(member *model.CommitteeMember) error {
+			base, _, err := repo.GetBase(context.Background(), member.CommitteeUID)
+			require.NoError(t, err)
+			return member.Validate(&model.Committee{
+				CommitteeBase:     *base,
+				CommitteeSettings: repo.GetSettingsPtr(member.CommitteeUID),
+			})
+		}
+		mockOrch.createMember = &model.CommitteeMember{
+			CommitteeMemberBase: model.CommitteeMemberBase{
+				UID:          "member-1",
+				CommitteeUID: "committee-1",
+				Email:        "accept@example.com",
+				Status:       "Active",
+			},
+		}
+
+		whitespaceName := "   "
+		result, err := svc.AcceptInvite(testCtx("accept@example.com"), &committeeservice.AcceptInvitePayload{
+			UID:       "committee-1",
+			InviteUID: "invite-org-whitespace",
+			Body: &committeeservice.AcceptInviteOptionalBody{
+				Organization: &struct {
+					ID      *string
+					Name    *string
+					Website *string
+				}{
+					Name: &whitespaceName,
+				},
+			},
+		})
+		require.Error(t, err)
+		assert.Nil(t, result)
+		var validationErr *committeeservice.BadRequestError
+		assert.ErrorAs(t, err, &validationErr, "expected a 400 validation error, not a silent individual-sentinel default")
+	})
+
 	t.Run("falls back to invite organization", func(t *testing.T) {
 		svc, mockOrch, repo := setupServiceTestWithRepo()
 		svc.userReader = mockReaderForPrincipalEmail("accept@example.com", "accept@example.com")
@@ -3607,6 +3660,43 @@ func TestJoinCommittee_Organization(t *testing.T) {
 		assert.Equal(t, "Payload Org", member.Organization.Name)
 		assert.Equal(t, "https://payload.org", member.Organization.Website)
 		assert.Empty(t, member.Organization.ID)
+	})
+
+	t.Run("whitespace-only payload organization on voting-enabled committee is rejected, not defaulted", func(t *testing.T) {
+		// Regression test for PR #320 review feedback (Issue B): a join body that supplies an
+		// organization object whose fields are all whitespace must fail validation, not be
+		// silently trimmed away and defaulted to the individual sentinel.
+		svc, mockOrch, repo := setupServiceTestWithRepo()
+		svc.userReader = mockReaderForPrincipalEmail("first-last", "first.last@example.com")
+
+		repo.SetJoinMode("committee-1", "open")
+		mockOrch.createMemberValidator = domainMemberValidator(t, repo)
+		mockOrch.createMember = &model.CommitteeMember{
+			CommitteeMemberBase: model.CommitteeMemberBase{
+				UID:          "new-member-uid",
+				CommitteeUID: "committee-1",
+				Email:        "first.last@example.com",
+				Status:       "Active",
+			},
+		}
+
+		whitespaceName := "   "
+		result, err := svc.JoinCommittee(testCtx("first-last"), &committeeservice.JoinCommitteePayload{
+			UID: "committee-1",
+			Body: &committeeservice.JoinCommitteeOptionalBody{
+				Organization: &struct {
+					ID      *string
+					Name    *string
+					Website *string
+				}{
+					Name: &whitespaceName,
+				},
+			},
+		})
+		require.Error(t, err)
+		assert.Nil(t, result)
+		var validationErr *committeeservice.BadRequestError
+		assert.ErrorAs(t, err, &validationErr, "expected a 400 validation error, not a silent individual-sentinel default")
 	})
 
 	t.Run("no body on voting-enabled committee defaults to individual sentinel org", func(t *testing.T) {

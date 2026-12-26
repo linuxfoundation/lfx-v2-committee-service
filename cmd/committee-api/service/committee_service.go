@@ -1344,6 +1344,11 @@ func (s *committeeServicesrvc) AcceptInvite(ctx context.Context, p *committeeser
 			Status:       "Active",
 			Organization: memberOrganization,
 		},
+		// Set from the raw request body, before acceptInviteOrganization trims and falls back
+		// to the invite's stored organization, so a body that supplies an organization object
+		// with empty or whitespace-only fields is distinguished from one that omits
+		// organization entirely (leaving the invite's own organization, if any, as the result).
+		OrganizationSupplied: p.Body != nil && p.Body.Organization != nil,
 	}
 	s.enrichMember(ctx, member)
 
@@ -1799,6 +1804,10 @@ func (s *committeeServicesrvc) JoinCommittee(ctx context.Context, p *committeese
 			Status:       "Active",
 			Organization: organizationFromOptionalFields(joinOrgID, joinOrgName, joinOrgWebsite),
 		},
+		// Set from the raw request body, before organizationFromOptionalFields trims the
+		// fields above, so a body that supplies an organization object with empty or
+		// whitespace-only fields is distinguished from one that omits organization entirely.
+		OrganizationSupplied: p.Body != nil && p.Body.Organization != nil,
 	}
 	s.enrichMember(ctx, member)
 	s.enrichMemberOrganization(ctx, member)

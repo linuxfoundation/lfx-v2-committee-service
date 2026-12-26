@@ -63,6 +63,14 @@ type CommitteeMember struct {
 	// asking auth-service again. It is tagged json:"-" and absent from the API payload,
 	// so it is never persisted, published, or supplied by a caller.
 	IdentityLookup *IdentityLookup `json:"-"`
+	// OrganizationSupplied is request-scoped: true when the caller's payload included an
+	// organization object at all, even one whose id/name/website were empty or
+	// whitespace-only. It distinguishes a caller who tried to supply organization data that
+	// was then trimmed/sanitized away to nothing from a caller who omitted organization
+	// entirely, so only the latter is eligible for the individual sentinel in
+	// validateOrganizationFields. It is tagged json:"-" so it is never persisted or
+	// published; set handler-side from the raw request before trimming/sanitizing.
+	OrganizationSupplied bool `json:"-"`
 }
 
 // IdentityLookupStatus classifies the outcome of an email-to-username lookup.
@@ -557,6 +565,17 @@ func (cm *CommitteeMember) hasOrganizationInfo() bool {
 	return strings.TrimSpace(cm.Organization.Name) != "" && strings.TrimSpace(cm.Organization.Website) != ""
 }
 
+// isIndividualNoAccountSentinel reports whether the member's organization is exactly the
+// persisted individual sentinel (see individualNoAccountOrgName): no id, no website, and a name
+// of exactly that sentinel value. A member in this state still fails hasOrganizationInfo (an id,
+// or a name-and-website pair, are still absent), so without this check a later re-validation
+// (e.g. an unrelated field update, or a voting-status change on a reassignment) would hit the
+// all-empty branch below and find Name already non-empty, falling through to the validation
+// error instead of recognizing its own previously-assigned sentinel.
+func (cm *CommitteeMember) isIndividualNoAccountSentinel() bool {
+	return cm.Organization.ID == "" && cm.Organization.Website == "" && cm.Organization.Name == individualNoAccountOrgName
+}
+
 // validateOrganizationFields validates that organization information is provided when required.
 // When business_email_required or voting is enabled on the committee, the member must supply
 // either an organization ID or both an organization name and domain (website); see hasOrganizationInfo.
@@ -564,11 +583,19 @@ func (cm *CommitteeMember) hasOrganizationInfo() bool {
 // A member who supplies no organization information at all is a true individual (self/
 // independent), not an incomplete submission -- legacy v1 always allowed this, so a member with
 // a completely empty Organization is assigned the individualNoAccountOrgName sentinel here rather
-// than rejected. A member who supplies partial or malformed organization info (e.g. a name with
-// no domain, or whitespace-only values) still fails validation: that is not a deliberate "no
+// than rejected, but only when OrganizationSupplied is false: that field is set handler-side from
+// the raw request, before any trimming or sanitizing, so a caller whose payload included an
+// organization object at all -- even one whose fields were then trimmed or sanitized away to
+// nothing -- still fails validation instead of being silently defaulted to the sentinel. A member
+// who supplies partial or malformed organization info (e.g. a name with no domain, or
+// whitespace-only values) likewise still fails validation: neither is a deliberate "no
 // organization" signal.
 func (cm *CommitteeMember) validateOrganizationFields(committee *Committee) error {
 	if !committeeRequiresOrganization(committee) {
+		return nil
+	}
+
+	if cm.isIndividualNoAccountSentinel() {
 		return nil
 	}
 
@@ -577,8 +604,10 @@ func (cm *CommitteeMember) validateOrganizationFields(committee *Committee) erro
 	}
 
 	if cm.Organization.ID == "" && cm.Organization.Name == "" && cm.Organization.Website == "" {
-		cm.Organization.Name = individualNoAccountOrgName
-		return nil
+		if !cm.OrganizationSupplied {
+			cm.Organization.Name = individualNoAccountOrgName
+			return nil
+		}
 	}
 
 	return errs.NewValidation("organization id or organization name and domain are required when business email is required or voting is enabled")
