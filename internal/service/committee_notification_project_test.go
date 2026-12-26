@@ -164,3 +164,48 @@ func TestGroupRoleEmailsNameTheProject(t *testing.T) {
 		})
 	}
 }
+
+// hangingProjectReader never answers, like an unresponsive project service.
+type hangingProjectReader struct{ port.ProjectReader }
+
+func (hangingProjectReader) Name(ctx context.Context, _ string) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// deadlineCommitteeReader refuses reads on an expired context, as the KV store does.
+type deadlineCommitteeReader struct{ CommitteeReader }
+
+func (r deadlineCommitteeReader) GetBase(ctx context.Context, uid string) (*model.CommitteeBase, uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	return r.CommitteeReader.GetBase(ctx, uid)
+}
+
+// A timed-out project lookup must leave time to read the stored name, even on
+// the member-invite path where every lookup shares one budget.
+func TestMemberInviteUsesStoredProjectNameWhenLookupHangs(t *testing.T) {
+	repo := mock.NewMockRepository()
+	repo.AddCommittee(&model.Committee{
+		CommitteeBase: model.CommitteeBase{
+			UID:         projectCommitteeUID,
+			ProjectName: "Stored Project",
+			Name:        "Formation Group",
+		},
+	})
+	reader := deadlineCommitteeReader{NewCommitteeReaderOrchestrator(
+		WithCommitteeReader(mock.NewMockCommitteeReaderWriter(repo)))}
+	invites := &mockInviteSender{}
+	h := NewCommitteeNotificationHandler(reader, nil, nil, nil, invites, nil, nil,
+		"https://app.dev.lfx.dev", hangingProjectReader{})
+
+	msg := newMockTransportMessenger(constants.CommitteeMemberCreatedSubject,
+		buildMemberCreatedPayload(t, projectTestMember("", "hanging")))
+	_, err := h.HandleCommitteeMemberCreated(context.Background(), msg)
+	require.NoError(t, err)
+
+	require.Len(t, invites.calls, 1)
+	require.NotNil(t, invites.calls[0].Resource)
+	assert.Equal(t, "Formation Group in Stored Project", invites.calls[0].Resource.Name)
+}

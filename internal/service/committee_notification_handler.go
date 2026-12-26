@@ -28,6 +28,10 @@ import (
 
 const committeeNotificationTimeout = 5 * time.Second
 
+// projectNameLookupTimeout is shorter than committeeNotificationTimeout so a
+// project service that does not answer leaves time to read the stored name.
+const projectNameLookupTimeout = 2 * time.Second
+
 type committeeNotificationHandler struct {
 	committeeReader             CommitteeReader
 	committeeWriterOrchestrator CommitteeWriter
@@ -113,7 +117,7 @@ func (h *committeeNotificationHandler) groupProjectName(ctx context.Context, com
 		}
 	}
 
-	lookupCtx, cancel := context.WithTimeout(ctx, committeeNotificationTimeout)
+	lookupCtx, cancel := context.WithTimeout(ctx, projectNameLookupTimeout)
 	defer cancel()
 	if name := ResolveProjectName(lookupCtx, h.projectReader, projectUID, ""); name != "" {
 		return name
