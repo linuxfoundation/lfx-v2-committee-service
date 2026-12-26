@@ -44,8 +44,9 @@ func GroupInviteName(groupName, projectName string) (name, resourceType string) 
 		name = strings.TrimSpace(project + " " + name)
 	}
 	if name == "" {
-		// Nothing but "Group" to show: adding the type would double it.
-		return strings.TrimSpace(groupName), ""
+		// A group named just "Group" with no known project: printing its name
+		// before the type would read "Group group".
+		name = "new"
 	}
 	return name, "group"
 }

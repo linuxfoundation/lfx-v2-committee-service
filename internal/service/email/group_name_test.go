@@ -38,7 +38,7 @@ func TestGroupInviteName(t *testing.T) {
 		{"project only inside a word", "Maintainers", "AI", "AI Maintainers", "group"},
 		{"no project", "Working Group", "", "Working", "group"},
 		{"named Group, with project", "Group", "Example Project", "Example Project", "group"},
-		{"named Group, no project", "Group", "", "Group", ""},
+		{"named Group, no project", "Group", "", "new", "group"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

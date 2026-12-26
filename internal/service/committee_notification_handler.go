@@ -129,7 +129,7 @@ func (h *committeeNotificationHandler) groupProjectName(ctx context.Context, com
 	if base == nil {
 		return ""
 	}
-	return base.ProjectName
+	return strings.TrimSpace(base.ProjectName)
 }
 
 // HandleCommitteeMemberCreated handles committee_member.created events and notifies

@@ -210,3 +210,17 @@ func TestMemberInviteUsesStoredProjectNameWhenLookupHangs(t *testing.T) {
 	require.NotNil(t, invites.calls[0].Resource)
 	assert.Equal(t, "Stored Project Formation", invites.calls[0].Resource.Name)
 }
+
+// A blank stored name is no name: the bodies must not render an empty "in".
+func TestGroupRoleEmailIgnoresBlankStoredProjectName(t *testing.T) {
+	h, emails, _ := newProjectNotificationHandler("", "   ")
+
+	msg := newMockTransportMessenger(constants.CommitteeMemberCreatedSubject,
+		buildMemberCreatedPayload(t, projectTestMember("first-last", "")))
+	_, err := h.HandleCommitteeMemberCreated(context.Background(), msg)
+	require.NoError(t, err)
+
+	require.Len(t, emails.calls, 1)
+	assert.Contains(t, emails.calls[0].Text, "on the Formation Group in LFX Self-Serve.")
+	assert.Contains(t, emails.calls[0].HTML, "<strong>Formation Group</strong> in LFX Self-Serve.")
+}
