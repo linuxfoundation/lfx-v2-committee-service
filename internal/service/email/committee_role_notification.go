@@ -107,8 +107,9 @@ func RenderCommitteeRoleNotification(data CommitteeRoleNotificationData) (subjec
 	if len(data.CapabilityGroups) == 0 {
 		data.CapabilityGroups = capabilityGroupsForRoles([]string{data.Role})
 	}
-	data.GroupName = GroupDisplayName(data.CommitteeName)
+	data.GroupName = GroupDisplayName(data.CommitteeName, data.ProjectName)
 	subject = sanitizeHeader(data.InviterName) + " added you as a " + sanitizeHeader(data.Role) + " on the " + sanitizeHeader(GroupLabel(data.CommitteeName, data.ProjectName))
+	data.ProjectName = projectQualifier(data.CommitteeName, data.ProjectName)
 
 	var htmlBuf bytes.Buffer
 	if err = committeeRoleHTMLTemplate.Execute(&htmlBuf, data); err != nil {
@@ -150,8 +151,9 @@ func RenderCommitteeRoleUpdated(data CommitteeRoleUpdatedData) (subject, html, t
 		data.NewCapabilityGroups = capabilityGroupsForRoles(CommitteeRolesForDisplay(data.NewRoles))
 	}
 
-	data.GroupName = GroupDisplayName(data.CommitteeName)
+	data.GroupName = GroupDisplayName(data.CommitteeName, data.ProjectName)
 	subject = sanitizeHeader(data.InviterName) + " updated your role on the " + sanitizeHeader(GroupLabel(data.CommitteeName, data.ProjectName))
+	data.ProjectName = projectQualifier(data.CommitteeName, data.ProjectName)
 
 	var htmlBuf bytes.Buffer
 	if err = committeeRoleUpdatedHTMLTemplate.Execute(&htmlBuf, data); err != nil {
@@ -185,8 +187,9 @@ type CommitteeRoleRemovedData struct {
 func RenderCommitteeRoleRemoved(data CommitteeRoleRemovedData) (subject, html, text string, err error) {
 	data.OldJoinedRoles = JoinCommitteeRoles(CommitteeRolesForDisplay(data.OldRoles))
 
-	data.GroupName = GroupDisplayName(data.CommitteeName)
+	data.GroupName = GroupDisplayName(data.CommitteeName, data.ProjectName)
 	subject = sanitizeHeader(data.InviterName) + " removed you from the " + sanitizeHeader(GroupLabel(data.CommitteeName, data.ProjectName))
+	data.ProjectName = projectQualifier(data.CommitteeName, data.ProjectName)
 
 	var htmlBuf bytes.Buffer
 	if err = committeeRoleRemovedHTMLTemplate.Execute(&htmlBuf, data); err != nil {
