@@ -32,6 +32,14 @@ type CommitteeApplication struct {
 	// relying solely on profile metadata enrichment (which only provides a name,
 	// not the id/website required for org-gated committees).
 	Organization *CommitteeMemberOrganization `json:"organization,omitempty"`
+	// OrganizationSupplied records whether the submission payload included an organization
+	// object at all, before trimming or sanitizing (e.g. SFID normalization) could reduce it
+	// to nil. ApproveApplication copies this onto the created member's OrganizationSupplied
+	// field, so an application whose organization was supplied but cleared by sanitization
+	// still fails validateOrganizationFields on an org-gated committee instead of silently
+	// receiving the individual sentinel. Zero value (false) for applications submitted before
+	// this field existed, matching their pre-existing sentinel-eligible behavior.
+	OrganizationSupplied bool `json:"organization_supplied,omitempty"`
 }
 
 // BuildIndexKey generates a SHA-256 hash for use as a NATS KV key.
