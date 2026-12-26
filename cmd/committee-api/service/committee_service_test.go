@@ -1369,8 +1369,8 @@ func TestCreateInvite(t *testing.T) {
 				assert.Equal(t, tt.payload.InviteeEmail, call.Recipient.Email)
 				require.NotNil(t, call.Resource)
 				assert.Equal(t, tt.payload.UID, call.Resource.UID)
-				assert.Equal(t, "Technical Advisory Committee group", call.Resource.Name)
-				assert.Empty(t, call.Resource.Type)
+				assert.Equal(t, "Technical Advisory Committee", call.Resource.Name)
+				assert.Equal(t, "group", call.Resource.Type)
 				assert.Equal(t, "https://app.test.lfx.dev/project/groups/"+tt.payload.UID, call.ReturnURL)
 				assert.Equal(t, *result.UID, call.CustomClaims["committee_invite_uid"], "CustomClaims must carry the persisted invite UID so the BFF can accept unambiguously")
 				assert.Equal(t, "true", call.CustomClaims["organization_required"], "CustomClaims must carry organization_required so the BFF can prompt for org without an email fetch")
@@ -1391,8 +1391,8 @@ func TestCreateInvite_NamesTheProject(t *testing.T) {
 	for _, tt := range []struct {
 		name, live, want string
 	}{
-		{"live project name", "Example Project", "Formation Group in Example Project"},
-		{"lookup fails, stored name used", "", "Formation Group in Stored Project"},
+		{"live project name", "Example Project", "Example Project Formation"},
+		{"lookup fails, stored name used", "", "Stored Project Formation"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, _, repo := setupServiceTestWithRepo()
@@ -1422,7 +1422,7 @@ func TestCreateInvite_NamesTheProject(t *testing.T) {
 			require.Len(t, sender.calls, 1)
 			require.NotNil(t, sender.calls[0].Resource)
 			assert.Equal(t, tt.want, sender.calls[0].Resource.Name)
-			assert.Empty(t, sender.calls[0].Resource.Type)
+			assert.Equal(t, "group", sender.calls[0].Resource.Type)
 		})
 	}
 }

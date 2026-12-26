@@ -91,9 +91,9 @@ func TestGroupInvitesNameTheProject(t *testing.T) {
 	names := []struct {
 		name, live, stored, want string
 	}{
-		{"live project name", "Example Project", "Old Name", "Formation Group in Example Project"},
-		{"lookup fails, stored name used", "", "Stored Project", "Formation Group in Stored Project"},
-		{"no project name known", "", "", "Formation Group"},
+		{"live project name", "Example Project", "Old Name", "Example Project Formation"},
+		{"lookup fails, stored name used", "", "Stored Project", "Stored Project Formation"},
+		{"no project name known", "", "", "Formation"},
 	}
 
 	for path, run := range paths {
@@ -105,8 +105,9 @@ func TestGroupInvitesNameTheProject(t *testing.T) {
 				require.Len(t, invites.calls, 1)
 				require.NotNil(t, invites.calls[0].Resource)
 				assert.Equal(t, n.want, invites.calls[0].Resource.Name)
-				// invite-service prints Type after Name, so it must be empty.
-				assert.Empty(t, invites.calls[0].Resource.Type)
+				// invite-service prints Type after Name, and other services filter
+				// accept events on it, so it stays "group".
+				assert.Equal(t, "group", invites.calls[0].Resource.Type)
 			})
 		}
 	}
@@ -207,5 +208,5 @@ func TestMemberInviteUsesStoredProjectNameWhenLookupHangs(t *testing.T) {
 
 	require.Len(t, invites.calls, 1)
 	require.NotNil(t, invites.calls[0].Resource)
-	assert.Equal(t, "Formation Group in Stored Project", invites.calls[0].Resource.Name)
+	assert.Equal(t, "Stored Project Formation", invites.calls[0].Resource.Name)
 }

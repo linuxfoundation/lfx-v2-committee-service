@@ -27,3 +27,24 @@ func TestGroupLabel(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupInviteName(t *testing.T) {
+	tests := []struct {
+		name, group, project, wantName, wantType string
+	}{
+		{"plain name", "TSC", "Example Project", "Example Project TSC", "group"},
+		{"trailing Group gives way to the type", "Formation Group", "Example Project", "Example Project Formation", "group"},
+		{"name already has the project", "Example Project Formation Group", "example project", "Example Project Formation", "group"},
+		{"project only inside a word", "Maintainers", "AI", "AI Maintainers", "group"},
+		{"no project", "Working Group", "", "Working", "group"},
+		{"named Group, with project", "Group", "Example Project", "Example Project", "group"},
+		{"named Group, no project", "Group", "", "Group", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			name, resourceType := GroupInviteName(tt.group, tt.project)
+			assert.Equal(t, tt.wantName, name)
+			assert.Equal(t, tt.wantType, resourceType)
+		})
+	}
+}

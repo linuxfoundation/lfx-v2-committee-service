@@ -26,3 +26,26 @@ func GroupLabel(name, projectName string) string {
 	}
 	return label
 }
+
+// GroupInviteName returns the resource name and type for a group invite.
+// invite-service prints "<name> <type>", and other services filter accept events
+// on the type, so the type stays "group" and the name is written to precede it:
+// the project goes first (unless the name already has it) and a trailing "Group"
+// is left to the type.
+func GroupInviteName(groupName, projectName string) (name, resourceType string) {
+	words := strings.Fields(groupName)
+	if n := len(words); n > 0 && strings.EqualFold(words[n-1], "group") {
+		words = words[:n-1]
+	}
+	name = strings.Join(words, " ")
+
+	project := strings.TrimSpace(projectName)
+	if project != "" && !strings.Contains(" "+strings.ToLower(name)+" ", " "+strings.ToLower(project)+" ") {
+		name = strings.TrimSpace(project + " " + name)
+	}
+	if name == "" {
+		// Nothing but "Group" to show: adding the type would double it.
+		return strings.TrimSpace(groupName), ""
+	}
+	return name, "group"
+}

@@ -1583,13 +1583,14 @@ func (h *committeeNotificationHandler) collectCommitteeWriters(ctx context.Conte
 	return writers
 }
 
-// GroupInviteResource builds the invite resource for a group. invite-service
-// prints "<name> <type>" in the subject and body, so the name carries the group
-// and project wording and the type is left empty.
+// GroupInviteResource builds the invite resource for a group, naming the project
+// in the resource name (see emailsvc.GroupInviteName).
 func GroupInviteResource(committeeUID, committeeName, projectName string) *inviteapi.Resource {
+	name, resourceType := emailsvc.GroupInviteName(committeeName, projectName)
 	return &inviteapi.Resource{
 		UID:  committeeUID,
-		Name: emailsvc.GroupLabel(committeeName, projectName),
+		Name: name,
+		Type: resourceType,
 	}
 }
 
