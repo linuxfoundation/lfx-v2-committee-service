@@ -1369,7 +1369,7 @@ func TestCreateInvite(t *testing.T) {
 				assert.Equal(t, tt.payload.InviteeEmail, call.Recipient.Email)
 				require.NotNil(t, call.Resource)
 				assert.Equal(t, tt.payload.UID, call.Resource.UID)
-				assert.Equal(t, "Technical Advisory Committee", call.Resource.Name)
+				assert.Equal(t, "Technical Advisory", call.Resource.Name)
 				assert.Equal(t, "group", call.Resource.Type)
 				assert.Equal(t, "https://app.test.lfx.dev/project/groups/"+tt.payload.UID, call.ReturnURL)
 				assert.Equal(t, *result.UID, call.CustomClaims["committee_invite_uid"], "CustomClaims must carry the persisted invite UID so the BFF can accept unambiguously")
@@ -1382,6 +1382,47 @@ func TestCreateInvite(t *testing.T) {
 				assert.Contains(t, call.CustomClaims, "organization_website", "organization_website key must be present even when empty")
 				assert.Equal(t, "", call.CustomClaims["organization_website"], "CustomClaims organization_website must be empty when no org is pre-filled")
 			}
+		})
+	}
+}
+
+// The invite email must say which project the group belongs to.
+func TestCreateInvite_NamesTheProject(t *testing.T) {
+	for _, tt := range []struct {
+		name, live, want string
+	}{
+		{"live project name", "Example Project", "Example Project Formation"},
+		{"lookup fails, stored name used", "", "Stored Project Formation"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _, repo := setupServiceTestWithRepo()
+			svc.projectReader = mock.NewMockProjectRetriever(repo)
+			// The mock repository is shared, so each case needs its own UIDs.
+			committeeUID := "committee-formation-" + tt.name
+			projectUID := "project-formation-" + tt.name
+			repo.AddCommittee(&model.Committee{
+				CommitteeBase: model.CommitteeBase{
+					UID:         committeeUID,
+					ProjectUID:  projectUID,
+					ProjectName: "Stored Project",
+					Name:        "Formation Group",
+				},
+			})
+			if tt.live != "" {
+				repo.AddProjectName(projectUID, tt.live)
+			}
+
+			_, err := svc.CreateInvite(context.Background(), &committeeservice.CreateInvitePayload{
+				UID:          committeeUID,
+				InviteeEmail: "first.last@example.com",
+			})
+			require.NoError(t, err)
+
+			sender := svc.inviteSender.(*mockInviteSender)
+			require.Len(t, sender.calls, 1)
+			require.NotNil(t, sender.calls[0].Resource)
+			assert.Equal(t, tt.want, sender.calls[0].Resource.Name)
+			assert.Equal(t, "group", sender.calls[0].Resource.Type)
 		})
 	}
 }

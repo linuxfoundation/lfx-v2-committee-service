@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="LFX Self-Serve committee role update notification">
     <meta name="keywords" content="LFX, committee, role, notification">
-    <title>Your role on {{.CommitteeName}} has been updated</title>
+    <title>Your role on the {{.GroupName}}{{if .ProjectName}} in {{.ProjectName}}{{end}} has been updated</title>
     <style>
         body { margin: 0; padding: 0; background-color: #ffffff; font-family: Inter, Arial, sans-serif; color: #111827; }
         .wrapper { max-width: 600px; margin: 0 auto; padding: 32px 40px; }
@@ -41,7 +41,7 @@
 
     <p class="greeting">Hi{{if .RecipientName}} {{.RecipientName}}{{end}},</p>
 
-    <p>{{.InviterName}} has updated your role on the <strong>{{.CommitteeName}}</strong> committee in LFX Self-Serve.</p>
+    <p>{{.InviterName}} has updated your role on the <strong>{{.GroupName}}</strong>{{if .ProjectName}} in <strong>{{.ProjectName}}</strong>{{end}} in LFX Self-Serve.</p>
 
     <table class="role-table">
         <tr><td class="role-label">Previous role:</td><td>{{.OldJoinedRoles}}</td></tr>
