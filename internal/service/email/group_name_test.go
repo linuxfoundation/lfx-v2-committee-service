@@ -20,6 +20,10 @@ func TestGroupLabel(t *testing.T) {
 		{"group only inside a word", "Workgroup", "", "Workgroup group"},
 		{"Group not last", "Group Leads", "", "Group Leads group"},
 		{"no project", "TSC", "  ", "TSC group"},
+		{"trailing Committee is dropped", "TSC Committee", "Example Project", "TSC group in Example Project"},
+		{"trailing committee in lower case", "Security committee", "", "Security group"},
+		{"Committee not last", "Committee Leads", "", "Committee Leads group"},
+		{"named Committee", "Committee", "", "group"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -39,6 +43,11 @@ func TestGroupInviteName(t *testing.T) {
 		{"no project", "Working Group", "", "Working", "group"},
 		{"named Group, with project", "Group", "Example Project", "Example Project", "group"},
 		{"named Group, no project", "Group", "", "new", "group"},
+		{"trailing Committee gives way to the type", "TSC Committee", "Example Project", "Example Project TSC", "group"},
+		{"named Committee, no project", "Committee", "", "new", "group"},
+		{"project ends in Group", "Formation", "Example Group", "Example Group Formation", "group"},
+		{"project ends in Group, group named Group", "Group", "Example Group", "Example", "group"},
+		{"name already has a project ending in Group", "Formation Example Group", "Example Group", "Formation Example", "group"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

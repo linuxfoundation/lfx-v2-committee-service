@@ -1369,7 +1369,7 @@ func TestCreateInvite(t *testing.T) {
 				assert.Equal(t, tt.payload.InviteeEmail, call.Recipient.Email)
 				require.NotNil(t, call.Resource)
 				assert.Equal(t, tt.payload.UID, call.Resource.UID)
-				assert.Equal(t, "Technical Advisory Committee", call.Resource.Name)
+				assert.Equal(t, "Technical Advisory", call.Resource.Name)
 				assert.Equal(t, "group", call.Resource.Type)
 				assert.Equal(t, "https://app.test.lfx.dev/project/groups/"+tt.payload.UID, call.ReturnURL)
 				assert.Equal(t, *result.UID, call.CustomClaims["committee_invite_uid"], "CustomClaims must carry the persisted invite UID so the BFF can accept unambiguously")
