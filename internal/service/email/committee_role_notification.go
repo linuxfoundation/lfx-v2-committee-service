@@ -55,6 +55,8 @@ type CapabilityGroup struct {
 type CommitteeRoleNotificationData struct {
 	RecipientName    string
 	CommitteeName    string
+	ProjectName      string // owning project name; optional
+	GroupName        string // computed by RenderCommitteeRoleNotification
 	Role             string
 	CommitteeURL     string
 	InviterName      string
@@ -105,7 +107,8 @@ func RenderCommitteeRoleNotification(data CommitteeRoleNotificationData) (subjec
 	if len(data.CapabilityGroups) == 0 {
 		data.CapabilityGroups = capabilityGroupsForRoles([]string{data.Role})
 	}
-	subject = sanitizeHeader(data.InviterName) + " added you as a " + sanitizeHeader(data.Role) + " on " + sanitizeHeader(data.CommitteeName)
+	data.GroupName = GroupDisplayName(data.CommitteeName)
+	subject = sanitizeHeader(data.InviterName) + " added you as a " + sanitizeHeader(data.Role) + " on the " + sanitizeHeader(GroupLabel(data.CommitteeName, data.ProjectName))
 
 	var htmlBuf bytes.Buffer
 	if err = committeeRoleHTMLTemplate.Execute(&htmlBuf, data); err != nil {
@@ -127,6 +130,8 @@ func RenderCommitteeRoleNotification(data CommitteeRoleNotificationData) (subjec
 type CommitteeRoleUpdatedData struct {
 	RecipientName       string
 	CommitteeName       string
+	ProjectName         string // owning project name; optional
+	GroupName           string // computed by RenderCommitteeRoleUpdated
 	OldRoles            []string
 	NewRoles            []string
 	OldJoinedRoles      string // computed by RenderCommitteeRoleUpdated
@@ -145,7 +150,8 @@ func RenderCommitteeRoleUpdated(data CommitteeRoleUpdatedData) (subject, html, t
 		data.NewCapabilityGroups = capabilityGroupsForRoles(CommitteeRolesForDisplay(data.NewRoles))
 	}
 
-	subject = sanitizeHeader(data.InviterName) + " updated your role on " + sanitizeHeader(data.CommitteeName)
+	data.GroupName = GroupDisplayName(data.CommitteeName)
+	subject = sanitizeHeader(data.InviterName) + " updated your role on the " + sanitizeHeader(GroupLabel(data.CommitteeName, data.ProjectName))
 
 	var htmlBuf bytes.Buffer
 	if err = committeeRoleUpdatedHTMLTemplate.Execute(&htmlBuf, data); err != nil {
@@ -167,6 +173,8 @@ func RenderCommitteeRoleUpdated(data CommitteeRoleUpdatedData) (subject, html, t
 type CommitteeRoleRemovedData struct {
 	RecipientName  string
 	CommitteeName  string
+	ProjectName    string // owning project name; optional
+	GroupName      string // computed by RenderCommitteeRoleRemoved
 	OldRoles       []string
 	OldJoinedRoles string // computed by RenderCommitteeRoleRemoved
 	InviterName    string
@@ -177,7 +185,8 @@ type CommitteeRoleRemovedData struct {
 func RenderCommitteeRoleRemoved(data CommitteeRoleRemovedData) (subject, html, text string, err error) {
 	data.OldJoinedRoles = JoinCommitteeRoles(CommitteeRolesForDisplay(data.OldRoles))
 
-	subject = sanitizeHeader(data.InviterName) + " removed you from " + sanitizeHeader(data.CommitteeName)
+	data.GroupName = GroupDisplayName(data.CommitteeName)
+	subject = sanitizeHeader(data.InviterName) + " removed you from the " + sanitizeHeader(GroupLabel(data.CommitteeName, data.ProjectName))
 
 	var htmlBuf bytes.Buffer
 	if err = committeeRoleRemovedHTMLTemplate.Execute(&htmlBuf, data); err != nil {

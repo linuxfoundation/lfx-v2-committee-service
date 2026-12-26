@@ -49,6 +49,7 @@ type committeeServicesrvc struct {
 	inviteSender                port.InviteSender
 	lfxSelfServeBaseURL         string
 	userReader                  port.UserReader
+	projectReader               port.ProjectReader
 	linkReader                  service.CommitteeLinkDataReader
 	linkWriter                  service.CommitteeLinkDataWriter
 	docReader                   service.CommitteeDocumentDataReader
@@ -1161,7 +1162,12 @@ func (s *committeeServicesrvc) dispatchInviteEmail(ctx context.Context, committe
 	// used). The inviter was already resolved and persisted at invite-creation time, so it
 	// is reused from the invite record here rather than looked up a second time.
 	resolveCtx, resolveCancel := context.WithTimeout(dispatchCtx, inviteNameResolveTimeout)
+	projectNameCh := make(chan string, 1)
+	go func() {
+		projectNameCh <- service.ResolveProjectName(resolveCtx, s.projectReader, committee.ProjectUID, committee.ProjectName)
+	}()
 	recipientName, recipientHasAccount := s.resolveInviteeDisplayName(resolveCtx, invite.InviteeEmail)
+	projectName := <-projectNameCh
 	resolveCancel()
 
 	var emailInviter *inviteapi.Inviter
@@ -1193,12 +1199,8 @@ func (s *committeeServicesrvc) dispatchInviteEmail(ctx context.Context, committe
 			Email: strings.TrimSpace(invite.InviteeEmail),
 			Name:  recipientName,
 		},
-		Inviter: emailInviter,
-		Resource: &inviteapi.Resource{
-			UID:  committee.UID,
-			Name: committee.Name,
-			Type: "group",
-		},
+		Inviter:             emailInviter,
+		Resource:            service.GroupInviteResource(committee.UID, committee.Name, projectName),
 		Role:                "Member",
 		RecipientHasAccount: recipientHasAccount,
 		ReturnURL:           strings.TrimRight(s.lfxSelfServeBaseURL, "/") + "/project/groups/" + committee.UID,
@@ -2446,6 +2448,7 @@ func NewCommitteeService(
 	inviteSender port.InviteSender,
 	lfxSelfServeBaseURL string,
 	userReader port.UserReader,
+	projectReader port.ProjectReader,
 	linkReader service.CommitteeLinkDataReader,
 	linkWriter service.CommitteeLinkDataWriter,
 	docReader service.CommitteeDocumentDataReader,
@@ -2466,6 +2469,7 @@ func NewCommitteeService(
 		inviteSender:                inviteSender,
 		lfxSelfServeBaseURL:         lfxSelfServeBaseURL,
 		userReader:                  userReader,
+		projectReader:               projectReader,
 		linkReader:                  linkReader,
 		linkWriter:                  linkWriter,
 		docReader:                   docReader,

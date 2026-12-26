@@ -1,0 +1,29 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+package email
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestGroupLabel(t *testing.T) {
+	tests := []struct {
+		name, group, project, want string
+	}{
+		{"plain name", "TSC", "Example Project", "TSC group in Example Project"},
+		{"ends with Group", "Formation Group", "Example Project", "Formation Group in Example Project"},
+		{"ends with group in lower case", "Formation group", "Example Project", "Formation group in Example Project"},
+		{"ends with upper-case GROUP and spaces", "  WORKING GROUP ", "", "WORKING GROUP"},
+		{"group only inside a word", "Workgroup", "", "Workgroup group"},
+		{"Group not last", "Group Leads", "", "Group Leads group"},
+		{"no project", "TSC", "  ", "TSC group"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, GroupLabel(tt.group, tt.project))
+		})
+	}
+}

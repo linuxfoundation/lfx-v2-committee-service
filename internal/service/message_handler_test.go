@@ -1864,8 +1864,8 @@ func TestHandleCommitteeMemberCreated(t *testing.T) {
 					req := tt.inviteSender.calls[0]
 					if assert.NotNil(t, req.Resource, "Resource must be set") {
 						assert.Equal(t, "committee-1", req.Resource.UID)
-						assert.Equal(t, "TSC Committee", req.Resource.Name)
-						assert.Equal(t, "group", req.Resource.Type)
+						assert.Equal(t, "TSC Committee group", req.Resource.Name)
+						assert.Empty(t, req.Resource.Type)
 					}
 					assert.Contains(t, req.ReturnURL, "committee-1")
 					if tt.wantInviteRole != "" {
