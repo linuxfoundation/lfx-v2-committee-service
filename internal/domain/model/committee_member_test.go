@@ -89,6 +89,7 @@ func TestCommitteeMember_Validate(t *testing.T) {
 		committee     *Committee
 		expectError   bool
 		expectedError string
+		expectOrgName string
 	}{
 		{
 			name:          "nil member",
@@ -127,15 +128,15 @@ func TestCommitteeMember_Validate(t *testing.T) {
 			expectedError: "email is required",
 		},
 		{
-			name: "business email required - missing org info",
+			name: "business email required - missing org info defaults to individual sentinel",
 			member: &CommitteeMember{
 				CommitteeMemberBase: CommitteeMemberBase{
 					Email: "user@corp.com",
 				},
 			},
 			committee:     committeeWithBusinessEmail,
-			expectError:   true,
-			expectedError: "organization id or organization name and domain are required when business email is required or voting is enabled",
+			expectError:   false,
+			expectOrgName: individualNoAccountOrgName,
 		},
 		{
 			name: "business email required - org id satisfies requirement",
@@ -194,15 +195,15 @@ func TestCommitteeMember_Validate(t *testing.T) {
 			expectedError: "organization id or organization name and domain are required when business email is required or voting is enabled",
 		},
 		{
-			name: "voting enabled - missing org info",
+			name: "voting enabled - missing org info defaults to individual sentinel",
 			member: &CommitteeMember{
 				CommitteeMemberBase: CommitteeMemberBase{
 					Email: "user@corp.com",
 				},
 			},
 			committee:     committeeWithVoting,
-			expectError:   true,
-			expectedError: "organization id or organization name and domain are required when business email is required or voting is enabled",
+			expectError:   false,
+			expectOrgName: individualNoAccountOrgName,
 		},
 		{
 			name: "voting enabled - org id satisfies requirement",
@@ -323,6 +324,10 @@ func TestCommitteeMember_Validate(t *testing.T) {
 				}
 			} else if err != nil {
 				t.Errorf("expected no error but got: %v", err)
+			}
+
+			if tt.expectOrgName != "" && tt.member.Organization.Name != tt.expectOrgName {
+				t.Errorf("expected organization name %q, got %q", tt.expectOrgName, tt.member.Organization.Name)
 			}
 		})
 	}

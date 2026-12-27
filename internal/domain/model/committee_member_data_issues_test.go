@@ -230,11 +230,10 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 			wantErr:   noneError,
 		},
 		{
-			name:      "changing the voting status also runs the organization rule",
+			name:      "changing the voting status runs the organization rule, which defaults a completely empty organization to the individual sentinel",
 			committee: dataIssuesCommittee(true, false),
 			incoming:  dataIssuesMember("", "", "", "Voting Rep"),
 			existing:  dataIssuesMember("", "", "", "Observer"),
-			wantErr:   orgRequiredError,
 		},
 		{
 			name:      "internal writes skip the rules even when the fields change",
@@ -299,8 +298,52 @@ func TestCommitteeMember_ValidateCreateWithExistingStatus(t *testing.T) {
 		"a reassignment carrying None over from the replaced seat is exempt, as an update would be")
 
 	noOrg := dataIssuesMember("", "", "", "Voting Rep")
-	assert.Error(t, noOrg.ValidateCreateWithExistingStatus(committee, "None"),
-		"the organization rule still applies to a reassignment")
+	assert.NoError(t, noOrg.ValidateCreateWithExistingStatus(committee, "None"),
+		"a completely empty organization on a reassignment defaults to the individual sentinel, as it would on any other write")
+	assert.Equal(t, individualNoAccountOrgName, noOrg.Organization.Name)
+}
+
+// TestCommitteeMember_IndividualSentinel_SurvivesLaterRevalidation is a regression test for the
+// sentinel being rejected on its own later re-validation (PR #320 review feedback): a member
+// created with no organization at all is assigned the individualNoAccountOrgName sentinel, and a
+// later update that re-runs the organization rule for an unrelated reason (here, a voting status
+// change) must not reject that already-persisted sentinel.
+func TestCommitteeMember_IndividualSentinel_SurvivesLaterRevalidation(t *testing.T) {
+	committee := dataIssuesCommittee(true, false)
+
+	created := dataIssuesMember("", "", "", "Observer")
+	require.NoError(t, created.ValidateCreateWithExistingStatus(committee, ""))
+	assert.Equal(t, individualNoAccountOrgName, created.Organization.Name,
+		"a true individual member is assigned the sentinel on create")
+
+	existing := *created
+	incoming := *created
+	incoming.Voting.Status = "Voting Rep"
+
+	err := incoming.ValidateUpdateWithOptions(committee, &existing, MemberValidationOptions{})
+	require.NoError(t, err, "an unrelated voting-status change must not reject the member's own already-persisted sentinel")
+	assert.Equal(t, individualNoAccountOrgName, incoming.Organization.Name,
+		"the sentinel is left untouched, not reassigned")
+}
+
+// TestCommitteeMember_ValidateOrganizationFields_OrganizationSupplied covers PR #320 review
+// feedback (Issue B): a caller whose organization object was supplied but trimmed/sanitized away
+// to nothing must be rejected rather than silently defaulted to the individual sentinel, while a
+// caller who never supplied organization data at all still gets the sentinel.
+func TestCommitteeMember_ValidateOrganizationFields_OrganizationSupplied(t *testing.T) {
+	committee := dataIssuesCommittee(true, false)
+
+	supplied := dataIssuesMember("", "", "", "Voting Rep")
+	supplied.OrganizationSupplied = true
+	err := supplied.ValidateCreate(committee)
+	require.Error(t, err, "organization data that was supplied but ended up empty must be rejected, not defaulted")
+	assert.Equal(t, "organization id or organization name and domain are required when business email is required or voting is enabled", err.Error())
+	assert.Empty(t, supplied.Organization.Name, "the sentinel must not be assigned when OrganizationSupplied is true")
+
+	notSupplied := dataIssuesMember("", "", "", "Voting Rep")
+	require.NoError(t, notSupplied.ValidateCreate(committee))
+	assert.Equal(t, individualNoAccountOrgName, notSupplied.Organization.Name,
+		"a caller who never supplied organization data at all still gets the sentinel")
 }
 
 func TestCommitteeMember_Tags_DataIssues(t *testing.T) {

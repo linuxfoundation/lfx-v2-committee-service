@@ -66,6 +66,23 @@ func runApplicationContract(t *testing.T, newStore CommitteeFactory) {
 		assert.Nil(t, got.Organization)
 	})
 
+	t.Run("organization_supplied persists independently of a nil organization", func(t *testing.T) {
+		// Regression test for PR #320 round-3 review feedback (greptile-apps, copilot-pull-request-reviewer):
+		// an application whose organization was supplied but cleared (e.g. by member-create-time
+		// sanitization leaving the application's own Organization nil) must still read back
+		// OrganizationSupplied true in every backend, so ApproveApplication keeps rejecting it
+		// instead of silently defaulting to the individual sentinel.
+		store := newStore(t)
+		want := NewApplication("a-supplied-cleared", "committee-1", "first.last@example.com")
+		want.Organization = nil
+		want.OrganizationSupplied = true
+		require.NoError(t, store.CreateApplication(ctx, want))
+		got, _, err := store.GetApplication(ctx, "a-supplied-cleared")
+		require.NoError(t, err)
+		assert.Equal(t, normalizeApplication(want), normalizeApplication(got))
+		assert.True(t, got.OrganizationSupplied)
+	})
+
 	t.Run("a missing application is not found, and an empty uid is invalid", func(t *testing.T) {
 		store := newStore(t)
 		_, _, err := store.GetApplication(ctx, "missing")

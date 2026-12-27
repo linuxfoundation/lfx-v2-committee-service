@@ -20,15 +20,16 @@ import (
 // testApplication returns an application with every field set.
 func testApplication(uid, committeeUID, email string) *model.CommitteeApplication {
 	return &model.CommitteeApplication{
-		UID:               uid,
-		CommitteeUID:      committeeUID,
-		ApplicantEmail:    email,
-		ApplicantUsername: "first-last-" + uid,
-		Message:           "Please let me join",
-		Status:            "pending",
-		ReviewerNotes:     "Looks good",
-		CreatedAt:         time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-		Organization:      &model.CommitteeMemberOrganization{ID: "org-1", Name: "Example Org", Website: "https://example.com"},
+		UID:                  uid,
+		CommitteeUID:         committeeUID,
+		ApplicantEmail:       email,
+		ApplicantUsername:    "first-last-" + uid,
+		Message:              "Please let me join",
+		Status:               "pending",
+		ReviewerNotes:        "Looks good",
+		CreatedAt:            time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		Organization:         &model.CommitteeMemberOrganization{ID: "org-1", Name: "Example Org", Website: "https://example.com"},
+		OrganizationSupplied: true,
 	}
 }
 

@@ -1331,12 +1331,13 @@ func (s *committeeServicesrvc) AcceptInvite(ctx context.Context, p *committeeser
 	// and the invitee can retry without being stuck in an inconsistent state.
 	// PrincipalContextID is the invitee's LFX username (Heimdall principal claim).
 	var acceptOrgID, acceptOrgName, acceptOrgWebsite *string
-	if p.Body != nil && p.Body.Organization != nil {
+	organizationSupplied := p.Body != nil && p.Body.Organization != nil
+	if organizationSupplied {
 		acceptOrgID = p.Body.Organization.ID
 		acceptOrgName = p.Body.Organization.Name
 		acceptOrgWebsite = p.Body.Organization.Website
 	}
-	memberOrganization := acceptInviteOrganization(invite, acceptOrgID, acceptOrgName, acceptOrgWebsite)
+	memberOrganization := acceptInviteOrganization(invite, organizationSupplied, acceptOrgID, acceptOrgName, acceptOrgWebsite)
 
 	member := &model.CommitteeMember{
 		CommitteeMemberBase: model.CommitteeMemberBase{
@@ -1346,6 +1347,11 @@ func (s *committeeServicesrvc) AcceptInvite(ctx context.Context, p *committeeser
 			Status:       "Active",
 			Organization: memberOrganization,
 		},
+		// acceptInviteOrganization only falls back to the invite's stored organization when
+		// organizationSupplied is false (the body omitted organization entirely); a supplied
+		// but empty/whitespace-only organization object is passed through as-is, so
+		// OrganizationSupplied below still distinguishes it from a true omission.
+		OrganizationSupplied: organizationSupplied,
 	}
 	s.enrichMember(ctx, member)
 
@@ -1488,6 +1494,7 @@ func (s *committeeServicesrvc) SubmitApplication(ctx context.Context, p *committ
 	}
 	if p.Organization != nil {
 		application.Organization = organizationPtrFromFields(p.Organization.ID, p.Organization.Name, p.Organization.Website)
+		application.OrganizationSupplied = true
 	}
 
 	// Create the application; storage reports a conflict when one already exists for this
@@ -1534,6 +1541,7 @@ func (s *committeeServicesrvc) SubmitApplication(ctx context.Context, p *committ
 		}
 		if p.Organization != nil {
 			current.Organization = organizationPtrFromFields(p.Organization.ID, p.Organization.Name, p.Organization.Website)
+			current.OrganizationSupplied = true
 		}
 		if errUpdate := s.storage.UpdateApplication(ctx, current, rev); errUpdate != nil {
 			return nil, wrapError(ctx, errUpdate)
@@ -1592,6 +1600,11 @@ func (s *committeeServicesrvc) ApproveApplication(ctx context.Context, p *commit
 	if application.Organization != nil {
 		member.Organization = *application.Organization
 	}
+	// Carry the submission's supplied-vs-omitted state onto the member so an application
+	// whose organization was supplied but cleared by sanitization (e.g. an unresolvable
+	// SFID collapsing organizationPtrFromFields to nil) still fails validateOrganizationFields
+	// instead of silently receiving the individual sentinel.
+	member.OrganizationSupplied = application.OrganizationSupplied
 
 	// Resolve username and profile fields from the applicant's email.
 	s.enrichMember(ctx, member)
@@ -1801,6 +1814,10 @@ func (s *committeeServicesrvc) JoinCommittee(ctx context.Context, p *committeese
 			Status:       "Active",
 			Organization: organizationFromOptionalFields(joinOrgID, joinOrgName, joinOrgWebsite),
 		},
+		// Set from the raw request body, before organizationFromOptionalFields trims the
+		// fields above, so a body that supplies an organization object with empty or
+		// whitespace-only fields is distinguished from one that omits organization entirely.
+		OrganizationSupplied: p.Body != nil && p.Body.Organization != nil,
 	}
 	s.enrichMember(ctx, member)
 	s.enrichMemberOrganization(ctx, member)

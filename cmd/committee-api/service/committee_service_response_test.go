@@ -757,6 +757,7 @@ func TestConvertMemberPayloadToDomain(t *testing.T) {
 						Website: "https://test-org.com",
 					},
 				},
+				OrganizationSupplied: true,
 			},
 		},
 		{
@@ -858,6 +859,7 @@ func TestConvertMemberPayloadToDomain(t *testing.T) {
 						Website: "",
 					},
 				},
+				OrganizationSupplied: true,
 			},
 		},
 		{
@@ -1173,6 +1175,7 @@ func TestConvertPayloadToUpdateMember(t *testing.T) {
 						Website: "https://testorg.com",
 					},
 				},
+				OrganizationSupplied: true,
 			},
 		},
 		{
@@ -1255,6 +1258,7 @@ func TestConvertPayloadToUpdateMember(t *testing.T) {
 						Name: "Partial Org",
 					},
 				},
+				OrganizationSupplied: true,
 			},
 		},
 	}
