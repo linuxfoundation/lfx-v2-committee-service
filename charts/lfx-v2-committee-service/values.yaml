@@ -476,7 +476,7 @@ authelia:
   enabled: true
 
 # The audit relay authenticates to the indexer as COMMITTEE_AUDIT_PRINCIPAL with
-# a Heimdall service bearer, from exactly one of two sources. This chart never
+# a Heimdall service bearer, from exactly one of three sources. This chart never
 # stores a user token.
 audit:
   # Externally refreshed bearer: the Secret's authorizationSecretKey must hold a
@@ -498,6 +498,24 @@ audit:
   # signerFSGroup is the pod fsGroup applied with signerSecretName so the
   # container user (65532 in the image) can read the key mounted 0440.
   signerFSGroup: 65532
+  # Token rule (preferred): the relay sends its projected service-account token to
+  # a Heimdall token rule, which maps that service account to its service
+  # principal and audience and returns a Heimdall token. The pod holds no signing
+  # key or credential Secret. Mutually exclusive with authorizationSecretName and
+  # signerSecretName. Set only with COMMITTEE_AUDIT_DISPATCH_ENABLED=true, and set
+  # COMMITTEE_AUDIT_PRINCIPAL and COMMITTEE_AUDIT_AUDIENCE to the principal and
+  # audience in Heimdall's token policy for this service account. The projected
+  # token is sent as a bearer, so use Heimdall's in-cluster decision service or a
+  # TLS endpoint. The pod's service account must be the subject listed in
+  # Heimdall's token policy: set serviceAccount.create (account named
+  # serviceAccount.name, default the chart name) or name an existing account;
+  # otherwise the pod runs as the namespace's "default" account.
+  tokenURL: ""
+  # tokenServiceAccountAudience is the audience of the projected token, which
+  # Heimdall's service-account authenticator must accept.
+  tokenServiceAccountAudience: lfx-v2-heimdall
+  # tokenExpirationSeconds is the lifetime of the projected token (minimum 600).
+  tokenExpirationSeconds: 3600
 
 # app is the configuration for the application.
 #
