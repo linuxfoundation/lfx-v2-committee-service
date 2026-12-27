@@ -526,6 +526,7 @@ The codes are computed on every member write and stored with the member, and the
 | `organization.id` | string (optional) | Organization ID |
 | `organization.name` | string (optional) | Organization name |
 | `organization.website` | string (optional) | Organization website |
+| `organization_supplied` | boolean (optional) | True when the submission payload included an organization object at all, even one that trimmed or sanitized away to nothing usable; omitted (and treated as false) for applications submitted before this field existed |
 | `created_at` | timestamp | Creation time (RFC3339) |
 
 ### Tags

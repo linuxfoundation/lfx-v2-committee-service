@@ -25,7 +25,7 @@ var (
 // applicationValues returns them. uid comes first; insertStatement and updateAssignments append the revision.
 var applicationColumns = []string{
 	"uid", "committee_uid", "applicant_email", "applicant_username", "message", "status",
-	"reviewer_notes", "organization", "created_at", "updated_at",
+	"reviewer_notes", "organization", "organization_supplied", "created_at", "updated_at",
 }
 
 var (
@@ -46,7 +46,7 @@ func applicationValues(a *model.CommitteeApplication, updatedAt time.Time) ([]an
 	}
 	return []any{
 		a.UID, a.CommitteeUID, a.ApplicantEmail, a.ApplicantUsername, a.Message, a.Status,
-		a.ReviewerNotes, organization, a.CreatedAt, updatedAt,
+		a.ReviewerNotes, organization, a.OrganizationSupplied, a.CreatedAt, updatedAt,
 	}, nil
 }
 
@@ -59,7 +59,7 @@ func scanApplication(row pgx.Row) (*model.CommitteeApplication, uint64, error) {
 	var revision int64
 	if err := row.Scan(
 		&a.UID, &a.CommitteeUID, &a.ApplicantEmail, &a.ApplicantUsername, &a.Message, &a.Status,
-		&a.ReviewerNotes, &organization, &a.CreatedAt, &updatedAt, &revision,
+		&a.ReviewerNotes, &organization, &a.OrganizationSupplied, &a.CreatedAt, &updatedAt, &revision,
 	); err != nil {
 		return nil, 0, err
 	}
