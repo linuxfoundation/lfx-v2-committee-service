@@ -497,7 +497,8 @@ type CommitteeBaseWithReadonlyAttributes struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name *string
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category *string
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -635,7 +636,8 @@ type CommitteeFullWithReadonlyAttributes struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name *string
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category *string
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -1203,7 +1205,8 @@ type CreateCommitteePayload struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name string
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category string
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -2118,7 +2121,8 @@ type UpdateCommitteeBasePayload struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name string
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category string
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it

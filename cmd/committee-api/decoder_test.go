@@ -33,6 +33,7 @@ func TestRequestDecoder_CreateCommittee(t *testing.T) {
 		status      int
 	}{
 		{"canonical key", validBody, "application/json", http.StatusCreated},
+		{"formation group category", `{` + canonical + `,"name":"Example Committee","category":"Formation Group"}`, "application/json", http.StatusCreated},
 		{"JSON with charset", validBody, "application/json; charset=utf-8", http.StatusCreated},
 		{"default JSON", validBody, "", http.StatusCreated},
 		{"trailing whitespace", validBody + " \n\t", "application/json", http.StatusCreated},
