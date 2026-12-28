@@ -3771,7 +3771,7 @@ definitions:
                     public: true
             category:
                 type: string
-                description: The category of the committee. Required on create and update.
+                description: The category of the committee. Required on create and update. "Formation Group" organizes people during a project's formation, before launch.
                 example: Technical Steering Committee
                 enum:
                     - Ambassador
@@ -3780,6 +3780,7 @@ definitions:
                     - Committers
                     - Expert Group
                     - Finance Committee
+                    - Formation Group
                     - Government Advisory Council
                     - Legal Committee
                     - Maintainers
@@ -4103,7 +4104,7 @@ definitions:
                     public: true
             category:
                 type: string
-                description: The category of the committee. Required on create and update.
+                description: The category of the committee. Required on create and update. "Formation Group" organizes people during a project's formation, before launch.
                 example: Technical Steering Committee
                 enum:
                     - Ambassador
@@ -4112,6 +4113,7 @@ definitions:
                     - Committers
                     - Expert Group
                     - Finance Committee
+                    - Formation Group
                     - Government Advisory Council
                     - Legal Committee
                     - Maintainers
@@ -5520,7 +5522,7 @@ definitions:
                     public: true
             category:
                 type: string
-                description: The category of the committee. Required on create and update.
+                description: The category of the committee. Required on create and update. "Formation Group" organizes people during a project's formation, before launch.
                 example: Technical Steering Committee
                 enum:
                     - Ambassador
@@ -5529,6 +5531,7 @@ definitions:
                     - Committers
                     - Expert Group
                     - Finance Committee
+                    - Formation Group
                     - Government Advisory Council
                     - Legal Committee
                     - Maintainers
@@ -5952,7 +5955,7 @@ definitions:
                     public: true
             category:
                 type: string
-                description: The category of the committee. Required on create and update.
+                description: The category of the committee. Required on create and update. "Formation Group" organizes people during a project's formation, before launch.
                 example: Technical Steering Committee
                 enum:
                     - Ambassador
@@ -5961,6 +5964,7 @@ definitions:
                     - Committers
                     - Expert Group
                     - Finance Committee
+                    - Formation Group
                     - Government Advisory Council
                     - Legal Committee
                     - Maintainers

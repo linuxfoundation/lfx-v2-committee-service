@@ -25,7 +25,8 @@ type CreateCommitteeRequestBody struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name string `form:"name" json:"name" xml:"name"`
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category string `form:"category" json:"category" xml:"category"`
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -159,7 +160,8 @@ type UpdateCommitteeBaseRequestBody struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name string `form:"name" json:"name" xml:"name"`
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category string `form:"category" json:"category" xml:"category"`
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -605,7 +607,8 @@ type CreateCommitteeResponseBody struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -757,7 +760,8 @@ type UpdateCommitteeBaseResponseBody struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -3778,7 +3782,8 @@ type CommitteeBaseWithReadonlyAttributesResponseBody struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category *string `form:"category,omitempty" json:"category,omitempty" xml:"category,omitempty"`
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -9090,8 +9095,8 @@ func ValidateCreateCommitteeResponseBody(body *CreateCommitteeResponseBody) (err
 		}
 	}
 	if body.Category != nil {
-		if !(*body.Category == "Ambassador" || *body.Category == "Board" || *body.Category == "Code of Conduct" || *body.Category == "Committers" || *body.Category == "Expert Group" || *body.Category == "Finance Committee" || *body.Category == "Government Advisory Council" || *body.Category == "Legal Committee" || *body.Category == "Maintainers" || *body.Category == "Marketing Committee/Sub Committee" || *body.Category == "Marketing Mailing List" || *body.Category == "Marketing Oversight Committee/Marketing Advisory Committee" || *body.Category == "Newsletter" || *body.Category == "Other" || *body.Category == "Product Security" || *body.Category == "Special Interest Group" || *body.Category == "Technical Advisory Committee" || *body.Category == "Technical Mailing List" || *body.Category == "Technical Oversight Committee" || *body.Category == "Technical Steering Committee" || *body.Category == "Working Group") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"Ambassador", "Board", "Code of Conduct", "Committers", "Expert Group", "Finance Committee", "Government Advisory Council", "Legal Committee", "Maintainers", "Marketing Committee/Sub Committee", "Marketing Mailing List", "Marketing Oversight Committee/Marketing Advisory Committee", "Newsletter", "Other", "Product Security", "Special Interest Group", "Technical Advisory Committee", "Technical Mailing List", "Technical Oversight Committee", "Technical Steering Committee", "Working Group"}))
+		if !(*body.Category == "Ambassador" || *body.Category == "Board" || *body.Category == "Code of Conduct" || *body.Category == "Committers" || *body.Category == "Expert Group" || *body.Category == "Finance Committee" || *body.Category == "Formation Group" || *body.Category == "Government Advisory Council" || *body.Category == "Legal Committee" || *body.Category == "Maintainers" || *body.Category == "Marketing Committee/Sub Committee" || *body.Category == "Marketing Mailing List" || *body.Category == "Marketing Oversight Committee/Marketing Advisory Committee" || *body.Category == "Newsletter" || *body.Category == "Other" || *body.Category == "Product Security" || *body.Category == "Special Interest Group" || *body.Category == "Technical Advisory Committee" || *body.Category == "Technical Mailing List" || *body.Category == "Technical Oversight Committee" || *body.Category == "Technical Steering Committee" || *body.Category == "Working Group") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"Ambassador", "Board", "Code of Conduct", "Committers", "Expert Group", "Finance Committee", "Formation Group", "Government Advisory Council", "Legal Committee", "Maintainers", "Marketing Committee/Sub Committee", "Marketing Mailing List", "Marketing Oversight Committee/Marketing Advisory Committee", "Newsletter", "Other", "Product Security", "Special Interest Group", "Technical Advisory Committee", "Technical Mailing List", "Technical Oversight Committee", "Technical Steering Committee", "Working Group"}))
 		}
 	}
 	if body.Description != nil {
@@ -9223,8 +9228,8 @@ func ValidateGetCommitteeBaseResponseBody(body *GetCommitteeBaseResponseBody) (e
 		}
 	}
 	if body.Category != nil {
-		if !(*body.Category == "Ambassador" || *body.Category == "Board" || *body.Category == "Code of Conduct" || *body.Category == "Committers" || *body.Category == "Expert Group" || *body.Category == "Finance Committee" || *body.Category == "Government Advisory Council" || *body.Category == "Legal Committee" || *body.Category == "Maintainers" || *body.Category == "Marketing Committee/Sub Committee" || *body.Category == "Marketing Mailing List" || *body.Category == "Marketing Oversight Committee/Marketing Advisory Committee" || *body.Category == "Newsletter" || *body.Category == "Other" || *body.Category == "Product Security" || *body.Category == "Special Interest Group" || *body.Category == "Technical Advisory Committee" || *body.Category == "Technical Mailing List" || *body.Category == "Technical Oversight Committee" || *body.Category == "Technical Steering Committee" || *body.Category == "Working Group") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"Ambassador", "Board", "Code of Conduct", "Committers", "Expert Group", "Finance Committee", "Government Advisory Council", "Legal Committee", "Maintainers", "Marketing Committee/Sub Committee", "Marketing Mailing List", "Marketing Oversight Committee/Marketing Advisory Committee", "Newsletter", "Other", "Product Security", "Special Interest Group", "Technical Advisory Committee", "Technical Mailing List", "Technical Oversight Committee", "Technical Steering Committee", "Working Group"}))
+		if !(*body.Category == "Ambassador" || *body.Category == "Board" || *body.Category == "Code of Conduct" || *body.Category == "Committers" || *body.Category == "Expert Group" || *body.Category == "Finance Committee" || *body.Category == "Formation Group" || *body.Category == "Government Advisory Council" || *body.Category == "Legal Committee" || *body.Category == "Maintainers" || *body.Category == "Marketing Committee/Sub Committee" || *body.Category == "Marketing Mailing List" || *body.Category == "Marketing Oversight Committee/Marketing Advisory Committee" || *body.Category == "Newsletter" || *body.Category == "Other" || *body.Category == "Product Security" || *body.Category == "Special Interest Group" || *body.Category == "Technical Advisory Committee" || *body.Category == "Technical Mailing List" || *body.Category == "Technical Oversight Committee" || *body.Category == "Technical Steering Committee" || *body.Category == "Working Group") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"Ambassador", "Board", "Code of Conduct", "Committers", "Expert Group", "Finance Committee", "Formation Group", "Government Advisory Council", "Legal Committee", "Maintainers", "Marketing Committee/Sub Committee", "Marketing Mailing List", "Marketing Oversight Committee/Marketing Advisory Committee", "Newsletter", "Other", "Product Security", "Special Interest Group", "Technical Advisory Committee", "Technical Mailing List", "Technical Oversight Committee", "Technical Steering Committee", "Working Group"}))
 		}
 	}
 	if body.Description != nil {
@@ -9339,8 +9344,8 @@ func ValidateUpdateCommitteeBaseResponseBody(body *UpdateCommitteeBaseResponseBo
 		}
 	}
 	if body.Category != nil {
-		if !(*body.Category == "Ambassador" || *body.Category == "Board" || *body.Category == "Code of Conduct" || *body.Category == "Committers" || *body.Category == "Expert Group" || *body.Category == "Finance Committee" || *body.Category == "Government Advisory Council" || *body.Category == "Legal Committee" || *body.Category == "Maintainers" || *body.Category == "Marketing Committee/Sub Committee" || *body.Category == "Marketing Mailing List" || *body.Category == "Marketing Oversight Committee/Marketing Advisory Committee" || *body.Category == "Newsletter" || *body.Category == "Other" || *body.Category == "Product Security" || *body.Category == "Special Interest Group" || *body.Category == "Technical Advisory Committee" || *body.Category == "Technical Mailing List" || *body.Category == "Technical Oversight Committee" || *body.Category == "Technical Steering Committee" || *body.Category == "Working Group") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"Ambassador", "Board", "Code of Conduct", "Committers", "Expert Group", "Finance Committee", "Government Advisory Council", "Legal Committee", "Maintainers", "Marketing Committee/Sub Committee", "Marketing Mailing List", "Marketing Oversight Committee/Marketing Advisory Committee", "Newsletter", "Other", "Product Security", "Special Interest Group", "Technical Advisory Committee", "Technical Mailing List", "Technical Oversight Committee", "Technical Steering Committee", "Working Group"}))
+		if !(*body.Category == "Ambassador" || *body.Category == "Board" || *body.Category == "Code of Conduct" || *body.Category == "Committers" || *body.Category == "Expert Group" || *body.Category == "Finance Committee" || *body.Category == "Formation Group" || *body.Category == "Government Advisory Council" || *body.Category == "Legal Committee" || *body.Category == "Maintainers" || *body.Category == "Marketing Committee/Sub Committee" || *body.Category == "Marketing Mailing List" || *body.Category == "Marketing Oversight Committee/Marketing Advisory Committee" || *body.Category == "Newsletter" || *body.Category == "Other" || *body.Category == "Product Security" || *body.Category == "Special Interest Group" || *body.Category == "Technical Advisory Committee" || *body.Category == "Technical Mailing List" || *body.Category == "Technical Oversight Committee" || *body.Category == "Technical Steering Committee" || *body.Category == "Working Group") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"Ambassador", "Board", "Code of Conduct", "Committers", "Expert Group", "Finance Committee", "Formation Group", "Government Advisory Council", "Legal Committee", "Maintainers", "Marketing Committee/Sub Committee", "Marketing Mailing List", "Marketing Oversight Committee/Marketing Advisory Committee", "Newsletter", "Other", "Product Security", "Special Interest Group", "Technical Advisory Committee", "Technical Mailing List", "Technical Oversight Committee", "Technical Steering Committee", "Working Group"}))
 		}
 	}
 	if body.Description != nil {
@@ -13520,8 +13525,8 @@ func ValidateCommitteeBaseWithReadonlyAttributesResponseBody(body *CommitteeBase
 		}
 	}
 	if body.Category != nil {
-		if !(*body.Category == "Ambassador" || *body.Category == "Board" || *body.Category == "Code of Conduct" || *body.Category == "Committers" || *body.Category == "Expert Group" || *body.Category == "Finance Committee" || *body.Category == "Government Advisory Council" || *body.Category == "Legal Committee" || *body.Category == "Maintainers" || *body.Category == "Marketing Committee/Sub Committee" || *body.Category == "Marketing Mailing List" || *body.Category == "Marketing Oversight Committee/Marketing Advisory Committee" || *body.Category == "Newsletter" || *body.Category == "Other" || *body.Category == "Product Security" || *body.Category == "Special Interest Group" || *body.Category == "Technical Advisory Committee" || *body.Category == "Technical Mailing List" || *body.Category == "Technical Oversight Committee" || *body.Category == "Technical Steering Committee" || *body.Category == "Working Group") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"Ambassador", "Board", "Code of Conduct", "Committers", "Expert Group", "Finance Committee", "Government Advisory Council", "Legal Committee", "Maintainers", "Marketing Committee/Sub Committee", "Marketing Mailing List", "Marketing Oversight Committee/Marketing Advisory Committee", "Newsletter", "Other", "Product Security", "Special Interest Group", "Technical Advisory Committee", "Technical Mailing List", "Technical Oversight Committee", "Technical Steering Committee", "Working Group"}))
+		if !(*body.Category == "Ambassador" || *body.Category == "Board" || *body.Category == "Code of Conduct" || *body.Category == "Committers" || *body.Category == "Expert Group" || *body.Category == "Finance Committee" || *body.Category == "Formation Group" || *body.Category == "Government Advisory Council" || *body.Category == "Legal Committee" || *body.Category == "Maintainers" || *body.Category == "Marketing Committee/Sub Committee" || *body.Category == "Marketing Mailing List" || *body.Category == "Marketing Oversight Committee/Marketing Advisory Committee" || *body.Category == "Newsletter" || *body.Category == "Other" || *body.Category == "Product Security" || *body.Category == "Special Interest Group" || *body.Category == "Technical Advisory Committee" || *body.Category == "Technical Mailing List" || *body.Category == "Technical Oversight Committee" || *body.Category == "Technical Steering Committee" || *body.Category == "Working Group") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.category", *body.Category, []any{"Ambassador", "Board", "Code of Conduct", "Committers", "Expert Group", "Finance Committee", "Formation Group", "Government Advisory Council", "Legal Committee", "Maintainers", "Marketing Committee/Sub Committee", "Marketing Mailing List", "Marketing Oversight Committee/Marketing Advisory Committee", "Newsletter", "Other", "Product Security", "Special Interest Group", "Technical Advisory Committee", "Technical Mailing List", "Technical Oversight Committee", "Technical Steering Committee", "Working Group"}))
 		}
 	}
 	if body.Description != nil {

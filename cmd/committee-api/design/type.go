@@ -181,7 +181,7 @@ func NameAttribute() {
 
 // CategoryAttribute is the DSL attribute for committee category.
 func CategoryAttribute() {
-	dsl.Attribute("category", dsl.String, "The category of the committee. Required on create and update.", func() {
+	dsl.Attribute("category", dsl.String, "The category of the committee. Required on create and update. \"Formation Group\" organizes people during a project's formation, before launch.", func() {
 		dsl.Enum(
 			"Ambassador",
 			"Board",
@@ -189,6 +189,7 @@ func CategoryAttribute() {
 			"Committers",
 			"Expert Group",
 			"Finance Committee",
+			"Formation Group",
 			"Government Advisory Council",
 			"Legal Committee",
 			"Maintainers",
