@@ -228,6 +228,11 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 		m.AppointedBy = appointedBy
 		return m
 	}
+	membershipSeat := func(orgName, orgWebsite string) *CommitteeMember {
+		m := dataIssuesMember("", orgName, orgWebsite, "Voting Rep")
+		m.AppointedBy = "Membership Entitlement"
+		return m
+	}
 
 	tests := []struct {
 		name      string
@@ -306,6 +311,19 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 			committee: dataIssuesCommittee(true, false),
 			incoming:  withJobTitle(noOrganization("Membership Entitlement"), "Engineer"),
 			existing:  noOrganization("Membership Entitlement"),
+		},
+		{
+			name:      "resending a variant of the stored no organization name is not a change",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  membershipSeat("Individual - No Account 20", ""),
+			existing:  noOrganization("Membership Entitlement"),
+		},
+		{
+			name:      "replacing a real organization with a no organization variant is a change",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  membershipSeat("Individual - No Account 20", ""),
+			existing:  membershipSeat("Example", "https://example.com"),
+			wantErr:   "an organization is required for a member appointed by Membership Entitlement",
 		},
 		{
 			name:      "email is still required when the settings rules are skipped",

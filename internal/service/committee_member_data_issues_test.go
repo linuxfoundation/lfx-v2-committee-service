@@ -202,8 +202,8 @@ func TestCommitteeWriterOrchestrator_UpdateMember_DataIssues(t *testing.T) {
 			wantOrgName:  model.NoOrganizationName,
 		},
 		{
-			// The rewrite runs after validation, so it does not count as an organization change
-			// that would reject the unrelated edit.
+			// The rewrite does not count as an organization change that would reject the
+			// unrelated edit.
 			name:   "unrelated edit on a membership seat stored with a variant succeeds and stores the standard name",
 			voting: true,
 			existing: model.CommitteeMemberBase{
@@ -212,6 +212,23 @@ func TestCommitteeWriterOrchestrator_UpdateMember_DataIssues(t *testing.T) {
 				Organization: model.CommitteeMemberOrganization{Name: "individual - no account"},
 			},
 			edit:        func(m *model.CommitteeMember) { m.JobTitle = "Engineer" },
+			wantOrgName: model.NoOrganizationName,
+			wantIssues:  []string{model.DataIssueOrganizationMissing},
+		},
+		{
+			// v1 sync resends the placeholder id and its Account name on every update, after an
+			// earlier write already stored the standard name.
+			name:   "unrelated edit resending a placeholder account on a membership seat succeeds",
+			voting: true,
+			existing: model.CommitteeMemberBase{
+				AppointedBy:  "Membership Entitlement",
+				Voting:       model.CommitteeMemberVotingInfo{Status: "Voting Rep"},
+				Organization: model.CommitteeMemberOrganization{Name: model.NoOrganizationName},
+			},
+			edit: func(m *model.CommitteeMember) {
+				m.JobTitle = "Engineer"
+				m.Organization = model.CommitteeMemberOrganization{ID: "001QP00000d1O8QYAU", Name: "Individual - No Account 20"}
+			},
 			wantOrgName: model.NoOrganizationName,
 			wantIssues:  []string{model.DataIssueOrganizationMissing},
 		},

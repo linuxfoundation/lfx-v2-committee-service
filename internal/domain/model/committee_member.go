@@ -202,9 +202,9 @@ func (o CommitteeMemberOrganization) IsNone() bool {
 }
 
 // NormalizeNone stores an explicit "no organization" under exactly NoOrganizationName, because
-// consumers compare that string. An organization that still has an id is left unchanged. Member
-// writes call it after validation, so rewriting a stored variant never counts as an organization
-// change (see OrganizationChanged).
+// consumers compare that string. An organization that still has an id is left unchanged.
+// OrganizationChanged treats the variants as equal, so neither this rewrite nor a client that
+// resends a variant counts as an organization change.
 func (o *CommitteeMemberOrganization) NormalizeNone() {
 	if strings.TrimSpace(o.ID) == "" && o.IsNone() {
 		o.Name = NoOrganizationName
@@ -522,12 +522,15 @@ func (cm *CommitteeMember) ValidateUpdateWithOptions(committee *Committee, exist
 }
 
 // OrganizationChanged reports whether the member's organization fields differ
-// from existing, ignoring surrounding whitespace.
+// from existing, ignoring surrounding whitespace. Every "no organization" name means
+// the same thing (see NormalizeNone), so replacing one with another is not a change.
 func (cm *CommitteeMember) OrganizationChanged(existing *CommitteeMember) bool {
 	if cm == nil || existing == nil {
 		return true
 	}
-	a, b := cm.Organization, existing.Organization
+	a, b := cm.Organization, existing.Organization // copies, so neither member is modified
+	a.NormalizeNone()
+	b.NormalizeNone()
 	return strings.TrimSpace(a.ID) != strings.TrimSpace(b.ID) ||
 		strings.TrimSpace(a.Name) != strings.TrimSpace(b.Name) ||
 		strings.TrimSpace(a.Website) != strings.TrimSpace(b.Website)
