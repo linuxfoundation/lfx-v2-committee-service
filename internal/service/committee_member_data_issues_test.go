@@ -207,13 +207,13 @@ func TestCommitteeWriterOrchestrator_UpdateMember_DataIssues(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name:     "removing the organization on an organization-required committee is rejected",
+			name:     "removing the organization on an organization-required committee defaults to individual sentinel",
 			existing: model.CommitteeMemberBase{Organization: model.CommitteeMemberOrganization{ID: liveOrgSFID}},
 			edit: func(m *model.CommitteeMember) {
 				m.Organization = model.CommitteeMemberOrganization{}
 			},
 			businessMail: true,
-			wantErr:      true,
+			wantOrgName:  model.NoOrganizationName,
 		},
 		{
 			name:     "an internal write changing the organization is not rejected",
@@ -267,11 +267,13 @@ func TestCommitteeWriterOrchestrator_CreateMember_DataIssues(t *testing.T) {
 		}}
 	}
 
-	t.Run("a member without an organization on a voting committee is still rejected", func(t *testing.T) {
-		orchestrator, _, _ := setupDataIssuesUpdate(t, true, false, model.CommitteeMemberBase{})
-		_, err := orchestrator.CreateMember(context.Background(), newMember(model.CommitteeMemberOrganization{}, "Voting Rep"), false, true)
-		var validation errs.Validation
-		require.ErrorAs(t, err, &validation)
+	t.Run("a member without an organization on a voting committee defaults to individual sentinel", func(t *testing.T) {
+		orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, true, false, model.CommitteeMemberBase{})
+		created, err := orchestrator.CreateMember(context.Background(), newMember(model.CommitteeMemberOrganization{}, "Voting Rep"), false, true)
+		require.NoError(t, err)
+		assert.Equal(t, model.NoOrganizationName, created.Organization.Name)
+		assert.Empty(t, created.DataIssues)
+		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
 	})
 
 	t.Run("a compliant member is created without issues", func(t *testing.T) {

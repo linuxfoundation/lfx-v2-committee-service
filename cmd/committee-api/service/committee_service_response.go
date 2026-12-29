@@ -597,8 +597,12 @@ func (s *committeeServicesrvc) convertMemberPayloadToDomain(p *committeeservice.
 		}
 	}
 
-	// Handle Organization if present
+	// Handle Organization if present. OrganizationSupplied is set from the raw presence of the
+	// field, before the id/name/website values below are read, so a payload that supplies an
+	// organization object with empty or whitespace-only fields is still distinguished from one
+	// that omits organization entirely (see CommitteeMember.OrganizationSupplied).
 	if p.Organization != nil {
+		member.OrganizationSupplied = true
 		if p.Organization.ID != nil {
 			member.Organization.ID = *p.Organization.ID
 		}
@@ -747,8 +751,12 @@ func (s *committeeServicesrvc) convertPayloadToUpdateMember(p *committeeservice.
 		}
 	}
 
-	// Handle Organization if present
+	// Handle Organization if present. OrganizationSupplied is set from the raw presence of the
+	// field, before the id/name/website values below are read, so a payload that supplies an
+	// organization object with empty or whitespace-only fields is still distinguished from one
+	// that omits organization entirely (see CommitteeMember.OrganizationSupplied).
 	if p.Organization != nil {
+		member.OrganizationSupplied = true
 		if p.Organization.ID != nil {
 			member.Organization.ID = *p.Organization.ID
 		}

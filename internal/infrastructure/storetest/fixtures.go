@@ -171,15 +171,16 @@ func normalizeInvite(i *model.CommitteeInvite) *model.CommitteeInvite {
 // NewApplication returns an application with every field set, for the committee and applicant email.
 func NewApplication(uid, committeeUID, email string) *model.CommitteeApplication {
 	return &model.CommitteeApplication{
-		UID:               uid,
-		CommitteeUID:      committeeUID,
-		ApplicantEmail:    email,
-		ApplicantUsername: "first-last-" + uid,
-		Message:           "Please let me join",
-		Status:            "pending",
-		ReviewerNotes:     "Looks good",
-		CreatedAt:         FixtureTime,
-		Organization:      &model.CommitteeMemberOrganization{ID: SFID18, Name: "Example Org", Website: "https://example.com"},
+		UID:                  uid,
+		CommitteeUID:         committeeUID,
+		ApplicantEmail:       email,
+		ApplicantUsername:    "first-last-" + uid,
+		Message:              "Please let me join",
+		Status:               "pending",
+		ReviewerNotes:        "Looks good",
+		CreatedAt:            FixtureTime,
+		Organization:         &model.CommitteeMemberOrganization{ID: SFID18, Name: "Example Org", Website: "https://example.com"},
+		OrganizationSupplied: true,
 	}
 }
 

@@ -25,18 +25,18 @@ func TestRenderCommitteeRoleUpdated(t *testing.T) {
 		subject, html, text, err := RenderCommitteeRoleUpdated(data)
 		require.NoError(t, err)
 
-		assert.Contains(t, subject, "TSC Committee")
+		assert.Contains(t, subject, "TSC group")
 		assert.Contains(t, subject, "A committee administrator")
 
 		assert.Contains(t, html, "Bob")
-		assert.Contains(t, html, "TSC Committee")
+		assert.Contains(t, html, "TSC group")
 		assert.Contains(t, html, "Manage") // Writer → Manage
 		assert.Contains(t, html, "View")   // Auditor → View
 		assert.Contains(t, html, "https://app.dev.lfx.dev/projects/demo-project/committees")
 		assert.True(t, strings.Contains(html, "<html"), "expected HTML output")
 
 		assert.Contains(t, text, "Bob")
-		assert.Contains(t, text, "TSC Committee")
+		assert.Contains(t, text, "TSC group")
 		assert.Contains(t, text, "Manage")
 		assert.Contains(t, text, "View")
 		assert.False(t, strings.Contains(text, "<html"), "expected plain text output")
@@ -55,7 +55,7 @@ func TestRenderCommitteeRoleUpdated(t *testing.T) {
 		subject, html, text, err := RenderCommitteeRoleUpdated(data)
 		require.NoError(t, err)
 
-		assert.Contains(t, subject, "TSC Committee")
+		assert.Contains(t, subject, "TSC group")
 		// Old: Auditor → View; New: Auditor+Writer → collapsed to Manage
 		assert.Contains(t, html, "View")
 		assert.Contains(t, html, "Manage")
@@ -76,17 +76,17 @@ func TestRenderCommitteeRoleRemoved(t *testing.T) {
 		subject, html, text, err := RenderCommitteeRoleRemoved(data)
 		require.NoError(t, err)
 
-		assert.Contains(t, subject, "TSC Committee")
+		assert.Contains(t, subject, "TSC group")
 		assert.Contains(t, subject, "A committee administrator")
 
 		assert.Contains(t, html, "Dave")
-		assert.Contains(t, html, "TSC Committee")
+		assert.Contains(t, html, "TSC group")
 		assert.Contains(t, html, "A committee administrator")
 		assert.Contains(t, html, "Manage") // Writer → Manage
 		assert.True(t, strings.Contains(html, "<html"), "expected HTML output")
 
 		assert.Contains(t, text, "Dave")
-		assert.Contains(t, text, "TSC Committee")
+		assert.Contains(t, text, "TSC group")
 		assert.Contains(t, text, "Manage")
 		assert.False(t, strings.Contains(text, "<html"), "expected plain text output")
 	})
@@ -101,7 +101,7 @@ func TestRenderCommitteeRoleRemoved(t *testing.T) {
 		subject, html, text, err := RenderCommitteeRoleRemoved(data)
 		require.NoError(t, err)
 
-		assert.Contains(t, subject, "TSC Committee")
+		assert.Contains(t, subject, "TSC group")
 		assert.Contains(t, html, "Eve")
 		assert.NotContains(t, html, "previous role")
 		assert.NotContains(t, text, "previous role")
@@ -121,18 +121,18 @@ func TestRenderCommitteeRoleNotification(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, subject, "Manage")
-	assert.Contains(t, subject, "TSC Committee")
+	assert.Contains(t, subject, "TSC group")
 	assert.Contains(t, subject, "A committee administrator")
 
 	assert.Contains(t, html, "Alice")
-	assert.Contains(t, html, "TSC Committee")
+	assert.Contains(t, html, "TSC group")
 	assert.Contains(t, html, "Manage")
 	assert.Contains(t, html, "https://app.dev.lfx.dev/projects/demo-project/committees")
 	assert.Contains(t, html, "A committee administrator")
 	assert.True(t, strings.Contains(html, "<html"), "expected HTML output")
 
 	assert.Contains(t, text, "Alice")
-	assert.Contains(t, text, "TSC Committee")
+	assert.Contains(t, text, "TSC group")
 	assert.Contains(t, text, "Manage")
 	assert.Contains(t, text, "https://app.dev.lfx.dev/projects/demo-project/committees")
 	assert.Contains(t, text, "A committee administrator")

@@ -65,6 +65,14 @@ type CommitteeMember struct {
 	// asking auth-service again. It is tagged json:"-" and absent from the API payload,
 	// so it is never persisted, published, or supplied by a caller.
 	IdentityLookup *IdentityLookup `json:"-"`
+	// OrganizationSupplied is request-scoped: true when the caller's payload included an
+	// organization object at all, even one whose id/name/website were empty or
+	// whitespace-only. It distinguishes a caller who tried to supply organization data that
+	// was then trimmed/sanitized away to nothing from a caller who omitted organization
+	// entirely, so only the latter is eligible for the individual sentinel in
+	// validateOrganizationFields. It is tagged json:"-" so it is never persisted or
+	// published; set handler-side from the raw request before trimming/sanitizing.
+	OrganizationSupplied bool `json:"-"`
 }
 
 // IdentityLookupStatus classifies the outcome of an email-to-username lookup.
@@ -357,7 +365,7 @@ func committeeRequiresOrganization(committee *Committee) bool {
 // the member's organization id was found not to resolve to a live B2B org; the
 // caller owns that lookup. It shares its rules with validate so the two cannot
 // drift: organization_missing uses the same checkOrganizationRequirement test
-// as validate, so a name and website without an id count as organization
+// as validateOrganizationFields, so a name and website without an id count as organization
 // information.
 func (cm *CommitteeMember) ComputeDataIssues(committee *Committee, orgNotMember bool) []string {
 	if cm == nil || committee == nil {
@@ -537,7 +545,7 @@ func (cm *CommitteeMember) validate(committee *Committee, existingStatus string,
 		return nil
 	}
 
-	if err := cm.checkOrganizationRequirement(committee); err != nil {
+	if err := cm.validateOrganizationFields(committee); err != nil {
 		return err
 	}
 
@@ -567,12 +575,27 @@ func (cm *CommitteeMember) validateVotingStatus(committee *Committee, existingSt
 	return nil
 }
 
+// validateOrganizationFields applies the organization requirement on a write. A member written with
+// no organization at all, where the caller did not send one (OrganizationSupplied is false), is an
+// individual rather than an incomplete submission, so NoOrganizationName is recorded instead of
+// rejecting the write. A seat that comes from a membership gets no such default, because it needs a
+// real organization. Everything else must meet checkOrganizationRequirement, including an
+// organization that was sent but was blank or was cleared before validation.
+func (cm *CommitteeMember) validateOrganizationFields(committee *Committee) error {
+	omitted := cm.Organization == (CommitteeMemberOrganization{}) && !cm.OrganizationSupplied
+	if committeeRequiresOrganization(committee) && omitted && !IsMembershipEntitlement(cm.AppointedBy) {
+		cm.Organization.Name = NoOrganizationName
+	}
+	return cm.checkOrganizationRequirement(committee)
+}
+
 // checkOrganizationRequirement returns a validation error when the committee requires an
 // organization (business_email_required or voting enabled) and the member does not have one.
 // The member meets it with an organization id, with both an organization name and website, or
-// with an explicit "no organization" (see CommitteeMemberOrganization.IsNone), except in a
+// with a recorded "no organization" (see CommitteeMemberOrganization.IsNone), except in a
 // seat that comes from a membership. Values are trimmed, so whitespace-only values count
-// as empty. validate and the organization_missing data issue both use it, so the two cannot drift.
+// as empty. It never changes the member: validateOrganizationFields and the organization_missing
+// data issue both use it, so the two cannot drift.
 func (cm *CommitteeMember) checkOrganizationRequirement(committee *Committee) error {
 	if !committeeRequiresOrganization(committee) {
 		return nil

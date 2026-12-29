@@ -371,8 +371,11 @@ type AcceptInviteOptionalBody struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -487,8 +490,11 @@ type CommitteeApplicationWithReadonlyAttributes struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -513,7 +519,8 @@ type CommitteeBaseWithReadonlyAttributes struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name *string
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category *string
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -651,7 +658,8 @@ type CommitteeFullWithReadonlyAttributes struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name *string
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category *string
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -810,8 +818,11 @@ type CommitteeInviteWithReadonlyAttributes struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -930,8 +941,11 @@ type CommitteeMemberBulkCreateRow struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1014,8 +1028,11 @@ type CommitteeMemberFullWithReadonlyAttributes struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1221,8 +1238,11 @@ type CreateCommitteeMemberPayload struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1254,7 +1274,8 @@ type CreateCommitteePayload struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name string
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category string
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -1405,8 +1426,11 @@ type CreateInvitePayload struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -1882,8 +1906,11 @@ type JoinCommitteeOptionalBody struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -2156,8 +2183,11 @@ type SubmitApplicationPayload struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string
@@ -2193,7 +2223,8 @@ type UpdateCommitteeBasePayload struct {
 	// The name of the committee. Required on create and update (the key must be
 	// present; an empty string passes validation and is stored).
 	Name string
-	// The category of the committee. Required on create and update.
+	// The category of the committee. Required on create and update. "Formation
+	// Group" organizes people during a project's formation, before launch.
 	Category string
 	// The description of the committee. Optional. On create, omit to leave it
 	// unset. On update (PUT is a full replace), omit or send null to clear it
@@ -2430,8 +2461,11 @@ type UpdateCommitteeMemberPayload struct {
 	// placeholder id with another organization's name: that name is kept and the
 	// choice is not recorded. When a member is written, a newly submitted
 	// placeholder id is not stored; the name records the choice. Invites and
-	// applications keep the placeholder id. On those committees a member appointed
-	// by Membership Entitlement must have a real organization.
+	// applications keep the placeholder id. When a member is written on those
+	// committees with no organization object, and no invite, application or
+	// profile supplies one, "no organization" is recorded; an organization object
+	// whose fields are all blank is rejected. On those committees a member
+	// appointed by Membership Entitlement must have a real organization.
 	Organization *struct {
 		// Organization ID
 		ID *string

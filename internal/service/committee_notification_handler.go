@@ -28,6 +28,10 @@ import (
 
 const committeeNotificationTimeout = 5 * time.Second
 
+// projectNameLookupTimeout is shorter than committeeNotificationTimeout so a
+// project service that does not answer leaves time to read the stored name.
+const projectNameLookupTimeout = 2 * time.Second
+
 type committeeNotificationHandler struct {
 	committeeReader             CommitteeReader
 	committeeWriterOrchestrator CommitteeWriter
@@ -85,6 +89,47 @@ func (h *committeeNotificationHandler) lookupRecipientHasAccount(ctx context.Con
 		return false
 	}
 	return username != ""
+}
+
+// groupProjectName returns the name of the project that owns the committee, or ""
+// when it is unknown. projectUID may be empty; it is then read from the committee.
+func (h *committeeNotificationHandler) groupProjectName(ctx context.Context, committeeUID, projectUID string) string {
+	var base *model.CommitteeBase
+	loadBase := func() {
+		if h.committeeReader == nil {
+			return
+		}
+		readCtx, cancel := context.WithTimeout(ctx, committeeNotificationTimeout)
+		defer cancel()
+		b, _, err := h.committeeReader.GetBase(readCtx, committeeUID)
+		if err != nil {
+			slog.WarnContext(ctx, "failed to load committee for its project name",
+				"error", err, "committee_uid", committeeUID)
+			return
+		}
+		base = b
+	}
+
+	if projectUID == "" {
+		loadBase()
+		if base != nil {
+			projectUID = base.ProjectUID
+		}
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, projectNameLookupTimeout)
+	defer cancel()
+	if name := ResolveProjectName(lookupCtx, h.projectReader, projectUID, ""); name != "" {
+		return name
+	}
+
+	if base == nil {
+		loadBase()
+	}
+	if base == nil {
+		return ""
+	}
+	return strings.TrimSpace(base.ProjectName)
 }
 
 // HandleCommitteeMemberCreated handles committee_member.created events and notifies
@@ -157,6 +202,7 @@ func (h *committeeNotificationHandler) HandleCommitteeMemberCreated(ctx context.
 	subject, html, text, err := emailsvc.RenderCommitteeRoleNotification(emailsvc.CommitteeRoleNotificationData{
 		RecipientName: recipientName,
 		CommitteeName: member.CommitteeName,
+		ProjectName:   h.groupProjectName(ctx, member.CommitteeUID, member.ProjectUID),
 		Role:          "Member",
 		CommitteeURL:  committeeURL,
 		InviterName:   inviterName,
@@ -211,11 +257,16 @@ func (h *committeeNotificationHandler) sendMemberInvite(ctx context.Context, mem
 	// createdBy, account on member.Email.
 	var inviterName string
 	var recipientHasAccount bool
+	var projectName string
 	var wg sync.WaitGroup
 	resolveCtx, resolveCancel := context.WithTimeout(ctx, committeeNotificationTimeout)
 	defer resolveCancel()
 
-	wg.Add(2)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		projectName = h.groupProjectName(resolveCtx, member.CommitteeUID, member.ProjectUID)
+	}()
 	go func() {
 		defer wg.Done()
 		if createdBy == "" || h.userReader == nil {
@@ -249,11 +300,7 @@ func (h *committeeNotificationHandler) sendMemberInvite(ctx context.Context, mem
 		Inviter: &inviteapi.Inviter{
 			Name: inviterName,
 		},
-		Resource: &inviteapi.Resource{
-			UID:  member.CommitteeUID,
-			Name: member.CommitteeName,
-			Type: "group",
-		},
+		Resource:            GroupInviteResource(member.CommitteeUID, member.CommitteeName, projectName),
 		Role:                string(inviteapi.InviteRoleMember),
 		ReturnURL:           deepLinkURL,
 		RecipientHasAccount: recipientHasAccount,
@@ -327,6 +374,8 @@ func (h *committeeNotificationHandler) HandleCommitteeSettingsUpdated(ctx contex
 		resolveCancel()
 	}
 
+	projectName := h.groupProjectName(ctx, data.CommitteeUID, "")
+
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(5)
 
@@ -398,11 +447,7 @@ func (h *committeeNotificationHandler) HandleCommitteeSettingsUpdated(ctx contex
 					Inviter: &inviteapi.Inviter{
 						Name: inviterNameForInvite,
 					},
-					Resource: &inviteapi.Resource{
-						UID:  data.CommitteeUID,
-						Name: data.CommitteeName,
-						Type: "group",
-					},
+					Resource:            GroupInviteResource(data.CommitteeUID, data.CommitteeName, projectName),
 					Role:                inviteRole,
 					ReturnURL:           committeeURL,
 					RecipientHasAccount: settingsRecipientHasAccount,
@@ -440,6 +485,7 @@ func (h *committeeNotificationHandler) HandleCommitteeSettingsUpdated(ctx contex
 				emailSubject, emailHTML, emailText, renderErr = emailsvc.RenderCommitteeRoleNotification(emailsvc.CommitteeRoleNotificationData{
 					RecipientName: recipientName,
 					CommitteeName: data.CommitteeName,
+					ProjectName:   projectName,
 					Role:          roleDisplay,
 					CommitteeURL:  committeeURL,
 					InviterName:   inviterName,
@@ -454,6 +500,7 @@ func (h *committeeNotificationHandler) HandleCommitteeSettingsUpdated(ctx contex
 				emailSubject, emailHTML, emailText, renderErr = emailsvc.RenderCommitteeRoleUpdated(emailsvc.CommitteeRoleUpdatedData{
 					RecipientName: recipientName,
 					CommitteeName: data.CommitteeName,
+					ProjectName:   projectName,
 					OldRoles:      oldRoles,
 					NewRoles:      newRoles,
 					CommitteeURL:  committeeURL,
@@ -463,6 +510,7 @@ func (h *committeeNotificationHandler) HandleCommitteeSettingsUpdated(ctx contex
 				emailSubject, emailHTML, emailText, renderErr = emailsvc.RenderCommitteeRoleRemoved(emailsvc.CommitteeRoleRemovedData{
 					RecipientName: recipientName,
 					CommitteeName: data.CommitteeName,
+					ProjectName:   projectName,
 					OldRoles:      oldRoles,
 					InviterName:   inviterName,
 				})
@@ -944,6 +992,7 @@ func (h *committeeNotificationHandler) HandleCommitteeMemberDeleted(ctx context.
 	subject, html, text, renderErr := emailsvc.RenderCommitteeRoleRemoved(emailsvc.CommitteeRoleRemovedData{
 		RecipientName: recipientName,
 		CommitteeName: member.CommitteeName,
+		ProjectName:   h.groupProjectName(ctx, member.CommitteeUID, member.ProjectUID),
 		OldRoles:      oldRoleNames,
 		InviterName:   "A committee administrator",
 	})
@@ -1532,6 +1581,17 @@ func (h *committeeNotificationHandler) collectCommitteeWriters(ctx context.Conte
 	}
 
 	return writers
+}
+
+// GroupInviteResource builds the invite resource for a group, naming the project
+// in the resource name (see emailsvc.GroupInviteName).
+func GroupInviteResource(committeeUID, committeeName, projectName string) *inviteapi.Resource {
+	name, resourceType := emailsvc.GroupInviteName(committeeName, projectName)
+	return &inviteapi.Resource{
+		UID:  committeeUID,
+		Name: name,
+		Type: resourceType,
+	}
 }
 
 // roleChangeKind describes what changed for a user between old and new settings.

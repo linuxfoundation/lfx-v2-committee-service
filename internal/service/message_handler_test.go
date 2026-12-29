@@ -1850,7 +1850,7 @@ func TestHandleCommitteeMemberCreated(t *testing.T) {
 				assert.Len(t, tt.emailSender.calls, tt.wantEmailCount, "email call count")
 				if tt.wantEmailCount > 0 {
 					assert.Equal(t, "alice@example.com", tt.emailSender.calls[0].To)
-					assert.Contains(t, tt.emailSender.calls[0].Subject, "TSC Committee")
+					assert.Contains(t, tt.emailSender.calls[0].Subject, "TSC group")
 					assert.Contains(t, tt.emailSender.calls[0].HTML, "Alice Smith")
 					assert.Contains(t, tt.emailSender.calls[0].HTML, "https://app.dev.lfx.dev/project/groups/committee-1")
 					if tt.wantEmailInviterName != "" {
@@ -1864,7 +1864,7 @@ func TestHandleCommitteeMemberCreated(t *testing.T) {
 					req := tt.inviteSender.calls[0]
 					if assert.NotNil(t, req.Resource, "Resource must be set") {
 						assert.Equal(t, "committee-1", req.Resource.UID)
-						assert.Equal(t, "TSC Committee", req.Resource.Name)
+						assert.Equal(t, "TSC", req.Resource.Name)
 						assert.Equal(t, "group", req.Resource.Type)
 					}
 					assert.Contains(t, req.ReturnURL, "committee-1")
@@ -2141,7 +2141,7 @@ func TestHandleCommitteeSettingsUpdated(t *testing.T) {
 			assert.Len(t, sender.calls, tt.wantSendCount)
 			if tt.wantSendCount > 0 {
 				assert.Contains(t, sender.calls[0].HTML, "https://app.dev.lfx.dev/project/groups/committee-1")
-				assert.Contains(t, sender.calls[0].Subject, "TSC Committee")
+				assert.Contains(t, sender.calls[0].Subject, "TSC group")
 			}
 			// Verify correct display role labels in email content (Writer→Manage, Auditor→View)
 			if tt.name == "new writer added — one email sent with Writer role" {
@@ -2322,7 +2322,7 @@ func TestHandleCommitteeMemberDeleted(t *testing.T) {
 			assert.Len(t, sender.calls, tt.wantEmailCount, "email call count")
 			if tt.wantEmailCount > 0 {
 				assert.Equal(t, "alice@example.com", sender.calls[0].To)
-				assert.Contains(t, sender.calls[0].Subject, "TSC Committee")
+				assert.Contains(t, sender.calls[0].Subject, "TSC group")
 				assert.Contains(t, sender.calls[0].HTML, "Alice Smith")
 				assert.Contains(t, sender.calls[0].HTML, "Member", "previous role in removal email")
 			}

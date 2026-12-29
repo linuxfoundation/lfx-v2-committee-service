@@ -199,6 +199,7 @@ func run() error {
 		service.InviteSenderImpl(ctx),
 		service.LFXSelfServeBaseURL(),
 		userReader,
+		projectRetriever,
 		linkReaderUseCase,
 		linkWriterUseCase,
 		docReaderUseCase,

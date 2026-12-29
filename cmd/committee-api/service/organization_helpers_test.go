@@ -23,7 +23,7 @@ func TestAcceptInviteOrganization(t *testing.T) {
 		orgID := "org-123456"
 		orgName := "Payload Org"
 		orgWebsite := "https://payload.org"
-		org := acceptInviteOrganization(invite, &orgID, &orgName, &orgWebsite)
+		org := acceptInviteOrganization(invite, true, &orgID, &orgName, &orgWebsite)
 		assert.Equal(t, "org-123456", org.ID)
 		assert.Equal(t, "Payload Org", org.Name)
 		assert.Equal(t, "https://payload.org", org.Website)
@@ -32,7 +32,7 @@ func TestAcceptInviteOrganization(t *testing.T) {
 	t.Run("uses payload name and website without ID", func(t *testing.T) {
 		orgName := "Payload Org"
 		orgWebsite := "https://payload.org"
-		org := acceptInviteOrganization(invite, nil, &orgName, &orgWebsite)
+		org := acceptInviteOrganization(invite, true, nil, &orgName, &orgWebsite)
 		assert.Equal(t, "Payload Org", org.Name)
 		assert.Equal(t, "https://payload.org", org.Website)
 		assert.Empty(t, org.ID)
@@ -40,15 +40,23 @@ func TestAcceptInviteOrganization(t *testing.T) {
 
 	t.Run("uses payload name-only without ID", func(t *testing.T) {
 		orgName := "Payload Org"
-		org := acceptInviteOrganization(invite, nil, &orgName, nil)
+		org := acceptInviteOrganization(invite, true, nil, &orgName, nil)
 		assert.Equal(t, "Payload Org", org.Name)
 		assert.Empty(t, org.Website)
 		assert.Empty(t, org.ID)
 	})
 
-	t.Run("falls back to invite when payload has no organization data", func(t *testing.T) {
-		org := acceptInviteOrganization(invite, nil, nil, nil)
+	t.Run("falls back to invite when organization is omitted entirely", func(t *testing.T) {
+		org := acceptInviteOrganization(invite, false, nil, nil, nil)
 		assert.Equal(t, "Invite Org", org.Name)
 		assert.Equal(t, "https://invite.org", org.Website)
+	})
+
+	t.Run("does not fall back to invite when organization is supplied but blank", func(t *testing.T) {
+		blank := "   "
+		org := acceptInviteOrganization(invite, true, nil, &blank, &blank)
+		assert.Empty(t, org.ID)
+		assert.Empty(t, org.Name)
+		assert.Empty(t, org.Website)
 	})
 }

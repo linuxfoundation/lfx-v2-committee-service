@@ -72,13 +72,15 @@ func normalizeMemberOrganization(org *model.CommitteeMemberOrganization) {
 }
 
 // acceptInviteOrganization selects the organization for member creation on invite accept.
-// When the accept payload carries any organization data (ID, name, or website), it is used
-// as-is. The stored invite organization is only used when the payload supplies nothing at
-// all, preserving any pre-filled org on the invite as a fallback.
-func acceptInviteOrganization(invite *model.CommitteeInvite, id, name, website *string) model.CommitteeMemberOrganization {
-	payloadOrg := organizationFromOptionalFields(id, name, website)
-	if organizationHasData(payloadOrg) {
-		return payloadOrg
+// The stored invite organization is only used as a fallback when the accept payload omits
+// an organization object entirely (supplied == false). When the payload supplies an
+// organization object — even one whose fields are all empty or whitespace-only — that
+// payload value is used as-is, so a supplied-but-blank organization is never silently
+// replaced by the invite's own organization; it is left for validateOrganizationFields'
+// OrganizationSupplied check to reject on org-gated committees.
+func acceptInviteOrganization(invite *model.CommitteeInvite, supplied bool, id, name, website *string) model.CommitteeMemberOrganization {
+	if !supplied {
+		return inviteOrganizationValue(invite)
 	}
-	return inviteOrganizationValue(invite)
+	return organizationFromOptionalFields(id, name, website)
 }

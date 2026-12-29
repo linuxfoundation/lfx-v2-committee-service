@@ -2,7 +2,7 @@
 {{- /* SPDX-License-Identifier: MIT */ -}}
 Hi{{if .RecipientName}} {{.RecipientName}}{{end}},
 
-{{.InviterName}} has removed you from the {{.CommitteeName}} committee in LFX Self-Serve.
+{{.InviterName}} has removed you from the {{.GroupName}}{{if .ProjectName}} in {{.ProjectName}}{{end}} in LFX Self-Serve.
 
 {{if .OldJoinedRoles}}Your previous role was {{.OldJoinedRoles}}. You no longer have access to this committee's resources.{{else}}You no longer have access to this committee's resources.{{end}}
 
