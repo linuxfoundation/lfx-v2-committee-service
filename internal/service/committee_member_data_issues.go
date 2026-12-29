@@ -30,7 +30,7 @@ const (
 	// OrgStatusMember means the id resolves to a live b2b_org.
 	OrgStatusMember
 	// OrgStatusNotMember means the id is set but does not resolve to a live b2b_org: it is not
-	// SFID-shaped, it is the v1 placeholder, or member-service reports it not found.
+	// SFID-shaped, it is a v1 placeholder, or member-service reports it not found.
 	OrgStatusNotMember
 )
 

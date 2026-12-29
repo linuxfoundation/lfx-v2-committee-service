@@ -172,20 +172,43 @@ type CommitteeMemberOrganization struct {
 }
 
 // NoOrganizationName is the organization name that records, explicitly, that a
-// member has no organization. It is the name of the v1 placeholder Account (see
-// utils.IsV1PlaceholderOrgSFID), whose id is cleared on write, so the name is what
-// is stored and read back.
+// member has no organization. It is the name of the main v1 placeholder Account (see
+// utils.IsV1PlaceholderOrgSFID). Placeholder ids are cleared on write, so this name is
+// what is stored and read back.
 const NoOrganizationName = "Individual - No Account"
 
+// noOrganizationNames are the names of the v1 placeholder Accounts. v1 sync sends a
+// placeholder id together with its Account name, so each name must be recognized once
+// the id is cleared.
+var noOrganizationNames = []string{
+	NoOrganizationName,
+	"Individual - No Account 20",
+	"individual with no account",
+}
+
 // IsNone reports whether the organization explicitly records that the member has
-// no organization: the v1 placeholder Account id, or its name without an id. An
-// empty organization is not explicit and reports false.
+// no organization: a v1 placeholder Account id, or the name of one without an id.
+// Case and surrounding whitespace in the name are ignored. An empty organization is
+// not explicit and reports false.
 func (o CommitteeMemberOrganization) IsNone() bool {
 	id := strings.TrimSpace(o.ID)
 	if id != "" {
 		return utils.IsV1PlaceholderOrgSFID(id)
 	}
-	return strings.EqualFold(strings.TrimSpace(o.Name), NoOrganizationName)
+	name := strings.TrimSpace(o.Name)
+	return slices.ContainsFunc(noOrganizationNames, func(placeholder string) bool {
+		return strings.EqualFold(name, placeholder)
+	})
+}
+
+// NormalizeNone stores an explicit "no organization" under exactly NoOrganizationName, because
+// consumers compare that string. An organization that still has an id is left unchanged. Member
+// writes call it after validation, so rewriting a stored variant never counts as an organization
+// change (see OrganizationChanged).
+func (o *CommitteeMemberOrganization) NormalizeNone() {
+	if strings.TrimSpace(o.ID) == "" && o.IsNone() {
+		o.Name = NoOrganizationName
+	}
 }
 
 // BuildIndexKey generates a SHA-256 hash for use as a NATS KV key.

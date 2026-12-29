@@ -192,6 +192,30 @@ func TestCommitteeWriterOrchestrator_UpdateMember_DataIssues(t *testing.T) {
 			wantOrgName:  model.NoOrganizationName,
 		},
 		{
+			name:     "changing to a case variant of the no organization name stores the standard name",
+			voting:   true,
+			existing: model.CommitteeMemberBase{Voting: model.CommitteeMemberVotingInfo{Status: "Voting Rep"}, Organization: model.CommitteeMemberOrganization{ID: liveOrgSFID, Name: "Example"}},
+			edit: func(m *model.CommitteeMember) {
+				m.Organization = model.CommitteeMemberOrganization{Name: "individual - no account"}
+			},
+			businessMail: true,
+			wantOrgName:  model.NoOrganizationName,
+		},
+		{
+			// The rewrite runs after validation, so it does not count as an organization change
+			// that would reject the unrelated edit.
+			name:   "unrelated edit on a membership seat stored with a variant succeeds and stores the standard name",
+			voting: true,
+			existing: model.CommitteeMemberBase{
+				AppointedBy:  "Membership Entitlement",
+				Voting:       model.CommitteeMemberVotingInfo{Status: "Voting Rep"},
+				Organization: model.CommitteeMemberOrganization{Name: "individual - no account"},
+			},
+			edit:        func(m *model.CommitteeMember) { m.JobTitle = "Engineer" },
+			wantOrgName: model.NoOrganizationName,
+			wantIssues:  []string{model.DataIssueOrganizationMissing},
+		},
+		{
 			name:     "resolving the organization clears the flag",
 			existing: model.CommitteeMemberBase{Organization: model.CommitteeMemberOrganization{ID: unknownOrgSFID}, DataIssues: []string{model.DataIssueOrganizationNotMember}},
 			edit: func(m *model.CommitteeMember) {
@@ -267,54 +291,101 @@ func TestCommitteeWriterOrchestrator_CreateMember_DataIssues(t *testing.T) {
 		}}
 	}
 
-	t.Run("a member without an organization on a voting committee defaults to individual sentinel", func(t *testing.T) {
-		orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, true, false, model.CommitteeMemberBase{})
-		created, err := orchestrator.CreateMember(context.Background(), newMember(model.CommitteeMemberOrganization{}, "Voting Rep"), false, true)
-		require.NoError(t, err)
-		assert.Equal(t, model.NoOrganizationName, created.Organization.Name)
-		assert.Empty(t, created.DataIssues)
-		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
-	})
-
-	t.Run("a compliant member is created without issues", func(t *testing.T) {
-		orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, true, false, model.CommitteeMemberBase{})
-		created, err := orchestrator.CreateMember(context.Background(), newMember(model.CommitteeMemberOrganization{ID: liveOrgSFID}, "Voting Rep"), false, true)
-		require.NoError(t, err)
-		assert.Empty(t, created.DataIssues)
-		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
-	})
-
-	t.Run("a member explicitly without an organization is created without issues", func(t *testing.T) {
-		orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, true, true, model.CommitteeMemberBase{})
-		created, err := orchestrator.CreateMember(context.Background(),
-			newMember(model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: model.NoOrganizationName}, "Voting Rep"), false, true)
-		require.NoError(t, err)
-		assert.Empty(t, created.Organization.ID)
-		assert.Equal(t, model.NoOrganizationName, created.Organization.Name)
-		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
-	})
-
-	t.Run("a placeholder id sent with another name keeps that name", func(t *testing.T) {
-		orchestrator, _, _ := setupDataIssuesUpdate(t, true, false, model.CommitteeMemberBase{})
-		_, err := orchestrator.CreateMember(context.Background(),
-			newMember(model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: "Example"}, "Voting Rep"), false, true)
-		var validation errs.Validation
-		require.ErrorAs(t, err, &validation)
-
-		created, err := orchestrator.CreateMember(context.Background(),
-			newMember(model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: "Example", Website: "https://example.com"}, "Voting Rep"), false, true)
-		require.NoError(t, err)
-		assert.Equal(t, model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"}, created.Organization)
-	})
-
-	t.Run("a member with only a name and website is created without organization_missing", func(t *testing.T) {
-		orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, false, true, model.CommitteeMemberBase{})
-		created, err := orchestrator.CreateMember(context.Background(),
-			newMember(model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"}, ""), false, true)
-		require.NoError(t, err)
-		assert.Empty(t, created.DataIssues)
-		assert.Empty(t, memberWriter.members[created.UID].DataIssues)
-	})
+	noOrganization := model.CommitteeMemberOrganization{Name: model.NoOrganizationName}
+	tests := []struct {
+		name         string
+		voting       bool
+		businessMail bool
+		org          model.CommitteeMemberOrganization
+		status       string
+		wantOrg      model.CommitteeMemberOrganization
+		wantErr      bool
+	}{
+		{
+			name:    "a member without an organization on a voting committee defaults to individual sentinel",
+			voting:  true,
+			status:  "Voting Rep",
+			wantOrg: noOrganization,
+		},
+		{
+			name:    "a compliant member is created without issues",
+			voting:  true,
+			org:     model.CommitteeMemberOrganization{ID: liveOrgSFID},
+			status:  "Voting Rep",
+			wantOrg: model.CommitteeMemberOrganization{ID: liveOrgSFID},
+		},
+		{
+			name:         "a member explicitly without an organization is created without issues",
+			voting:       true,
+			businessMail: true,
+			org:          model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: model.NoOrganizationName},
+			status:       "Voting Rep",
+			wantOrg:      noOrganization,
+		},
+		{
+			name:    "a case variant of the no organization name is stored as the standard name",
+			voting:  true,
+			org:     model.CommitteeMemberOrganization{Name: " individual - no account "},
+			status:  "Voting Rep",
+			wantOrg: noOrganization,
+		},
+		{
+			name:    "a case variant is stored as the standard name when no organization is required",
+			org:     model.CommitteeMemberOrganization{Name: "individual - no account"},
+			wantOrg: noOrganization,
+		},
+		{
+			name:    "the second placeholder account is stored as no organization",
+			voting:  true,
+			org:     model.CommitteeMemberOrganization{ID: "001QP00000d1O8QYAU", Name: "Individual - No Account 20"},
+			status:  "Voting Rep",
+			wantOrg: noOrganization,
+		},
+		{
+			name:    "the third placeholder account is stored as no organization",
+			voting:  true,
+			org:     model.CommitteeMemberOrganization{ID: "001Kc000002THcsIAG", Name: "individual with no account"},
+			status:  "Voting Rep",
+			wantOrg: noOrganization,
+		},
+		{
+			name:    "a placeholder id sent with another name alone is rejected",
+			voting:  true,
+			org:     model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: "Example"},
+			status:  "Voting Rep",
+			wantErr: true,
+		},
+		{
+			name:    "a placeholder id sent with another name and a website keeps both",
+			voting:  true,
+			org:     model.CommitteeMemberOrganization{ID: placeholderOrgSFID, Name: "Example", Website: "https://example.com"},
+			status:  "Voting Rep",
+			wantOrg: model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"},
+		},
+		{
+			name:         "a member with only a name and website is created without organization_missing",
+			businessMail: true,
+			org:          model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"},
+			wantOrg:      model.CommitteeMemberOrganization{Name: "Example", Website: "https://example.com"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orchestrator, memberWriter, _ := setupDataIssuesUpdate(t, tt.voting, tt.businessMail, model.CommitteeMemberBase{})
+			created, err := orchestrator.CreateMember(context.Background(), newMember(tt.org, tt.status), false, true)
+			if tt.wantErr {
+				var validation errs.Validation
+				require.ErrorAs(t, err, &validation)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantOrg, created.Organization)
+			assert.Empty(t, created.DataIssues)
+			stored := memberWriter.members[created.UID]
+			assert.Equal(t, tt.wantOrg, stored.Organization)
+			assert.Empty(t, stored.DataIssues)
+		})
+	}
 }
 
 func TestCommitteeWriterOrchestrator_ReassignMember_CarriesNoneVotingStatus(t *testing.T) {

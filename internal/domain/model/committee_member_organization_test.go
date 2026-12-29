@@ -21,12 +21,36 @@ func TestCommitteeMemberOrganization_IsNone(t *testing.T) {
 		{name: "placeholder id", org: CommitteeMemberOrganization{ID: "0014100001NrJWnAAN"}, want: true},
 		{name: "placeholder name without an id", org: CommitteeMemberOrganization{Name: NoOrganizationName}, want: true},
 		{name: "placeholder name ignores case and whitespace", org: CommitteeMemberOrganization{Name: "  individual - no account "}, want: true},
+		{name: "second placeholder id", org: CommitteeMemberOrganization{ID: "001QP00000d1O8QYAU", Name: "Individual - No Account 20"}, want: true},
+		{name: "second placeholder name without an id", org: CommitteeMemberOrganization{Name: "Individual - No Account 20"}, want: true},
+		{name: "third placeholder id", org: CommitteeMemberOrganization{ID: "001Kc000002THcsIAG", Name: "individual with no account"}, want: true},
+		{name: "third placeholder name without an id", org: CommitteeMemberOrganization{Name: "Individual With No Account"}, want: true},
 		{name: "a real id wins over the placeholder name", org: CommitteeMemberOrganization{ID: "001B000000IqhSLIAZ", Name: NoOrganizationName}},
 		{name: "another name", org: CommitteeMemberOrganization{Name: "Individual"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, tt.org.IsNone())
+		})
+	}
+}
+
+func TestCommitteeMemberOrganization_NormalizeNone(t *testing.T) {
+	tests := []struct {
+		name string
+		org  CommitteeMemberOrganization
+		want CommitteeMemberOrganization
+	}{
+		{name: "case and whitespace variant", org: CommitteeMemberOrganization{Name: " individual - no account "}, want: CommitteeMemberOrganization{Name: NoOrganizationName}},
+		{name: "another placeholder name keeps the website", org: CommitteeMemberOrganization{Name: "Individual - No Account 20", Website: "http://placeholder.example"}, want: CommitteeMemberOrganization{Name: NoOrganizationName, Website: "http://placeholder.example"}},
+		{name: "a stored placeholder id is left unchanged", org: CommitteeMemberOrganization{ID: "0014100001NrJWnAAN", Name: "Example"}, want: CommitteeMemberOrganization{ID: "0014100001NrJWnAAN", Name: "Example"}},
+		{name: "a real organization is left unchanged", org: CommitteeMemberOrganization{Name: "Example"}, want: CommitteeMemberOrganization{Name: "Example"}},
+		{name: "empty stays empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.org.NormalizeNone()
+			assert.Equal(t, tt.want, tt.org)
 		})
 	}
 }
