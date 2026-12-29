@@ -910,7 +910,7 @@ var JoinCommitteeOptionalBody = dsl.Type("join-committee-optional-body", func() 
 // Organization Information Attributes
 func OrganizationInfoAttributes() {
 	dsl.Attribute("organization", func() {
-		dsl.Description("Organization information for the committee member")
+		dsl.Description("Organization information for the committee member. When the committee has voting enabled or requires a business email, send an id, both a name and a website, or an explicit \"no organization\": the name \"Individual - No Account\" (any case) or a v1 placeholder id (0014100001NrJWnAAN, 001QP00000d1O8QYAU or 001Kc000002THcsIAG). The names of the other two placeholder accounts, \"Individual - No Account 20\" and \"individual with no account\", are accepted too. Do not send a placeholder id with another organization's name: that name is kept and the choice is not recorded. When a member is written, a newly submitted placeholder id is not stored and the name is stored as \"Individual - No Account\". Invites and applications keep what was sent. When a member is written on those committees with no organization object, and no invite, application or profile supplies one, \"no organization\" is recorded; an organization object whose fields are all blank is rejected. On those committees a member appointed by Membership Entitlement must have a real organization.")
 		OrganizationIDAttribute()
 		OrganizationNameAttribute()
 		OrganizationWebsiteAttribute()
@@ -974,7 +974,7 @@ func CommitteeCategoryMemberAttribute() {
 // MemberDataIssuesAttribute is the DSL attribute for a member's read-only data issues.
 func MemberDataIssuesAttribute() {
 	dsl.Attribute("data_issues", dsl.ArrayOf(dsl.String), "Read-only. Problems with the member's stored data, computed on every member write and when the committee's enable_voting or business_email_required changes: "+
-		"organization_missing (the committee requires an organization and the member has neither an organization id nor both an organization name and website; values are trimmed), "+
+		"organization_missing (the committee requires an organization and the member has neither an organization id nor both an organization name and website, and is not explicitly recorded as having no organization; a member appointed by Membership Entitlement who is recorded that way, or whose stored id is still a placeholder id, is flagged; values are trimmed), "+
 		"organization_not_member (the organization id does not resolve to a B2B organization), "+
 		"voting_status_missing (the committee has voting enabled and the voting status is empty or None). "+
 		"Omitted when there are none, and for members not written since this field was introduced until the backfill has run.", func() {

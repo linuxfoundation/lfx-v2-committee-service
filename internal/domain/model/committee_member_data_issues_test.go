@@ -35,6 +35,7 @@ func TestCommitteeMember_ComputeDataIssues(t *testing.T) {
 		name         string
 		committee    *Committee
 		member       *CommitteeMember
+		appointedBy  string
 		orgNotMember bool
 		want         []string
 	}{
@@ -69,6 +70,11 @@ func TestCommitteeMember_ComputeDataIssues(t *testing.T) {
 			committee: dataIssuesCommittee(false, true),
 			member:    dataIssuesMember("", "Example", "", ""),
 			want:      []string{DataIssueOrganizationMissing},
+		},
+		{
+			name:      "an explicit no organization is not organization_missing",
+			committee: dataIssuesCommittee(true, true),
+			member:    dataIssuesMember("", " individual - no account ", "", "Voting Rep"),
 		},
 		{
 			name:      "website without a name is organization_missing",
@@ -135,9 +141,26 @@ func TestCommitteeMember_ComputeDataIssues(t *testing.T) {
 			orgNotMember: true,
 			want:         []string{DataIssueOrganizationNotMember, DataIssueVotingStatusMissing},
 		},
+		{
+			name:         "a stored placeholder id is no organization whatever the name",
+			committee:    dataIssuesCommittee(true, false),
+			member:       dataIssuesMember("0014100001NrJWnAAN", "Example", "https://company.example", "Voting Rep"),
+			appointedBy:  "Community",
+			orgNotMember: true,
+			want:         []string{DataIssueOrganizationNotMember},
+		},
+		{
+			name:         "a stored placeholder id does not meet a membership seat",
+			committee:    dataIssuesCommittee(true, false),
+			member:       dataIssuesMember("0014100001NrJWnAAN", "Example", "https://company.example", "Voting Rep"),
+			appointedBy:  "Membership Entitlement",
+			orgNotMember: true,
+			want:         []string{DataIssueOrganizationMissing, DataIssueOrganizationNotMember},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.member.AppointedBy = tt.appointedBy
 			assert.Equal(t, tt.want, tt.member.ComputeDataIssues(tt.committee, tt.orgNotMember))
 		})
 	}
@@ -200,6 +223,16 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 		return &c
 	}
 	nonCompliant := dataIssuesMember("", "", "", "")
+	noOrganization := func(appointedBy string) *CommitteeMember {
+		m := dataIssuesMember("", NoOrganizationName, "", "Voting Rep")
+		m.AppointedBy = appointedBy
+		return m
+	}
+	membershipSeat := func(orgName, orgWebsite string) *CommitteeMember {
+		m := dataIssuesMember("", orgName, orgWebsite, "Voting Rep")
+		m.AppointedBy = "Membership Entitlement"
+		return m
+	}
 
 	tests := []struct {
 		name      string
@@ -267,6 +300,32 @@ func TestCommitteeMember_ValidateUpdate_SettingsRulesOnlyOnRelevantChanges(t *te
 			existing:  nonCompliant,
 		},
 		{
+			name:      "becoming a membership seat runs the organization rule",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  noOrganization("Membership Entitlement"),
+			existing:  noOrganization("Community"),
+			wantErr:   "an organization is required for a member appointed by Membership Entitlement",
+		},
+		{
+			name:      "unrelated edit on a membership seat without organization succeeds",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  withJobTitle(noOrganization("Membership Entitlement"), "Engineer"),
+			existing:  noOrganization("Membership Entitlement"),
+		},
+		{
+			name:      "resending a variant of the stored no organization name is not a change",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  membershipSeat("Individual - No Account 20", ""),
+			existing:  noOrganization("Membership Entitlement"),
+		},
+		{
+			name:      "replacing a real organization with a no organization variant is a change",
+			committee: dataIssuesCommittee(true, false),
+			incoming:  membershipSeat("Individual - No Account 20", ""),
+			existing:  membershipSeat("Example", "https://example.com"),
+			wantErr:   "an organization is required for a member appointed by Membership Entitlement",
+		},
+		{
 			name:      "email is still required when the settings rules are skipped",
 			committee: dataIssuesCommittee(false, false),
 			incoming:  &CommitteeMember{},
@@ -300,12 +359,12 @@ func TestCommitteeMember_ValidateCreateWithExistingStatus(t *testing.T) {
 	noOrg := dataIssuesMember("", "", "", "Voting Rep")
 	assert.NoError(t, noOrg.ValidateCreateWithExistingStatus(committee, "None"),
 		"a completely empty organization on a reassignment defaults to the individual sentinel, as it would on any other write")
-	assert.Equal(t, individualNoAccountOrgName, noOrg.Organization.Name)
+	assert.Equal(t, NoOrganizationName, noOrg.Organization.Name)
 }
 
 // TestCommitteeMember_IndividualSentinel_SurvivesLaterRevalidation is a regression test for the
 // sentinel being rejected on its own later re-validation (PR #320 review feedback): a member
-// created with no organization at all is assigned the individualNoAccountOrgName sentinel, and a
+// created with no organization at all is assigned the NoOrganizationName sentinel, and a
 // later update that re-runs the organization rule for an unrelated reason (here, a voting status
 // change) must not reject that already-persisted sentinel.
 func TestCommitteeMember_IndividualSentinel_SurvivesLaterRevalidation(t *testing.T) {
@@ -313,7 +372,7 @@ func TestCommitteeMember_IndividualSentinel_SurvivesLaterRevalidation(t *testing
 
 	created := dataIssuesMember("", "", "", "Observer")
 	require.NoError(t, created.ValidateCreateWithExistingStatus(committee, ""))
-	assert.Equal(t, individualNoAccountOrgName, created.Organization.Name,
+	assert.Equal(t, NoOrganizationName, created.Organization.Name,
 		"a true individual member is assigned the sentinel on create")
 
 	existing := *created
@@ -322,7 +381,7 @@ func TestCommitteeMember_IndividualSentinel_SurvivesLaterRevalidation(t *testing
 
 	err := incoming.ValidateUpdateWithOptions(committee, &existing, MemberValidationOptions{})
 	require.NoError(t, err, "an unrelated voting-status change must not reject the member's own already-persisted sentinel")
-	assert.Equal(t, individualNoAccountOrgName, incoming.Organization.Name,
+	assert.Equal(t, NoOrganizationName, incoming.Organization.Name,
 		"the sentinel is left untouched, not reassigned")
 }
 
@@ -342,7 +401,7 @@ func TestCommitteeMember_ValidateOrganizationFields_OrganizationSupplied(t *test
 
 	notSupplied := dataIssuesMember("", "", "", "Voting Rep")
 	require.NoError(t, notSupplied.ValidateCreate(committee))
-	assert.Equal(t, individualNoAccountOrgName, notSupplied.Organization.Name,
+	assert.Equal(t, NoOrganizationName, notSupplied.Organization.Name,
 		"a caller who never supplied organization data at all still gets the sentinel")
 }
 

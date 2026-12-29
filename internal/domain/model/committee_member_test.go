@@ -16,12 +16,23 @@ import (
 )
 
 func TestCommitteeMember_ValidateCreate(t *testing.T) {
-	committee := &Committee{CommitteeBase: CommitteeBase{Category: "Other"}}
+	const (
+		orgRequiredError    = "organization id or organization name and domain are required when business email is required or voting is enabled"
+		membershipSeatError = "an organization is required for a member appointed by Membership Entitlement"
+	)
+	noRequirements := &Committee{CommitteeBase: CommitteeBase{Category: "Other"}}
+	voting := dataIssuesCommittee(true, false)
+	businessEmail := dataIssuesCommittee(false, true)
+	noOrganization := CommitteeMemberOrganization{Name: NoOrganizationName}
 	tests := []struct {
-		name          string
-		firstName     string
-		lastName      string
-		expectedError string
+		name                 string
+		committee            *Committee // defaults to noRequirements
+		firstName            string
+		lastName             string
+		organization         CommitteeMemberOrganization
+		organizationSupplied bool
+		appointedBy          string
+		expectedError        string
 	}{
 		{name: "omitted names", expectedError: "first_name is required"},
 		{name: "empty first name", lastName: "Last", expectedError: "first_name is required"},
@@ -30,12 +41,30 @@ func TestCommitteeMember_ValidateCreate(t *testing.T) {
 		{name: "whitespace last name", firstName: "First", lastName: " \t\n\u2003", expectedError: "last_name is required"},
 		{name: "valid names", firstName: "First", lastName: "Last"},
 		{name: "names with surrounding spaces", firstName: " First ", lastName: " Last "},
+		{name: "voting, explicit no organization", committee: voting, firstName: "First", lastName: "Last", organization: noOrganization},
+		{name: "voting, omitted organization", committee: voting, firstName: "First", lastName: "Last"},
+		{name: "voting, blank organization sent", committee: voting, firstName: "First", lastName: "Last", organizationSupplied: true, expectedError: orgRequiredError},
+		{name: "voting, membership seat with an omitted organization", committee: voting, firstName: "First", lastName: "Last", appointedBy: "Membership Entitlement", expectedError: orgRequiredError},
+		{name: "voting, organization name only", committee: voting, firstName: "First", lastName: "Last", organization: CommitteeMemberOrganization{Name: "Example"}, expectedError: orgRequiredError},
+		{name: "voting, membership seat with no organization", committee: voting, firstName: "First", lastName: "Last", organization: noOrganization, appointedBy: "Membership Entitlement", expectedError: membershipSeatError},
+		{name: "voting, membership seat with a real organization", committee: voting, firstName: "First", lastName: "Last", organization: CommitteeMemberOrganization{Name: "Example", Website: "https://company.example"}, appointedBy: "Membership Entitlement"},
+		{name: "business email, explicit no organization", committee: businessEmail, firstName: "First", lastName: "Last", organization: noOrganization},
+		{name: "business email, omitted organization", committee: businessEmail, firstName: "First", lastName: "Last"},
+		{name: "business email, blank organization sent", committee: businessEmail, firstName: "First", lastName: "Last", organizationSupplied: true, expectedError: orgRequiredError},
+		{name: "business email, membership seat with an omitted organization", committee: businessEmail, firstName: "First", lastName: "Last", appointedBy: "Membership Entitlement", expectedError: orgRequiredError},
+		{name: "business email, organization name only", committee: businessEmail, firstName: "First", lastName: "Last", organization: CommitteeMemberOrganization{Name: "Example"}, expectedError: orgRequiredError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			committee := tt.committee
+			if committee == nil {
+				committee = noRequirements
+			}
 			member := &CommitteeMember{CommitteeMemberBase: CommitteeMemberBase{
 				Email: "first.last@example.com", FirstName: tt.firstName, LastName: tt.lastName,
-			}}
+				Organization: tt.organization, AppointedBy: tt.appointedBy,
+				Voting: CommitteeMemberVotingInfo{Status: "Voting Rep"},
+			}, OrganizationSupplied: tt.organizationSupplied}
 			err := member.ValidateCreate(committee)
 			if tt.expectedError == "" {
 				if err != nil {
@@ -136,7 +165,7 @@ func TestCommitteeMember_Validate(t *testing.T) {
 			},
 			committee:     committeeWithBusinessEmail,
 			expectError:   false,
-			expectOrgName: individualNoAccountOrgName,
+			expectOrgName: NoOrganizationName,
 		},
 		{
 			name: "business email required - org id satisfies requirement",
@@ -203,7 +232,7 @@ func TestCommitteeMember_Validate(t *testing.T) {
 			},
 			committee:     committeeWithVoting,
 			expectError:   false,
-			expectOrgName: individualNoAccountOrgName,
+			expectOrgName: NoOrganizationName,
 		},
 		{
 			name: "voting enabled - org id satisfies requirement",

@@ -573,12 +573,6 @@ func decodeSeatCursor(token *string) (string, error) {
 	return string(afterUID), nil
 }
 
-// isMembershipEntitlement reports whether a seat is org-reassignable — appointment type
-// "Membership Entitlement" (case-insensitive), independent of committee type.
-func isMembershipEntitlement(appointedBy string) bool {
-	return strings.EqualFold(strings.TrimSpace(appointedBy), "Membership Entitlement")
-}
-
 // seatEnumNone is the Default the seat DTO declares for role_name, voting_status and
 // appointed_by (cmd/committee-api/design/type.go). The three attributes are Required, so
 // Goa generates no zero-fill for them; a member stored with a blank value (accept-invite,
@@ -588,7 +582,7 @@ const seatEnumNone = "None"
 
 // seatEnumOrNone returns v with surrounding whitespace trimmed, or seatEnumNone when v is
 // blank (empty or whitespace-only). Trimming keeps the wire value consistent with
-// isMembershipEntitlement, which ignores surrounding whitespace, so is_org_editable and the
+// model.IsMembershipEntitlement, which ignores surrounding whitespace, so is_org_editable and the
 // emitted appointed_by always agree. Beyond trimming, non-blank values are passed through
 // untouched: no case-folding and no enum mapping.
 func seatEnumOrNone(v string) string {
@@ -602,9 +596,9 @@ func seatEnumOrNone(v string) string {
 // orgSeatFromMember maps a domain committee member to the Org Lens seat DTO, computing the
 // endpoint-derived is_org_editable / reason from the appointment type.
 func orgSeatFromMember(m *model.CommitteeMember) *committeeservice.OrgCommitteeSeat {
-	// Editability is derived from the RAW appointment type (isMembershipEntitlement is
+	// Editability is derived from the RAW appointment type (model.IsMembershipEntitlement is
 	// case/space-insensitive) before any enum defaulting is applied to the wire value.
-	editable := isMembershipEntitlement(m.AppointedBy)
+	editable := model.IsMembershipEntitlement(m.AppointedBy)
 	seat := &committeeservice.OrgCommitteeSeat{
 		UID:               m.UID,
 		CommitteeUID:      m.CommitteeUID,
@@ -677,7 +671,7 @@ func (s *committeeServicesrvc) ReassignOrgCommitteeSeat(ctx context.Context, p *
 
 	// Service-side entitlement guard: only "Membership Entitlement" seats are org-reassignable
 	// (by appointment type, independent of committee type). FGA cannot express this.
-	if !isMembershipEntitlement(member.AppointedBy) {
+	if !model.IsMembershipEntitlement(member.AppointedBy) {
 		return nil, wrapError(ctx, errors.NewForbidden("seat is not org-editable (not a Membership Entitlement seat)"))
 	}
 
@@ -2432,8 +2426,10 @@ func (s *committeeServicesrvc) lookupUserMetadata(ctx context.Context, keys ...s
 
 // enrichMemberOrganization fills organization.Name from auth-service profile metadata when
 // missing. It does not set ID or website; org-gated committees still require a complete
-// organization from the invite record, application record, or accept payload before member
-// validation runs. This enrichment is a last-resort fallback for non-gated cases.
+// organization, or an explicit "no organization", from the invite record, application record, or
+// request payload before member validation runs. A profile value that reads as "no organization" is
+// skipped, because it is not a choice made for this committee. This enrichment is a last-resort
+// fallback for non-gated cases.
 func (s *committeeServicesrvc) enrichMemberOrganization(ctx context.Context, member *model.CommitteeMember) {
 	if member.Organization.ID != "" {
 		return
@@ -2450,9 +2446,15 @@ func (s *committeeServicesrvc) enrichMemberOrganization(ctx context.Context, mem
 	if principal != "" {
 		metadataKeys = append(metadataKeys, principal)
 	}
-	if meta := s.lookupUserMetadata(ctx, metadataKeys...); meta != nil && strings.TrimSpace(meta.Organization) != "" {
-		member.Organization.Name = strings.TrimSpace(meta.Organization)
+	meta := s.lookupUserMetadata(ctx, metadataKeys...)
+	if meta == nil {
+		return
 	}
+	profileOrg := model.CommitteeMemberOrganization{Name: strings.TrimSpace(meta.Organization)}
+	if profileOrg.IsNone() {
+		return
+	}
+	member.Organization.Name = profileOrg.Name
 }
 
 // NewCommitteeService returns the committee-service service implementation with dependencies.

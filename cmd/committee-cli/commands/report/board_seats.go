@@ -171,7 +171,7 @@ func (s *boardSeatsSubcommand) Run(ctx context.Context, rc commands.RunContext) 
 			Email:           redaction.RedactEmail(member.Email),
 			RoleName:        member.Role.Name,
 			AppointedBy:     member.AppointedBy,
-			IsOrgEditable:   isMembershipEntitlement(member.AppointedBy),
+			IsOrgEditable:   model.IsMembershipEntitlement(member.AppointedBy),
 			CommitteeUID:    member.CommitteeUID,
 			CommitteeName:   info.name,
 			ProjectUID:      info.projectUID,
@@ -290,13 +290,4 @@ func sortedOrgs(orgs map[string]*orgReport) []orgReport {
 		return result[i].OrgID < result[j].OrgID
 	})
 	return result
-}
-
-// isMembershipEntitlement reports whether a seat is org-reassignable — appointment type
-// "Membership Entitlement" (case-insensitive). Mirrors
-// cmd/committee-api/service/committee_service.go's isMembershipEntitlement; duplicated
-// here rather than exported across the API/CLI boundary since it is a one-line,
-// stable derivation rule on a plain string field.
-func isMembershipEntitlement(appointedBy string) bool {
-	return strings.EqualFold(strings.TrimSpace(appointedBy), "Membership Entitlement")
 }

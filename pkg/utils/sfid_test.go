@@ -80,6 +80,10 @@ func TestIsV1PlaceholderOrgSFID(t *testing.T) {
 		{"whitespace-padded placeholder", "  0014100001NrJWnAAN ", true},
 		{"15-char placeholder", "0014100001NrJWn", true},
 		{"15-char placeholder with wrong case", "0014100001nrjwn", false},
+		{"second placeholder", "001QP00000d1O8QYAU", true},
+		{"second placeholder, 15-char", "001QP00000d1O8Q", true},
+		{"third placeholder", "001Kc000002THcsIAG", true},
+		{"third placeholder, 15-char", "001Kc000002THcs", true},
 		{"other account", "001QP00001BMxFmYAL", false},
 		{"CDP UUID", "abc12345-6789-abcd-ef01-234567890abc", false},
 	}

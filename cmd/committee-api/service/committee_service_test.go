@@ -3844,6 +3844,32 @@ func TestJoinCommittee_Organization(t *testing.T) {
 		assert.Empty(t, member.Organization.ID)
 	})
 
+	t.Run("explicit no organization accepted on voting-enabled committee join", func(t *testing.T) {
+		svc, mockOrch, repo := setupServiceTestWithRepo()
+		svc.userReader = mockReaderForPrincipalEmail("first-last", "first.last@example.com")
+
+		repo.SetJoinMode("committee-1", "open")
+		mockOrch.createMemberValidator = domainMemberValidator(t, repo)
+		mockOrch.createMember = &model.CommitteeMember{
+			CommitteeMemberBase: model.CommitteeMemberBase{UID: "new-member-uid", CommitteeUID: "committee-1"},
+		}
+
+		noOrganization := model.NoOrganizationName
+		_, err := svc.JoinCommittee(testCtx("first-last"), &committeeservice.JoinCommitteePayload{
+			UID: "committee-1",
+			Body: &committeeservice.JoinCommitteeOptionalBody{
+				Organization: &struct {
+					ID      *string
+					Name    *string
+					Website *string
+				}{Name: &noOrganization},
+			},
+		})
+		require.NoError(t, err)
+		require.Len(t, mockOrch.createMemberCalls, 1)
+		assert.Equal(t, model.CommitteeMemberOrganization{Name: model.NoOrganizationName}, mockOrch.createMemberCalls[0].Organization)
+	})
+
 	t.Run("whitespace-only payload organization on voting-enabled committee is rejected, not defaulted", func(t *testing.T) {
 		// Regression test for PR #320 review feedback (Issue B): a join body that supplies an
 		// organization object whose fields are all whitespace must fail validation, not be
@@ -4929,23 +4955,34 @@ func TestOrgSeatFromMember_AvatarUsername(t *testing.T) {
 }
 
 func TestEnrichMemberOrganization_AuthServiceMetadata(t *testing.T) {
-	principal := "user@corp.com"
-	reader := &metadataByKeyReader{
-		metadata: map[string]*model.UserMetadata{
-			principal: {Organization: "Example Corp"},
+	const principal = "first.last@example.com"
+	tests := []struct {
+		name       string
+		profileOrg string
+		want       model.CommitteeMemberOrganization
+	}{
+		{
+			name:       "a profile organization fills the name only",
+			profileOrg: "Example Corp",
+			want:       model.CommitteeMemberOrganization{Name: "Example Corp"},
+		},
+		{
+			name:       "a profile value of no organization is not an explicit choice",
+			profileOrg: " individual - no account ",
 		},
 	}
-	svc := &committeeServicesrvc{userReader: reader}
-	ctx := context.WithValue(context.Background(), constants.PrincipalContextID, principal)
-	member := &model.CommitteeMember{
-		CommitteeMemberBase: model.CommitteeMemberBase{
-			Email: "user@corp.com",
-		},
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &committeeServicesrvc{userReader: &metadataByKeyReader{
+				metadata: map[string]*model.UserMetadata{principal: {Organization: tt.profileOrg}},
+			}}
+			ctx := context.WithValue(context.Background(), constants.PrincipalContextID, principal)
+			member := &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{Email: principal}}
 
-	svc.enrichMemberOrganization(ctx, member)
-	assert.Equal(t, "Example Corp", member.Organization.Name)
-	assert.Empty(t, member.Organization.Website)
+			svc.enrichMemberOrganization(ctx, member)
+			assert.Equal(t, tt.want, member.Organization)
+		})
+	}
 }
 
 type metadataByKeyReader struct {

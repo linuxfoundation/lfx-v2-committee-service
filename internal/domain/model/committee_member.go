@@ -17,11 +17,23 @@ import (
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/constants"
 	errs "github.com/linuxfoundation/lfx-v2-committee-service/pkg/errors"
 	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/redaction"
+	"github.com/linuxfoundation/lfx-v2-committee-service/pkg/utils"
 )
 
 // votingStatusNone is the legacy sentinel value a member may have when a
 // non-voting committee was converted to voting without migrating member statuses.
 const votingStatusNone = "None"
+
+// appointedByMembershipEntitlement is the appointed_by value of a seat an
+// organization holds through its membership (see IsMembershipEntitlement).
+const appointedByMembershipEntitlement = "Membership Entitlement"
+
+// IsMembershipEntitlement reports whether an appointed_by value marks a seat that comes from an
+// organization's membership. Case and surrounding whitespace are ignored. Validation, org seat
+// reassignment and the CLI board-seats report share it so they cannot disagree.
+func IsMembershipEntitlement(appointedBy string) bool {
+	return strings.EqualFold(strings.TrimSpace(appointedBy), appointedByMembershipEntitlement)
+}
 
 // Data issue codes report stored member data that does not meet the
 // committee's current requirements or references an organization that is
@@ -29,9 +41,8 @@ const votingStatusNone = "None"
 // member record; they never block a write on their own.
 const (
 	// DataIssueOrganizationMissing means the committee requires an organization
-	// (voting enabled or business email required) and the member has no usable
-	// organization information: neither an organization id nor both an
-	// organization name and website (see hasOrganizationInfo).
+	// (voting enabled or business email required) and the member does not meet
+	// that requirement (see checkOrganizationRequirement).
 	DataIssueOrganizationMissing = "organization_missing"
 	// DataIssueOrganizationNotMember means the member's organization id is set
 	// but does not resolve to a live B2B org.
@@ -40,15 +51,6 @@ const (
 	// the member's voting status is empty or "None".
 	DataIssueVotingStatusMissing = "voting_status_missing"
 )
-
-// individualNoAccountOrgName is the sentinel organization name assigned to a committee
-// member who genuinely has no organization (self/individual/independent), so voting- and
-// business-email-required committees still have a resolvable organization value for every
-// member without forcing a real, but nonexistent, affiliation. Mirrors the "Individual - No
-// Account" convention used to align v1 data in lfx-self-serve-ops#2044. Such a member still
-// has no usable organization information (see hasOrganizationInfo), so they continue to be
-// reported via DataIssueOrganizationMissing for audit visibility even though the write succeeds.
-const individualNoAccountOrgName = "Individual - No Account"
 
 // CommitteeMember represents the complete committee member business entity
 type CommitteeMember struct {
@@ -167,6 +169,46 @@ type CommitteeMemberOrganization struct {
 	ID      string `json:"id,omitempty"`
 	Name    string `json:"name"`
 	Website string `json:"website,omitempty"`
+}
+
+// NoOrganizationName is the organization name that records, explicitly, that a
+// member has no organization. It is the name of the main v1 placeholder Account (see
+// utils.IsV1PlaceholderOrgSFID). Placeholder ids are cleared on write, so this name is
+// what is stored and read back.
+const NoOrganizationName = "Individual - No Account"
+
+// noOrganizationNames are the names of the v1 placeholder Accounts. v1 sync sends a
+// placeholder id together with its Account name, so each name must be recognized once
+// the id is cleared.
+var noOrganizationNames = []string{
+	NoOrganizationName,
+	"Individual - No Account 20",
+	"individual with no account",
+}
+
+// IsNone reports whether the organization explicitly records that the member has
+// no organization: a v1 placeholder Account id, or the name of one without an id.
+// Case and surrounding whitespace in the name are ignored. An empty organization is
+// not explicit and reports false.
+func (o CommitteeMemberOrganization) IsNone() bool {
+	id := strings.TrimSpace(o.ID)
+	if id != "" {
+		return utils.IsV1PlaceholderOrgSFID(id)
+	}
+	name := strings.TrimSpace(o.Name)
+	return slices.ContainsFunc(noOrganizationNames, func(placeholder string) bool {
+		return strings.EqualFold(name, placeholder)
+	})
+}
+
+// NormalizeNone stores an explicit "no organization" under exactly NoOrganizationName, because
+// consumers compare that string. An organization that still has an id is left unchanged.
+// OrganizationChanged treats the variants as equal, so neither this rewrite nor a client that
+// resends a variant counts as an organization change.
+func (o *CommitteeMemberOrganization) NormalizeNone() {
+	if strings.TrimSpace(o.ID) == "" && o.IsNone() {
+		o.Name = NoOrganizationName
+	}
 }
 
 // BuildIndexKey generates a SHA-256 hash for use as a NATS KV key.
@@ -345,15 +387,15 @@ func committeeRequiresOrganization(committee *Committee) bool {
 // committee's current settings, in a fixed order. orgNotMember reports whether
 // the member's organization id was found not to resolve to a live B2B org; the
 // caller owns that lookup. It shares its rules with validate so the two cannot
-// drift: organization_missing uses the same hasOrganizationInfo test as
-// validateOrganizationFields, so a name and website without an id count as
-// organization information.
+// drift: organization_missing uses the same checkOrganizationRequirement test
+// as validateOrganizationFields, so a name and website without an id count as organization
+// information.
 func (cm *CommitteeMember) ComputeDataIssues(committee *Committee, orgNotMember bool) []string {
 	if cm == nil || committee == nil {
 		return nil
 	}
 	var issues []string
-	if committeeRequiresOrganization(committee) && !cm.hasOrganizationInfo() {
+	if cm.checkOrganizationRequirement(committee) != nil {
 		issues = append(issues, DataIssueOrganizationMissing)
 	}
 	if orgNotMember && strings.TrimSpace(cm.Organization.ID) != "" {
@@ -452,8 +494,9 @@ func (cm *CommitteeMember) ValidateCreateWithExistingStatus(committee *Committee
 // applies the legacy-None exemption: if the existing member has no voting
 // status (empty, or the v1 migration artifact "None"), the incoming update may
 // send "None" or correct it without being rejected. The settings-dependent rules run only
-// when the update changes the organization or voting fields, so an edit to an
-// unrelated field never fails on a problem the member already had.
+// when the update changes the organization or voting fields, or turns the seat into
+// a membership seat, so an edit to an unrelated field never fails on a
+// problem the member already had.
 func (cm *CommitteeMember) ValidateUpdate(committee *Committee, existing *CommitteeMember) error {
 	return cm.ValidateUpdateWithOptions(committee, existing, MemberValidationOptions{})
 }
@@ -470,7 +513,8 @@ func (cm *CommitteeMember) ValidateUpdateWithOptions(committee *Committee, exist
 		if votingStatusMissing(existingStatus) {
 			existingStatus = votingStatusNone
 		}
-		if !cm.OrganizationChanged(existing) && !cm.VotingChanged(existing) {
+		becameMembershipSeat := cm != nil && IsMembershipEntitlement(cm.AppointedBy) && !IsMembershipEntitlement(existing.AppointedBy)
+		if !cm.OrganizationChanged(existing) && !cm.VotingChanged(existing) && !becameMembershipSeat {
 			skipSettingsRules = true
 		}
 	}
@@ -478,12 +522,15 @@ func (cm *CommitteeMember) ValidateUpdateWithOptions(committee *Committee, exist
 }
 
 // OrganizationChanged reports whether the member's organization fields differ
-// from existing, ignoring surrounding whitespace.
+// from existing, ignoring surrounding whitespace. Every "no organization" name means
+// the same thing (see NormalizeNone), so replacing one with another is not a change.
 func (cm *CommitteeMember) OrganizationChanged(existing *CommitteeMember) bool {
 	if cm == nil || existing == nil {
 		return true
 	}
-	a, b := cm.Organization, existing.Organization
+	a, b := cm.Organization, existing.Organization // copies, so neither member is modified
+	a.NormalizeNone()
+	b.NormalizeNone()
 	return strings.TrimSpace(a.ID) != strings.TrimSpace(b.ID) ||
 		strings.TrimSpace(a.Name) != strings.TrimSpace(b.Name) ||
 		strings.TrimSpace(a.Website) != strings.TrimSpace(b.Website)
@@ -554,61 +601,43 @@ func (cm *CommitteeMember) validateVotingStatus(committee *Committee, existingSt
 	return nil
 }
 
-// hasOrganizationInfo reports whether the member carries usable organization information: a
-// non-empty organization id, or both a non-empty organization name and website. Values are
-// trimmed, so whitespace-only values count as empty. validateOrganizationFields and the
-// organization_missing data issue both use it, so the two rules cannot drift.
-func (cm *CommitteeMember) hasOrganizationInfo() bool {
-	if strings.TrimSpace(cm.Organization.ID) != "" {
-		return true
-	}
-	return strings.TrimSpace(cm.Organization.Name) != "" && strings.TrimSpace(cm.Organization.Website) != ""
-}
-
-// isIndividualNoAccountSentinel reports whether the member's organization is exactly the
-// persisted individual sentinel (see individualNoAccountOrgName): no id, no website, and a name
-// of exactly that sentinel value. A member in this state still fails hasOrganizationInfo (an id,
-// or a name-and-website pair, are still absent), so without this check a later re-validation
-// (e.g. an unrelated field update, or a voting-status change on a reassignment) would hit the
-// all-empty branch below and find Name already non-empty, falling through to the validation
-// error instead of recognizing its own previously-assigned sentinel.
-func (cm *CommitteeMember) isIndividualNoAccountSentinel() bool {
-	return cm.Organization.ID == "" && cm.Organization.Website == "" && cm.Organization.Name == individualNoAccountOrgName
-}
-
-// validateOrganizationFields validates that organization information is provided when required.
-// When business_email_required or voting is enabled on the committee, the member must supply
-// either an organization ID or both an organization name and domain (website); see hasOrganizationInfo.
-//
-// A member who supplies no organization information at all is a true individual (self/
-// independent), not an incomplete submission -- legacy v1 always allowed this, so a member with
-// a completely empty Organization is assigned the individualNoAccountOrgName sentinel here rather
-// than rejected, but only when OrganizationSupplied is false: that field is set handler-side from
-// the raw request, before any trimming or sanitizing, so a caller whose payload included an
-// organization object at all -- even one whose fields were then trimmed or sanitized away to
-// nothing -- still fails validation instead of being silently defaulted to the sentinel. A member
-// who supplies partial or malformed organization info (e.g. a name with no domain, or
-// whitespace-only values) likewise still fails validation: neither is a deliberate "no
-// organization" signal.
+// validateOrganizationFields applies the organization requirement on a write. A member written with
+// no organization at all, where the caller did not send one (OrganizationSupplied is false), is an
+// individual rather than an incomplete submission, so NoOrganizationName is recorded instead of
+// rejecting the write. A seat that comes from a membership gets no such default, because it needs a
+// real organization. Everything else must meet checkOrganizationRequirement, including an
+// organization that was sent but was blank or was cleared before validation.
 func (cm *CommitteeMember) validateOrganizationFields(committee *Committee) error {
+	omitted := cm.Organization == (CommitteeMemberOrganization{}) && !cm.OrganizationSupplied
+	if committeeRequiresOrganization(committee) && omitted && !IsMembershipEntitlement(cm.AppointedBy) {
+		cm.Organization.Name = NoOrganizationName
+	}
+	return cm.checkOrganizationRequirement(committee)
+}
+
+// checkOrganizationRequirement returns a validation error when the committee requires an
+// organization (business_email_required or voting enabled) and the member does not have one.
+// The member meets it with an organization id, with both an organization name and website, or
+// with a recorded "no organization" (see CommitteeMemberOrganization.IsNone), except in a
+// seat that comes from a membership. Values are trimmed, so whitespace-only values count
+// as empty. It never changes the member: validateOrganizationFields and the organization_missing
+// data issue both use it, so the two cannot drift.
+func (cm *CommitteeMember) checkOrganizationRequirement(committee *Committee) error {
 	if !committeeRequiresOrganization(committee) {
 		return nil
 	}
 
-	if cm.isIndividualNoAccountSentinel() {
-		return nil
-	}
-
-	if cm.hasOrganizationInfo() {
-		return nil
-	}
-
-	if cm.Organization.ID == "" && cm.Organization.Name == "" && cm.Organization.Website == "" {
-		if !cm.OrganizationSupplied {
-			cm.Organization.Name = individualNoAccountOrgName
-			return nil
+	if cm.Organization.IsNone() {
+		if IsMembershipEntitlement(cm.AppointedBy) {
+			return errs.NewValidation("an organization is required for a member appointed by Membership Entitlement")
 		}
+		return nil
 	}
 
-	return errs.NewValidation("organization id or organization name and domain are required when business email is required or voting is enabled")
+	hasNameAndWebsite := strings.TrimSpace(cm.Organization.Name) != "" && strings.TrimSpace(cm.Organization.Website) != ""
+	if strings.TrimSpace(cm.Organization.ID) == "" && !hasNameAndWebsite {
+		return errs.NewValidation("organization id or organization name and domain are required when business email is required or voting is enabled")
+	}
+
+	return nil
 }

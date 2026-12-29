@@ -4,6 +4,7 @@
 package utils
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -56,14 +57,19 @@ func NormalizeAccountSFID(id string) string {
 	return s + suffix.String()
 }
 
-// v1PlaceholderOrgSFID is the Account id v1 assigns to members with no real
-// organization. It is SFID-shaped, so the shape pre-filter does not reject it,
-// and it is rejected explicitly rather than trusting the b2b_org lookup to.
-const v1PlaceholderOrgSFID = "0014100001NrJWnAAN"
+// v1PlaceholderOrgSFIDs are the Account ids v1 assigns to members with no real
+// organization. They are SFID-shaped, so the shape pre-filter does not reject them,
+// and they are rejected explicitly rather than trusting the b2b_org lookup to.
+// lfx-v1-sync-helper keeps the same list.
+var v1PlaceholderOrgSFIDs = []string{
+	"0014100001NrJWnAAN", // Individual - No Account
+	"001QP00000d1O8QYAU", // Individual - No Account 20
+	"001Kc000002THcsIAG", // individual with no account
+}
 
-// IsV1PlaceholderOrgSFID reports whether id is the v1 placeholder organization
-// Account id, in its 15- or 18-character form. It is never a real member
-// organization.
+// IsV1PlaceholderOrgSFID reports whether id is one of the v1 placeholder
+// organization Account ids, in its 15- or 18-character form. None is a real
+// member organization.
 func IsV1PlaceholderOrgSFID(id string) bool {
 	normalized := NormalizeAccountSFID(id)
 	if normalized == "" {
@@ -71,7 +77,9 @@ func IsV1PlaceholderOrgSFID(id string) bool {
 	}
 	if len(strings.TrimSpace(id)) == 15 {
 		// 15-character ids are case-sensitive; the checksum suffix encodes case.
-		return normalized == v1PlaceholderOrgSFID
+		return slices.Contains(v1PlaceholderOrgSFIDs, normalized)
 	}
-	return strings.EqualFold(normalized, v1PlaceholderOrgSFID)
+	return slices.ContainsFunc(v1PlaceholderOrgSFIDs, func(placeholder string) bool {
+		return strings.EqualFold(normalized, placeholder)
+	})
 }
