@@ -52,8 +52,10 @@ func TestCommitteeWeeklyMemberReader_LeadershipChanges(t *testing.T) {
 		role      string
 		startDate string
 		createdAt time.Time
+		updatedAt time.Time
 		history   port.CommitteeMemberRoleHistoryReader
 		want      bool
+		wantRole  string
 	}{
 		{name: "made chair this week", role: "Chair", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("None", before), rev("Chair", during)}}, want: true},
 		{name: "vice chair made chair", role: "Chair", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("Vice Chair", before), rev("Chair", during)}}, want: true},
@@ -65,13 +67,19 @@ func TestCommitteeWeeklyMemberReader_LeadershipChanges(t *testing.T) {
 		{name: "not a leadership role", role: "Secretary", createdAt: during},
 		{name: "no history, start date in week", role: "Chair", createdAt: before, startDate: "2026-05-11T00:00:00Z", want: true},
 		{name: "no history, start date earlier", role: "Chair", createdAt: before, startDate: "2026-01-01"},
-		{name: "history read fails, start date in week", role: "Vice Chair", createdAt: before, startDate: "2026-05-16", history: stubRoleHistory{err: errors.New("unavailable")}, want: true},
+		{name: "chair entered early, starting next week", role: "Chair", startDate: "2026-05-18", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("None", before), {Role: "Chair", StartDate: "2026-05-18", At: during}}}},
+		{name: "joined as chair starting next week", role: "Chair", startDate: "2026-05-18", createdAt: during},
+		{name: "made chair this week, changed after it", role: "Secretary", createdAt: before, updatedAt: after, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("None", before), rev("Chair", during), rev("Secretary", after)}}, want: true, wantRole: "Chair"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			updatedAt := tc.updatedAt
+			if updatedAt.IsZero() {
+				updatedAt = during
+			}
 			m := &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
 				UID: "member-1", Role: model.CommitteeMemberRole{Name: tc.role, StartDate: tc.startDate},
-				CreatedAt: tc.createdAt, UpdatedAt: during,
+				CreatedAt: tc.createdAt, UpdatedAt: updatedAt,
 			}}
 			reader := NewCommitteeWeeklyMemberReader(stubMemberList{members: []*model.CommitteeMember{m}}, tc.history)
 
@@ -79,8 +87,23 @@ func TestCommitteeWeeklyMemberReader_LeadershipChanges(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, len(got.LeadershipChanges) == 1)
+			if tc.wantRole != "" && len(got.LeadershipChanges) == 1 {
+				assert.Equal(t, tc.wantRole, got.LeadershipChanges[0].Role.Name)
+			}
 		})
 	}
+}
+
+func TestCommitteeWeeklyMemberReader_HistoryFailureIsReturned(t *testing.T) {
+	start := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
+	m := &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+		UID: "member-1", Role: model.CommitteeMemberRole{Name: "Chair"}, CreatedAt: start, UpdatedAt: start,
+	}}
+	reader := NewCommitteeWeeklyMemberReader(stubMemberList{members: []*model.CommitteeMember{m}}, stubRoleHistory{err: errors.New("unavailable")})
+
+	_, err := reader.ListMemberActivityForWindow(context.Background(), "committee-1", start, start.Add(7*24*time.Hour))
+
+	require.Error(t, err)
 }
 
 func TestStorage_MemberRoleHistory(t *testing.T) {

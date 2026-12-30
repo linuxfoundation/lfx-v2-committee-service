@@ -100,8 +100,11 @@ both.
   revisions in the `committee-members` KV bucket show another role at the
   window start. A role already held then counts only when its start date, as
   recorded at the time, falls in the window, so a renewed term is not
-  announced. The bucket keeps a limited number of revisions, and in `postgres`
-  storage mode none are read; without one, the role start date decides.
+  announced. The role is the one held at the window end, and a role that starts
+  after the window is reported in the week it starts. The bucket keeps a limited
+  number of revisions, and in `postgres` storage mode none are read; without
+  one, the current role and its start date decide. A failed history read is
+  returned, so the message is retried.
 - **Hidden roster** (`member_visibility` other than `basic_profile`): totals
   only, with no names and no organizations.
 - **Departures are not reported.** Removing a member leaves no record the brief

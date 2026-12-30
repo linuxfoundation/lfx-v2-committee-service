@@ -94,6 +94,7 @@ func otherUpdates(members port.WeeklyMemberActivity, membersHidden bool) int {
 }
 
 type organizationCount struct {
+	key   string
 	name  string
 	count int
 }
@@ -112,9 +113,10 @@ func joinedSummary(joined []*model.CommitteeMember) string {
 			none++
 			continue
 		}
-		key := strings.ToLower(name)
+		// Group on the whole name: the displayed one is cleaned and truncated, and two names can share it.
+		key := strings.ToLower(strings.Join(strings.Fields(m.Organization.Name), " "))
 		if byName[key] == nil {
-			byName[key] = &organizationCount{name: name}
+			byName[key] = &organizationCount{key: key, name: name}
 		}
 		byName[key].count++
 	}
@@ -124,7 +126,7 @@ func joinedSummary(joined []*model.CommitteeMember) string {
 		orgs = append(orgs, *o)
 	}
 	slices.SortFunc(orgs, func(a, b organizationCount) int {
-		return cmp.Or(cmp.Compare(b.count, a.count), cmp.Compare(a.name, b.name))
+		return cmp.Or(cmp.Compare(b.count, a.count), cmp.Compare(a.name, b.name), cmp.Compare(a.key, b.key))
 	})
 
 	if len(orgs) == 0 {

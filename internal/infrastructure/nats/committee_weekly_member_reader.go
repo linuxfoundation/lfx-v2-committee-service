@@ -5,7 +5,6 @@ package nats
 
 import (
 	"context"
-	"log/slog"
 	"slices"
 	"time"
 
@@ -60,9 +59,16 @@ func (r *CommitteeWeeklyMemberReader) ListMemberActivityForWindow(ctx context.Co
 		case updatedIn:
 			out.Updated = append(out.Updated, m)
 		}
-		if isLeadershipRole(m.Role.Name) && !m.CreatedAt.After(windowEnd) &&
-			r.tookRoleInWindow(ctx, m, createdIn, windowStart, windowEnd) {
-			out.LeadershipChanges = append(out.LeadershipChanges, m)
+		// A member changed since the window may have held a leadership role during it.
+		if m.CreatedAt.After(windowEnd) || (!isLeadershipRole(m.Role.Name) && !m.UpdatedAt.After(windowEnd)) {
+			continue
+		}
+		change, err := r.leadershipChange(ctx, m, createdIn, windowStart, windowEnd)
+		if err != nil {
+			return port.WeeklyMemberActivity{}, err
+		}
+		if change != nil {
+			out.LeadershipChanges = append(out.LeadershipChanges, change)
 		}
 	}
 	return out, nil
@@ -75,35 +81,50 @@ func isLeadershipRole(role string) bool {
 	return slices.Contains(leadershipRoles, role)
 }
 
-// tookRoleInWindow reports whether the member took its current role during the window: it joined with it,
-// or the stored revisions show another role at the window start. A role already held then is a change only
-// when its start date, as recorded at the time, falls in the window, so a renewed term is not announced.
-// Without a revision from the window start, the current role start date decides. A role the revisions show
-// was not yet held at the window end was taken later and belongs to a later week.
-func (r *CommitteeWeeklyMemberReader) tookRoleInWindow(ctx context.Context, m *model.CommitteeMember, joined bool, windowStart, windowEnd time.Time) bool {
+// leadershipChange returns the member, with the role it held at the window end, when that is a leadership
+// role it took during the window: it joined with it, or the stored revisions show another role at the
+// window start. A role already held then is a change only when its start date, as recorded at the time,
+// falls in the window, so a renewed term is not announced. A role that starts after the window belongs to a
+// later week. Without stored revisions, the current role and its start date decide. A failed history read
+// is returned, so the brief is retried rather than written from a guess.
+func (r *CommitteeWeeklyMemberReader) leadershipChange(ctx context.Context, m *model.CommitteeMember, joined bool, windowStart, windowEnd time.Time) (*model.CommitteeMember, error) {
 	var revisions []port.CommitteeMemberRoleRevision
 	if r.history != nil {
 		var err error
 		if revisions, err = r.history.MemberRoleHistory(ctx, m.UID); err != nil {
-			slog.WarnContext(ctx, "weekly-brief: member role history unavailable; using the role start date",
-				"committee_uid", m.CommitteeUID, "error", err)
+			return nil, err
 		}
 	}
-	if end, found := revisionAt(revisions, windowEnd); found && end.Role != m.Role.Name {
-		return false
+
+	held := m.Role
+	if end, found := revisionAt(revisions, windowEnd); found && end.Role != held.Name {
+		held = model.CommitteeMemberRole{Name: end.Role, StartDate: end.StartDate}
 	}
-	if joined {
-		return true
+	if !isLeadershipRole(held.Name) || startsAfter(held.StartDate, windowEnd) {
+		return nil, nil
 	}
-	start, found := revisionAt(revisions, windowStart)
+
+	took := joined
+	if !took {
+		start, found := revisionAt(revisions, windowStart)
+		switch {
+		case !found:
+			took = dateInWindow(held.StartDate, windowStart, windowEnd)
+		case start.Role != held.Name:
+			took = true
+		default:
+			took = dateInWindow(start.StartDate, windowStart, windowEnd)
+		}
+	}
 	switch {
-	case !found:
-		return dateInWindow(m.Role.StartDate, windowStart, windowEnd)
-	case start.Role != m.Role.Name:
-		return true
-	default:
-		return dateInWindow(start.StartDate, windowStart, windowEnd)
+	case !took:
+		return nil, nil
+	case held.Name == m.Role.Name:
+		return m, nil
 	}
+	then := *m
+	then.Role = held
+	return &then, nil
 }
 
 // revisionAt returns the last revision written at or before t.
@@ -118,14 +139,26 @@ func revisionAt(revisions []port.CommitteeMemberRoleRevision, t time.Time) (port
 	return last, found
 }
 
-// dateInWindow reports whether a stored date ("2006-01-02", optionally followed by a time) is in the window.
+// dateInWindow reports whether a stored date is in the window.
 func dateInWindow(value string, windowStart, windowEnd time.Time) bool {
+	day := storedDay(value)
+	return day != "" && day >= windowStart.UTC().Format(time.DateOnly) && day <= windowEnd.UTC().Format(time.DateOnly)
+}
+
+// startsAfter reports whether a stored date is later than the window.
+func startsAfter(value string, windowEnd time.Time) bool {
+	day := storedDay(value)
+	return day != "" && day > windowEnd.UTC().Format(time.DateOnly)
+}
+
+// storedDay returns the day of a stored date ("2006-01-02", optionally followed by a time), or "".
+func storedDay(value string) string {
 	if len(value) < len(time.DateOnly) {
-		return false
+		return ""
 	}
 	day := value[:len(time.DateOnly)]
 	if _, err := time.Parse(time.DateOnly, day); err != nil {
-		return false
+		return ""
 	}
-	return day >= windowStart.UTC().Format(time.DateOnly) && day <= windowEnd.UTC().Format(time.DateOnly)
+	return day
 }
