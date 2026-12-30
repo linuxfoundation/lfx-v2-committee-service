@@ -157,12 +157,12 @@ func handleHTTPServer(ctx context.Context, host string, committeeServiceEndpoint
 
 		// Start HTTP server in a separate goroutine.
 		go func() {
-			slog.InfoContext(ctx, "HTTP server listening", "host", host)
+			slog.InfoContext(ctx, "HTTP server listening", "bind_host", host)
 			errc <- srv.ListenAndServe()
 		}()
 
 		<-ctx.Done()
-		slog.InfoContext(ctx, "shutting down HTTP server", "host", host)
+		slog.InfoContext(ctx, "shutting down HTTP server", "bind_host", host)
 
 		// Shutdown gracefully with a 30s timeout.
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(gracefulShutdownSeconds-5)*time.Second)
