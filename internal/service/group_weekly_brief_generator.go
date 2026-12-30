@@ -398,7 +398,7 @@ func (g *groupWeeklyBriefGenerator) Fulfill(ctx context.Context, in GroupWeeklyB
 			})
 	}
 
-	memberCount := len(members.Joined) + len(members.Updated)
+	memberCount := reportableMemberCount(members, in.MembersHidden)
 
 	// No-source handling. A genuinely empty window (every source returned zero
 	// rows with no error) is terminal: the brief is finalized as "no_sources"
@@ -532,7 +532,7 @@ func (g *groupWeeklyBriefGenerator) Preview(ctx context.Context, in GroupWeeklyB
 			})
 	}
 
-	memberCount := len(members.Joined) + len(members.Updated)
+	memberCount := reportableMemberCount(members, in.MembersHidden)
 	if len(meetings) == 0 && memberCount == 0 && len(mailing) == 0 && len(votes) == 0 && len(summaries) == 0 && len(surveys) == 0 && len(projectMemberships) == 0 {
 		// If any source failed, surface a stable 503 rather than claiming no
 		// activity — an upstream outage must not masquerade as an empty window.
@@ -658,7 +658,7 @@ func (g *groupWeeklyBriefGenerator) finalizeError(ctx context.Context, brief *mo
 // sources retain only their kind and ID, never raw titles or excerpts. Claims
 // and RawContext remain available for synthesizing the narrative. When
 // membersHidden is true (committee's member_visibility == "hidden"), member
-// names are replaced with count-only phrases so the stored brief never contains
+// changes are reported as totals only so the stored brief never contains
 // roster data.
 func buildClaimsAndRefs(meetings []port.MeetingActivity, summaries []port.MeetingAISummaryActivity, members port.WeeklyMemberActivity, mailing []port.MailingListActivity, votes []port.VoteActivity, surveys []port.SurveyActivity, projectMemberships []port.ProjectMembershipActivity, membersHidden bool) ([]port.ClaimEvidence, []model.SourceRef) {
 	claims := make([]port.ClaimEvidence, 0, len(meetings)+len(summaries)+len(mailing)+len(votes)+len(surveys)+len(projectMemberships)+2)
@@ -765,41 +765,32 @@ func buildClaimsAndRefs(meetings []port.MeetingActivity, summaries []port.Meetin
 		})
 	}
 
-	if len(members.Joined) > 0 || len(members.Updated) > 0 {
+	counts, leadership := memberChangeSummary(members, membersHidden), leadershipSummary(members, membersHidden)
+	if counts != "" || leadership != "" {
 		// TODO(member-link): deep-link URLs to member pages are not yet
-		// available; the brief still cites by username, but consumers will
-		// want a URL when one exists.
-		var joinedStr, updatedStr string
-		if membersHidden {
-			joinedStr = countMemberList(len(members.Joined))
-			updatedStr = countMemberList(len(members.Updated))
-		} else {
-			joinedStr = formatMemberList(members.Joined)
-			updatedStr = formatMemberList(members.Updated)
-		}
-
-		summaryParts := []string{}
-		if joinedStr != "" {
-			summaryParts = append(summaryParts, "Members joined: "+joinedStr)
-		}
-		if updatedStr != "" {
-			summaryParts = append(summaryParts, "Members updated: "+updatedStr)
-		}
-		summary := strings.Join(summaryParts, "; ")
+		// available.
 
 		// Cap the persisted excerpt the same way meetings/mailing/votes are
 		// capped (maxExcerptLen), so a week with very many member changes can't
 		// exceed the API schema's 5000-rune excerpt contract.
-		excerpt := cleanSummary(summary)
+		excerpt := cleanSummary(strings.TrimSpace(counts + " " + leadership))
 		refs = append(refs, model.SourceRef{Kind: "members", ID: "weekly-members", Title: "Member roster changes", Excerpt: excerpt})
-		// Members source isn't untrusted (it's our own KV) so we DO surface a
-		// real summary on the claim — usernames + counts only, never free
-		// text the model could mistake for instructions.
-		claims = append(claims, port.ClaimEvidence{
-			ID:      "members-week",
-			Summary: excerpt,
-			Sources: []port.SourceRef{{Type: "members", ID: "weekly-members"}},
-		})
+		// Members source is our own store, so the claims carry the real summary:
+		// counts, organization names and leadership names, each flattened and
+		// bounded by memberField.
+		for _, claim := range []struct{ id, summary string }{
+			{"members-week", counts},
+			{"members-leadership", leadership},
+		} {
+			if claim.summary == "" {
+				continue
+			}
+			claims = append(claims, port.ClaimEvidence{
+				ID:      claim.id,
+				Summary: cleanSummary(claim.summary),
+				Sources: []port.SourceRef{{Type: "members", ID: "weekly-members"}},
+			})
+		}
 	}
 
 	return claims, refs
@@ -991,19 +982,6 @@ func cleanSummary(s string) string {
 	return truncateRunes(s, maxExcerptLen)
 }
 
-// countMemberList returns a count-only phrase used when member_visibility is
-// "hidden" — names are never included. Zero returns an empty string.
-func countMemberList(n int) string {
-	switch n {
-	case 0:
-		return ""
-	case 1:
-		return "1 new member"
-	default:
-		return fmt.Sprintf("%d new members", n)
-	}
-}
-
 // memberLabel returns a human-readable identifier for a member to cite in the
 // brief. Priority: full name → first name → username → "a new member".
 // Last-name-only is skipped ("welcomed Doe" reads like a typo). The raw UID
@@ -1024,43 +1002,6 @@ func memberLabel(m *model.CommitteeMember) string {
 		return username
 	default:
 		return "a new member"
-	}
-}
-
-// formatMemberList renders a slice of members into a prose list for the brief
-// summary. Members with a resolvable name are listed individually; unresolved
-// members are aggregated so "a new member" never appears more than once inline.
-//
-// Examples:
-//
-//	["Jane Doe", "John Smith"]            → "Jane Doe, John Smith"
-//	["Jane Doe"] + 2 unresolved          → "Jane Doe, and 2 others"
-//	3 unresolved                         → "3 new members"
-//	1 unresolved                         → "a new member"
-func formatMemberList(members []*model.CommitteeMember) string {
-	var named []string
-	unnamed := 0
-	for _, m := range members {
-		label := memberLabel(m)
-		if label == "a new member" {
-			unnamed++
-		} else {
-			named = append(named, label)
-		}
-	}
-	switch {
-	case len(named) == 0 && unnamed == 0:
-		return ""
-	case len(named) == 0 && unnamed == 1:
-		return "a new member"
-	case len(named) == 0:
-		return fmt.Sprintf("%d new members", unnamed)
-	case unnamed == 0:
-		return strings.Join(named, ", ")
-	case unnamed == 1:
-		return strings.Join(named, ", ") + ", and 1 other"
-	default:
-		return strings.Join(named, ", ") + fmt.Sprintf(", and %d others", unnamed)
 	}
 }
 

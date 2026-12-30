@@ -2598,6 +2598,30 @@ func (s *storage) IsReady(ctx context.Context) error {
 	return s.client.IsReady(ctx)
 }
 
+// MemberRoleHistory returns the role of each retained revision of a member record, oldest first. Deletes and
+// records of a creation that was never committed carry no role and are left out.
+func (s *storage) MemberRoleHistory(ctx context.Context, memberUID string) ([]port.CommitteeMemberRoleRevision, error) {
+	entries, err := s.client.kvStore[constants.KVBucketNameCommitteeMembers].History(ctx, memberUID)
+	if errors.Is(err, jetstream.ErrKeyNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errs.NewUnexpected("failed to read committee member history", err)
+	}
+	revisions := make([]port.CommitteeMemberRoleRevision, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Operation() != jetstream.KeyValuePut {
+			continue
+		}
+		record, errDecode := decodeMemberCreateRecord(entry.Value())
+		if errDecode != nil || (record.Create != nil && record.Create.State != memberCreateCommitted) {
+			continue
+		}
+		revisions = append(revisions, port.CommitteeMemberRoleRevision{Role: record.Role.Name, StartDate: record.Role.StartDate, At: entry.Created()})
+	}
+	return revisions, nil
+}
+
 // NewStorageBackend creates the concrete NATS storage implementation.
 func NewStorageBackend(client *NATSClient) *storage {
 	return &storage{

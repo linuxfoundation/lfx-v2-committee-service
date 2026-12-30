@@ -59,8 +59,8 @@ The durable consumer `committee-service-weekly-brief-generate` (`AckWait` 5
 minutes, `MaxDeliver` 3, see `internal/infrastructure/nats/stream_consumer.go`)
 hands each event to `weekly_brief_message_handler.go`, which calls `Fulfill`.
 The handler derives `MembersHidden` from the committee's `member_visibility`
-setting: anything other than `basic_profile` hides member names, so the brief
-only contains counts such as "3 new members".
+setting: anything other than `basic_profile` hides the roster, so member
+changes are reported as totals only (see [Member changes](#member-changes)).
 
 `Fulfill`:
 
@@ -80,6 +80,39 @@ only contains counts such as "3 new members".
 5. On success writes the brief as `generated` with `brief_text`, `source_refs`,
    `prompt_version`, `model`, and `private_source_present`, then publishes the
    indexer message (see [indexer-contract.md](indexer-contract.md)).
+
+### Member changes
+
+Member changes are summarized as counts, for every group
+(`memberChangeSummary` in `internal/service/group_weekly_brief_members.go`).
+The counts are the `members-week` claim and leadership changes are the
+`members-leadership` claim; the excerpt of the `members` source ref holds
+both.
+
+- **Joined:** a total grouped by organization, naming the three largest, for
+  example "37 people from 5 organizations joined, including 12 from Org A, 9
+  from Org B, 8 from Org C, 5 from 2 other organizations, 3 with no
+  organization listed".
+- **Other updates:** a bare count.
+- **Names:** individuals are named only for a leadership role change, meaning a
+  member who took the Chair or Vice Chair role during the window (co-chairs are
+  two Chairs). That is a member who joined with the role, or whose stored
+  revisions in the `committee-members` KV bucket show another role at the
+  window start. A role already held then counts only when its start date, as
+  recorded at the time, falls in the window, so a renewed term is not
+  announced. The role is the one held at the window end (the current record, or
+  the stored revision when the record changed since), and a role that starts
+  after the window is reported in the week it starts. The bucket keeps a limited
+  number of revisions, and in `postgres` storage mode none are read; without
+  one, the current role and its start date decide. A failed history read is
+  returned, so the message is retried.
+- **Hidden roster** (`member_visibility` other than `basic_profile`): totals
+  only, with no names and no organizations.
+- **Departures are not reported.** Removing a member leaves no record the brief
+  can read.
+
+The system prompt tells the model to use these counts as given and to add no
+names from member changes.
 
 ### Brief states
 

@@ -179,6 +179,22 @@ type SurveySource interface {
 type WeeklyMemberActivity struct {
 	Joined  []*model.CommitteeMember
 	Updated []*model.CommitteeMember
+	// LeadershipChanges holds the members who took a leadership role during the
+	// window. They may also appear in Joined or Updated.
+	LeadershipChanges []*model.CommitteeMember
+}
+
+// CommitteeMemberRoleRevision is the role a member held as of one stored write.
+type CommitteeMemberRoleRevision struct {
+	Role      string
+	StartDate string
+	At        time.Time
+}
+
+// CommitteeMemberRoleHistoryReader returns the roles a member has held, from the
+// revisions the store still retains, oldest first.
+type CommitteeMemberRoleHistoryReader interface {
+	MemberRoleHistory(ctx context.Context, memberUID string) ([]CommitteeMemberRoleRevision, error)
 }
 
 // CommitteeWeeklyMemberReader returns the member-activity windows the
