@@ -2617,7 +2617,7 @@ func (s *storage) MemberRoleHistory(ctx context.Context, memberUID string) ([]po
 		if errDecode != nil || (record.Create != nil && record.Create.State != memberCreateCommitted) {
 			continue
 		}
-		revisions = append(revisions, port.CommitteeMemberRoleRevision{Role: record.Role.Name, At: entry.Created()})
+		revisions = append(revisions, port.CommitteeMemberRoleRevision{Role: record.Role.Name, StartDate: record.Role.StartDate, At: entry.Created()})
 	}
 	return revisions, nil
 }

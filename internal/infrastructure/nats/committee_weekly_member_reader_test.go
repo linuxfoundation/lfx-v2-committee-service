@@ -58,6 +58,8 @@ func TestCommitteeWeeklyMemberReader_LeadershipChanges(t *testing.T) {
 		{name: "made chair this week", role: "Chair", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("None", before), rev("Chair", during)}}, want: true},
 		{name: "vice chair made chair", role: "Chair", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("Vice Chair", before), rev("Chair", during)}}, want: true},
 		{name: "chair all along, record edited", role: "Chair", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("Chair", before), rev("Chair", during)}}},
+		{name: "term renewed with a start date in the week", role: "Chair", startDate: "2026-05-11", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{{Role: "Chair", StartDate: "2025-05-11", At: before}, rev("Chair", during)}}},
+		{name: "chair entered early, starting this week", role: "Chair", startDate: "2026-05-11", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{{Role: "Chair", StartDate: "2026-05-11", At: before}}}, want: true},
 		{name: "made chair after the week", role: "Chair", createdAt: before, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("None", before), rev("Chair", after)}}},
 		{name: "joined as chair", role: "Chair", createdAt: during, history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("Chair", during)}}, want: true},
 		{name: "not a leadership role", role: "Secretary", createdAt: during},

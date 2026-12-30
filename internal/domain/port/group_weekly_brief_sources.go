@@ -186,8 +186,9 @@ type WeeklyMemberActivity struct {
 
 // CommitteeMemberRoleRevision is the role a member held as of one stored write.
 type CommitteeMemberRoleRevision struct {
-	Role string
-	At   time.Time
+	Role      string
+	StartDate string
+	At        time.Time
 }
 
 // CommitteeMemberRoleHistoryReader returns the roles a member has held, from the

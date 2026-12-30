@@ -76,37 +76,46 @@ func isLeadershipRole(role string) bool {
 }
 
 // tookRoleInWindow reports whether the member took its current role during the window: it joined with it,
-// its role start date falls in the window, or the stored revisions show another role at the window start.
-// A role the revisions show was not yet held at the window end was taken later and belongs to a later week.
+// or the stored revisions show another role at the window start. A role already held then is a change only
+// when its start date, as recorded at the time, falls in the window, so a renewed term is not announced.
+// Without a revision from the window start, the current role start date decides. A role the revisions show
+// was not yet held at the window end was taken later and belongs to a later week.
 func (r *CommitteeWeeklyMemberReader) tookRoleInWindow(ctx context.Context, m *model.CommitteeMember, joined bool, windowStart, windowEnd time.Time) bool {
 	var revisions []port.CommitteeMemberRoleRevision
 	if r.history != nil {
 		var err error
 		if revisions, err = r.history.MemberRoleHistory(ctx, m.UID); err != nil {
 			slog.WarnContext(ctx, "weekly-brief: member role history unavailable; using the role start date",
-				"member_uid", m.UID, "error", err)
+				"committee_uid", m.CommitteeUID, "error", err)
 		}
 	}
-	if role, found := roleAt(revisions, windowEnd); found && role != m.Role.Name {
+	if end, found := revisionAt(revisions, windowEnd); found && end.Role != m.Role.Name {
 		return false
 	}
-	if joined || dateInWindow(m.Role.StartDate, windowStart, windowEnd) {
+	if joined {
 		return true
 	}
-	role, found := roleAt(revisions, windowStart)
-	return found && role != m.Role.Name
+	start, found := revisionAt(revisions, windowStart)
+	switch {
+	case !found:
+		return dateInWindow(m.Role.StartDate, windowStart, windowEnd)
+	case start.Role != m.Role.Name:
+		return true
+	default:
+		return dateInWindow(start.StartDate, windowStart, windowEnd)
+	}
 }
 
-// roleAt returns the role of the last revision written at or before t.
-func roleAt(revisions []port.CommitteeMemberRoleRevision, t time.Time) (string, bool) {
-	role, found := "", false
+// revisionAt returns the last revision written at or before t.
+func revisionAt(revisions []port.CommitteeMemberRoleRevision, t time.Time) (port.CommitteeMemberRoleRevision, bool) {
+	last, found := port.CommitteeMemberRoleRevision{}, false
 	for _, rev := range revisions {
 		if rev.At.After(t) {
 			break
 		}
-		role, found = rev.Role, true
+		last, found = rev, true
 	}
-	return role, found
+	return last, found
 }
 
 // dateInWindow reports whether a stored date ("2006-01-02", optionally followed by a time) is in the window.

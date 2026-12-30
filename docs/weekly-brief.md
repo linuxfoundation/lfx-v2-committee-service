@@ -85,8 +85,9 @@ changes are reported as totals only (see [Member changes](#member-changes)).
 
 Member changes are summarized as counts, for every group
 (`memberChangeSummary` in `internal/service/group_weekly_brief_members.go`).
-The same text is the `members-week` claim and the excerpt of the `members`
-source ref.
+The counts are the `members-week` claim and leadership changes are the
+`members-leadership` claim; the excerpt of the `members` source ref holds
+both.
 
 - **Joined:** a total grouped by organization, naming the three largest, for
   example "37 people from 5 organizations joined, including 12 from Org A, 9
@@ -95,11 +96,12 @@ source ref.
 - **Other updates:** a bare count.
 - **Names:** individuals are named only for a leadership role change, meaning a
   member who took the Chair or Vice Chair role during the window (co-chairs are
-  two Chairs). That is a member who joined with the role, whose role start date
-  falls in the window, or whose stored revisions in the `committee-members` KV
-  bucket show another role at the window start. The bucket keeps a limited
-  number of revisions, and in `postgres` storage mode none are read, so there
-  only the join date and role start date apply.
+  two Chairs). That is a member who joined with the role, or whose stored
+  revisions in the `committee-members` KV bucket show another role at the
+  window start. A role already held then counts only when its start date, as
+  recorded at the time, falls in the window, so a renewed term is not
+  announced. The bucket keeps a limited number of revisions, and in `postgres`
+  storage mode none are read; without one, the role start date decides.
 - **Hidden roster** (`member_visibility` other than `basic_profile`): totals
   only, with no names and no organizations.
 - **Departures are not reported.** Removing a member leaves no record the brief

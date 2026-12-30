@@ -6,6 +6,7 @@ package service
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -20,9 +21,9 @@ const (
 	maxMemberFieldLen = 80
 )
 
-// memberChangeSummary renders the week's member changes as counts. Joins are grouped by organization, other
-// updates are a bare count, and individuals are named only for a leadership role change. When membersHidden
-// is true it carries totals only: no names and no organizations.
+// memberChangeSummary renders the week's member changes as counts. Joins are grouped by organization and
+// other updates are a bare count. It names no individual. When membersHidden is true it carries totals
+// only, with no organizations.
 func memberChangeSummary(members port.WeeklyMemberActivity, membersHidden bool) string {
 	var parts []string
 
@@ -40,20 +41,38 @@ func memberChangeSummary(members port.WeeklyMemberActivity, membersHidden bool) 
 		parts = append(parts, fmt.Sprintf("%d existing member records were updated", n))
 	}
 
-	if !membersHidden {
-		for _, m := range members.LeadershipChanges {
-			label := memberLabel(m)
-			if label == "a new member" {
-				label = "a member whose name is not recorded"
-			}
-			parts = append(parts, fmt.Sprintf("Leadership change: %s is the new %s", memberField(label), memberField(m.Role.Name)))
-		}
-	}
-
 	if len(parts) == 0 {
 		return ""
 	}
 	return "Member changes this week: " + strings.Join(parts, ". ") + "."
+}
+
+// leadershipSummary names the members who took a leadership role. It is kept apart from the counts, in a
+// claim of its own, so that no organization name can pass for a leadership statement. It is empty when the
+// roster is hidden.
+func leadershipSummary(members port.WeeklyMemberActivity, membersHidden bool) string {
+	if membersHidden {
+		return ""
+	}
+	parts := make([]string, 0, len(members.LeadershipChanges))
+	for _, m := range members.LeadershipChanges {
+		label := memberLabel(m)
+		if label == "a new member" {
+			label = "a member whose name is not recorded"
+		}
+		parts = append(parts, fmt.Sprintf("Leadership change: %s is the new %s.", memberField(label), memberField(m.Role.Name)))
+	}
+	return strings.Join(parts, " ")
+}
+
+// reportableMemberCount is how many member changes the brief can say something about. A hidden roster
+// reports no leadership change, so one alone is not activity.
+func reportableMemberCount(members port.WeeklyMemberActivity, membersHidden bool) int {
+	n := len(members.Joined) + len(members.Updated)
+	if !membersHidden {
+		n += len(members.LeadershipChanges)
+	}
+	return n
 }
 
 // otherUpdates counts the updated members that are not already reported as a leadership change.
@@ -152,8 +171,13 @@ func countPeople(n int) string {
 	return fmt.Sprintf("%d people", n)
 }
 
-// memberField makes member-supplied text safe to place in a claim: one line, no double quotes, bounded.
+// leadershipPhrase is the wording only leadershipSummary may write.
+var leadershipPhrase = regexp.MustCompile(`(?i)leadership\s+change`)
+
+// memberField makes member-supplied text safe to place in a claim: one line, no double quotes, no
+// leadership wording, bounded.
 func memberField(s string) string {
-	s = strings.ReplaceAll(strings.Join(strings.Fields(s), " "), `"`, "'")
+	s = leadershipPhrase.ReplaceAllString(strings.Join(strings.Fields(s), " "), "")
+	s = strings.ReplaceAll(strings.TrimSpace(s), `"`, "'")
 	return truncateRunes(s, maxMemberFieldLen)
 }

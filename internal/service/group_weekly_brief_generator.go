@@ -398,7 +398,7 @@ func (g *groupWeeklyBriefGenerator) Fulfill(ctx context.Context, in GroupWeeklyB
 			})
 	}
 
-	memberCount := len(members.Joined) + len(members.Updated) + len(members.LeadershipChanges)
+	memberCount := reportableMemberCount(members, in.MembersHidden)
 
 	// No-source handling. A genuinely empty window (every source returned zero
 	// rows with no error) is terminal: the brief is finalized as "no_sources"
@@ -532,7 +532,7 @@ func (g *groupWeeklyBriefGenerator) Preview(ctx context.Context, in GroupWeeklyB
 			})
 	}
 
-	memberCount := len(members.Joined) + len(members.Updated) + len(members.LeadershipChanges)
+	memberCount := reportableMemberCount(members, in.MembersHidden)
 	if len(meetings) == 0 && memberCount == 0 && len(mailing) == 0 && len(votes) == 0 && len(summaries) == 0 && len(surveys) == 0 && len(projectMemberships) == 0 {
 		// If any source failed, surface a stable 503 rather than claiming no
 		// activity — an upstream outage must not masquerade as an empty window.
@@ -765,22 +765,32 @@ func buildClaimsAndRefs(meetings []port.MeetingActivity, summaries []port.Meetin
 		})
 	}
 
-	if summary := memberChangeSummary(members, membersHidden); summary != "" {
+	counts, leadership := memberChangeSummary(members, membersHidden), leadershipSummary(members, membersHidden)
+	if counts != "" || leadership != "" {
 		// TODO(member-link): deep-link URLs to member pages are not yet
 		// available.
+
 		// Cap the persisted excerpt the same way meetings/mailing/votes are
 		// capped (maxExcerptLen), so a week with very many member changes can't
 		// exceed the API schema's 5000-rune excerpt contract.
-		excerpt := cleanSummary(summary)
+		excerpt := cleanSummary(strings.TrimSpace(counts + " " + leadership))
 		refs = append(refs, model.SourceRef{Kind: "members", ID: "weekly-members", Title: "Member roster changes", Excerpt: excerpt})
-		// Members source is our own store, so the claim carries the real summary:
+		// Members source is our own store, so the claims carry the real summary:
 		// counts, organization names and leadership names, each flattened and
 		// bounded by memberField.
-		claims = append(claims, port.ClaimEvidence{
-			ID:      "members-week",
-			Summary: excerpt,
-			Sources: []port.SourceRef{{Type: "members", ID: "weekly-members"}},
-		})
+		for _, claim := range []struct{ id, summary string }{
+			{"members-week", counts},
+			{"members-leadership", leadership},
+		} {
+			if claim.summary == "" {
+				continue
+			}
+			claims = append(claims, port.ClaimEvidence{
+				ID:      claim.id,
+				Summary: cleanSummary(claim.summary),
+				Sources: []port.SourceRef{{Type: "members", ID: "weekly-members"}},
+			})
+		}
 	}
 
 	return claims, refs
