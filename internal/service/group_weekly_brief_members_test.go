@@ -65,6 +65,11 @@ func TestMemberChangeSummary(t *testing.T) {
 			want:    "Member changes this week: 2 people joined, all from Org A.",
 		},
 		{
+			name:    "two organizations that share a label stay apart",
+			members: port.WeeklyMemberActivity{Joined: []*model.CommitteeMember{summaryMember(1, "Labs", ""), summaryMember(2, "Leadership Change Labs", "")}},
+			want:    "Member changes this week: 2 people from 2 organizations joined, including 1 from Labs, 1 from Labs.",
+		},
+		{
 			name:    "one join with the no-organization placeholder",
 			members: port.WeeklyMemberActivity{Joined: []*model.CommitteeMember{summaryMember(1, model.NoOrganizationName, "")}},
 			want:    "Member changes this week: 1 person joined, with no organization listed.",

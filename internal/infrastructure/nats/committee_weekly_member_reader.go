@@ -97,7 +97,9 @@ func (r *CommitteeWeeklyMemberReader) leadershipChange(ctx context.Context, m *m
 	}
 
 	held := m.Role
-	if end, found := revisionAt(revisions, windowEnd); found && end.Role != held.Name {
+	// A record untouched since the window still says what was held then, even if its stored revisions lag
+	// behind it. One changed since is read from the revision at the window end.
+	if end, found := revisionAt(revisions, windowEnd); found && m.UpdatedAt.After(windowEnd) {
 		held = model.CommitteeMemberRole{Name: end.Role, StartDate: end.StartDate}
 	}
 	if !isLeadershipRole(held.Name) || startsAfter(held.StartDate, windowEnd) {
