@@ -93,6 +93,13 @@ both.
   example "37 people from 5 organizations joined, including 12 from Org A, 9
   from Org B, 8 from Org C, 5 from 2 other organizations, 3 with no
   organization listed".
+- **Left:** members removed from the group during the window, grouped the same
+  way, for example "4 people from 3 organizations left, including 2 from Org A,
+  1 from Org B, 1 from Org C". Joins and departures are one claim, and the
+  system prompt asks for one short paragraph.
+- **Net zero:** a person (matched by email, else username) who joined and left
+  in the same window is in neither count. That covers a member removed and
+  added again.
 - **Other updates:** a bare count.
 - **Names:** individuals are named only for a leadership role change, meaning a
   member who took the Chair or Vice Chair role during the window (co-chairs are
@@ -108,8 +115,18 @@ both.
   returned, so the message is retried.
 - **Hidden roster** (`member_visibility` other than `basic_profile`): totals
   only, with no names and no organizations.
-- **Departures are not reported.** Removing a member leaves no record the brief
-  can read.
+- **Leaving a leadership role:** a member removed while Chair or Vice Chair is
+  named ("stepped down as Chair"), including one who joined during the window.
+  Someone added back with the same role is not announced at all. A member who
+  stays in the group and only drops the role is not announced.
+- **Where departures come from:** removal leaves a delete marker, or an aborted
+  fence, in the `committee-members` KV bucket, and the earlier revisions say
+  which committee, organization and role the member had. Each generation scans
+  the bucket for removals since the window start. A failed scan or history read
+  is returned, so the message is retried. Departures are missed in `postgres`
+  storage mode (nothing is written to KV), when the copy of a delete to KV
+  fails in `dual-pg`, and when the bucket no longer retains the member's
+  earlier revisions.
 
 The system prompt tells the model to use these counts as given and to add no
 names from member changes.

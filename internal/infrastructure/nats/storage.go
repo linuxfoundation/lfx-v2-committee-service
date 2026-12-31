@@ -2610,16 +2610,97 @@ func (s *storage) MemberRoleHistory(ctx context.Context, memberUID string) ([]po
 	}
 	revisions := make([]port.CommitteeMemberRoleRevision, 0, len(entries))
 	for _, entry := range entries {
-		if entry.Operation() != jetstream.KeyValuePut {
-			continue
-		}
-		record, errDecode := decodeMemberCreateRecord(entry.Value())
-		if errDecode != nil || (record.Create != nil && record.Create.State != memberCreateCommitted) {
+		record := committedMemberRevision(entry)
+		if record == nil {
 			continue
 		}
 		revisions = append(revisions, port.CommitteeMemberRoleRevision{Role: record.Role.Name, StartDate: record.Role.StartDate, At: entry.Created()})
 	}
 	return revisions, nil
+}
+
+// ListMemberDepartures returns the members of the committee removed at or after since, each as its last
+// committed revision. A removal leaves a delete marker or, for a recoverable create, an aborted fence, and
+// releases the lookup keys, so the whole bucket is scanned. A member whose earlier revisions are no longer
+// retained cannot be attributed to a committee and is left out.
+func (s *storage) ListMemberDepartures(ctx context.Context, committeeUID string, since time.Time) ([]port.CommitteeMemberDeparture, error) {
+	removed, err := s.removedMemberUIDs(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	kv := s.client.kvStore[constants.KVBucketNameCommitteeMembers]
+	var departures []port.CommitteeMemberDeparture
+	for _, uid := range removed {
+		entries, errHistory := kv.History(ctx, uid)
+		if errors.Is(errHistory, jetstream.ErrKeyNotFound) {
+			continue
+		}
+		if errHistory != nil {
+			return nil, errs.NewUnexpected("failed to read removed committee member history", errHistory)
+		}
+		var last *model.CommitteeMember
+		var at time.Time
+		for _, entry := range entries {
+			if record := committedMemberRevision(entry); record != nil {
+				last, at = record.member(), time.Time{}
+			} else if last != nil && at.IsZero() {
+				// The first write after the last committed one is the removal; a fence may be rewritten later.
+				at = entry.Created()
+			}
+		}
+		if last == nil || last.CommitteeUID != committeeUID || at.Before(since) {
+			continue
+		}
+		departures = append(departures, port.CommitteeMemberDeparture{Member: last, At: at})
+	}
+	return departures, nil
+}
+
+// removedMemberUIDs returns the member keys whose current entry is a removal written at or after since.
+func (s *storage) removedMemberUIDs(ctx context.Context, since time.Time) ([]string, error) {
+	watcher, err := s.client.kvStore[constants.KVBucketNameCommitteeMembers].WatchAll(ctx)
+	if err != nil {
+		return nil, errs.NewUnexpected("failed to scan for removed committee members", err)
+	}
+	defer func() { _ = watcher.Stop() }()
+
+	var uids []string
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, errs.NewUnexpected("scan for removed committee members was interrupted", ctx.Err())
+		case entry, ok := <-watcher.Updates():
+			if !ok {
+				return nil, errs.NewUnexpected("scan for removed committee members ended early")
+			}
+			if entry == nil { // every current entry has been delivered
+				return uids, nil
+			}
+			if strings.HasPrefix(entry.Key(), "lookup/") || entry.Created().Before(since) {
+				continue
+			}
+			if entry.Operation() == jetstream.KeyValuePut {
+				record, errDecode := decodeMemberCreateRecord(entry.Value())
+				if errDecode != nil || record.Create == nil || record.Create.State != memberCreateAborted {
+					continue
+				}
+			}
+			uids = append(uids, entry.Key())
+		}
+	}
+}
+
+// committedMemberRevision returns the member record an entry wrote, or nil for a removal, a creation that
+// was never committed or a value that cannot be read.
+func committedMemberRevision(entry jetstream.KeyValueEntry) *memberCreateRecord {
+	if entry.Operation() != jetstream.KeyValuePut {
+		return nil
+	}
+	record, err := decodeMemberCreateRecord(entry.Value())
+	if err != nil || (record.Create != nil && record.Create.State != memberCreateCommitted) {
+		return nil
+	}
+	return record
 }
 
 // NewStorageBackend creates the concrete NATS storage implementation.

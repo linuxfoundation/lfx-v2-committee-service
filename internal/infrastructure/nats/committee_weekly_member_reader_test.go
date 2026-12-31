@@ -83,7 +83,7 @@ func TestCommitteeWeeklyMemberReader_LeadershipChanges(t *testing.T) {
 				UID: "member-1", Role: model.CommitteeMemberRole{Name: tc.role, StartDate: tc.startDate},
 				CreatedAt: tc.createdAt, UpdatedAt: updatedAt,
 			}}
-			reader := NewCommitteeWeeklyMemberReader(stubMemberList{members: []*model.CommitteeMember{m}}, tc.history)
+			reader := NewCommitteeWeeklyMemberReader(stubMemberList{members: []*model.CommitteeMember{m}}, tc.history, nil)
 
 			got, err := reader.ListMemberActivityForWindow(context.Background(), "committee-1", start, end)
 
@@ -101,7 +101,7 @@ func TestCommitteeWeeklyMemberReader_HistoryFailureIsReturned(t *testing.T) {
 	m := &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
 		UID: "member-1", Role: model.CommitteeMemberRole{Name: "Chair"}, CreatedAt: start, UpdatedAt: start,
 	}}
-	reader := NewCommitteeWeeklyMemberReader(stubMemberList{members: []*model.CommitteeMember{m}}, stubRoleHistory{err: errors.New("unavailable")})
+	reader := NewCommitteeWeeklyMemberReader(stubMemberList{members: []*model.CommitteeMember{m}}, stubRoleHistory{err: errors.New("unavailable")}, nil)
 
 	_, err := reader.ListMemberActivityForWindow(context.Background(), "committee-1", start, start.Add(7*24*time.Hour))
 
@@ -131,4 +131,132 @@ func TestStorage_MemberRoleHistory(t *testing.T) {
 	missing, err := s.MemberRoleHistory(ctx, "member-2")
 	require.NoError(t, err)
 	assert.Empty(t, missing)
+}
+
+type stubDepartures struct {
+	departures []port.CommitteeMemberDeparture
+	err        error
+}
+
+func (s stubDepartures) ListMemberDepartures(context.Context, string, time.Time) ([]port.CommitteeMemberDeparture, error) {
+	return s.departures, s.err
+}
+
+func TestCommitteeWeeklyMemberReader_Departures(t *testing.T) {
+	start := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 5, 16, 23, 59, 59, 0, time.UTC)
+	before := start.Add(-24 * time.Hour)
+	during := start.Add(24 * time.Hour)
+	member := func(uid, email, role string, createdAt time.Time) *model.CommitteeMember {
+		return &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+			UID: uid, Email: email, Role: model.CommitteeMemberRole{Name: role}, CreatedAt: createdAt, UpdatedAt: createdAt,
+		}}
+	}
+	left := func(m *model.CommitteeMember) port.CommitteeMemberDeparture {
+		return port.CommitteeMemberDeparture{Member: m, At: during.Add(time.Hour)}
+	}
+	const email = "first.last@example.com"
+
+	tests := []struct {
+		name                                        string
+		current                                     []*model.CommitteeMember
+		departures                                  []port.CommitteeMemberDeparture
+		joined, departed, leaderLeft, leaderChanged int
+	}{
+		{name: "departure only", departures: []port.CommitteeMemberDeparture{left(member("old", email, "", before))}, departed: 1},
+		{
+			name:       "join and departure of different people",
+			current:    []*model.CommitteeMember{member("new", "other@example.com", "", during)},
+			departures: []port.CommitteeMemberDeparture{left(member("old", email, "", before))},
+			joined:     1, departed: 1,
+		},
+		{name: "chair leaving", departures: []port.CommitteeMemberDeparture{left(member("old", email, "Chair", before))}, departed: 1, leaderLeft: 1},
+		{name: "joined and left in the week", departures: []port.CommitteeMemberDeparture{left(member("old", email, "", during))}},
+		{name: "joined and left as chair", departures: []port.CommitteeMemberDeparture{left(member("old", email, "Chair", during))}, leaderLeft: 1},
+		{
+			name:       "removed and added again",
+			current:    []*model.CommitteeMember{member("new", "First.Last@example.com", "", during)},
+			departures: []port.CommitteeMemberDeparture{left(member("old", email, "", before))},
+		},
+		{
+			name:       "chair removed and added again as chair",
+			current:    []*model.CommitteeMember{member("new", email, "Chair", during)},
+			departures: []port.CommitteeMemberDeparture{left(member("old", email, "Chair", before))},
+		},
+		{
+			name:       "chair removed and added again without the role",
+			current:    []*model.CommitteeMember{member("new", email, "", during)},
+			departures: []port.CommitteeMemberDeparture{left(member("old", email, "Chair", before))},
+			leaderLeft: 1,
+		},
+		{name: "removed after the week", departures: []port.CommitteeMemberDeparture{{Member: member("old", email, "Chair", before), At: end.Add(time.Hour)}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := NewCommitteeWeeklyMemberReader(stubMemberList{members: tc.current}, nil, stubDepartures{departures: tc.departures})
+
+			got, err := reader.ListMemberActivityForWindow(context.Background(), "committee-1", start, end)
+
+			require.NoError(t, err)
+			assert.Len(t, got.Joined, tc.joined, "joined")
+			assert.Len(t, got.Departed, tc.departed, "departed")
+			assert.Len(t, got.LeadershipDepartures, tc.leaderLeft, "leader left")
+			assert.Len(t, got.LeadershipChanges, tc.leaderChanged, "leader changed")
+		})
+	}
+}
+
+func TestCommitteeWeeklyMemberReader_DepartureFailureIsReturned(t *testing.T) {
+	start := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
+	reader := NewCommitteeWeeklyMemberReader(stubMemberList{}, nil, stubDepartures{err: errors.New("unavailable")})
+
+	_, err := reader.ListMemberActivityForWindow(context.Background(), "committee-1", start, start.Add(7*24*time.Hour))
+
+	require.Error(t, err)
+}
+
+func TestStorage_ListMemberDepartures(t *testing.T) {
+	ctx := context.Background()
+	js := startJetStreamTestServer(t)
+	kv, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: constants.KVBucketNameCommitteeMembers, History: 20})
+	require.NoError(t, err)
+	s := &storage{client: &NATSClient{kvStore: map[string]jetstream.KeyValue{constants.KVBucketNameCommitteeMembers: kv}}}
+	put := func(key string, value any) {
+		data, errMarshal := json.Marshal(value)
+		require.NoError(t, errMarshal)
+		_, errPut := kv.Put(ctx, key, data)
+		require.NoError(t, errPut)
+	}
+	base := func(uid, committee string) model.CommitteeMemberBase {
+		return model.CommitteeMemberBase{UID: uid, CommitteeUID: committee, Organization: model.CommitteeMemberOrganization{Name: "Org A"}}
+	}
+	since := time.Now().Add(-time.Minute)
+
+	put("deleted", base("deleted", "committee-1"))
+	require.NoError(t, kv.Delete(ctx, "deleted"))
+	put("fenced", memberCreateRecord{CommitteeMemberBase: base("fenced", "committee-1"), Create: &memberCreateState{State: memberCreateCommitted}})
+	put("fenced", abortedMemberCreate("fenced"))
+	put("fenced", abortedMemberCreate("fenced"))
+	put("other-committee", base("other-committee", "committee-2"))
+	require.NoError(t, kv.Delete(ctx, "other-committee"))
+	put("never-committed", memberCreateRecord{CommitteeMemberBase: base("never-committed", "committee-1"), Create: &memberCreateState{State: memberCreatePending}})
+	put("never-committed", abortedMemberCreate("never-committed"))
+	put("current", base("current", "committee-1"))
+	put("lookup/committee-members/hash", "current")
+	require.NoError(t, kv.Delete(ctx, "lookup/committee-members/hash"))
+
+	departures, err := s.ListMemberDepartures(ctx, "committee-1", since)
+
+	require.NoError(t, err)
+	uids := []string{}
+	for _, d := range departures {
+		uids = append(uids, d.Member.UID)
+		assert.Equal(t, "Org A", d.Member.Organization.Name)
+		assert.False(t, d.At.Before(since))
+	}
+	assert.ElementsMatch(t, []string{"deleted", "fenced"}, uids)
+
+	later, err := s.ListMemberDepartures(ctx, "committee-1", time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	assert.Empty(t, later)
 }

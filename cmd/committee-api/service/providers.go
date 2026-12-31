@@ -1017,12 +1017,15 @@ func CommitteeWeeklyMemberReaderImpl(ctx context.Context) port.CommitteeWeeklyMe
 		if !ok {
 			log.Fatalf("NATS storage does not implement CommitteeMemberReader")
 		}
-		// Every mode but postgres writes members to KV, whose revisions say which role a member held before.
+		// Every mode but postgres writes members to KV, whose revisions say which role a member held before
+		// and who was removed.
 		var history port.CommitteeMemberRoleHistoryReader
+		var departures port.CommitteeMemberDepartureReader
 		if mode, errMode := composite.ModeFromEnv(os.Getenv); errMode == nil && mode != composite.ModePostgres {
-			history = nats.NewStorageBackend(natsClient)
+			backend := nats.NewStorageBackend(natsClient)
+			history, departures = backend, backend
 		}
-		return nats.NewCommitteeWeeklyMemberReader(memberReader, history)
+		return nats.NewCommitteeWeeklyMemberReader(memberReader, history, departures)
 	default:
 		log.Fatalf("unsupported repository source for weekly member reader: %s", repoSource)
 	}
