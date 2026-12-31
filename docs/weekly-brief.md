@@ -97,7 +97,7 @@ both.
   way, for example "4 people from 3 organizations left, including 2 from Org A,
   1 from Org B, 1 from Org C". Joins and departures are one claim, and the
   system prompt asks for one short paragraph.
-- **Net zero:** a person (matched by email, else username) who joined and left
+- **Net zero:** a person (matched by email or username) who joined and left
   in the same window is in neither count. That covers a member removed and
   added again.
 - **Other updates:** a bare count.
@@ -117,11 +117,12 @@ both.
   only, with no names and no organizations.
 - **Leaving a leadership role:** a member removed while Chair or Vice Chair is
   named once ("stepped down as Chair"), including one who joined during the
-  window, unless the record was removed within a minute of its creation (a
-  mistake or a rolled-back write). Someone added back with the same role is not
-  announced as leaving it, nor as new in it if they held it when the window
-  started. A member who stays in the group and only drops the role is not
-  announced.
+  window. Not named: a role that had not started when the member was removed,
+  and a record removed within a minute of its creation (a mistake or a
+  rolled-back write). Someone added back with the role they hold at the window
+  end is not announced as leaving it, nor as new in it if it had started and
+  they held it when the window began. A member who stays in the group and only
+  drops the role is not announced.
 - **Where departures come from:** removal releases the member's by-committee
   lookup key in the `committee-members` KV bucket, which leaves a marker under
   that committee, and the member record's earlier revisions say which

@@ -284,3 +284,82 @@ func TestStorage_ListMemberDepartures(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, later)
 }
+
+type failingHistoryFor string
+
+func (f failingHistoryFor) MemberRoleHistory(_ context.Context, uid string) ([]port.CommitteeMemberRoleRevision, error) {
+	if uid == string(f) {
+		return nil, errors.New("unavailable")
+	}
+	return nil, nil
+}
+
+func TestCommitteeWeeklyMemberReader_RestoredLeadership(t *testing.T) {
+	start := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 5, 16, 23, 59, 59, 0, time.UTC)
+	before := start.Add(-24 * time.Hour)
+	during := start.Add(24 * time.Hour)
+	after := end.Add(24 * time.Hour)
+	const email = "first.last@example.com"
+	member := func(uid, mail, role string, createdAt time.Time) *model.CommitteeMember {
+		return &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+			UID: uid, Email: mail, Username: "first-last", Role: model.CommitteeMemberRole{Name: role},
+			CreatedAt: createdAt, UpdatedAt: createdAt,
+		}}
+	}
+	old := member("old", email, "Chair", before)
+	startingLater := member("old", email, "Chair", before)
+	startingLater.Role.StartDate = "2026-05-15"
+	justBefore := member("old", email, "Chair", start.Add(-30*time.Second))
+	changedAfter := member("new", email, "Secretary", during)
+	changedAfter.UpdatedAt = after
+	rev := func(role, startDate string, at time.Time) port.CommitteeMemberRoleRevision {
+		return port.CommitteeMemberRoleRevision{Role: role, StartDate: startDate, At: at}
+	}
+
+	tests := []struct {
+		name                              string
+		current                           *model.CommitteeMember
+		departed                          port.CommitteeMemberDeparture
+		history                           port.CommitteeMemberRoleHistoryReader
+		leaderLeft, leaderChanged, joined int
+	}{
+		{name: "held at window start", current: member("new", email, "Chair", during), departed: port.CommitteeMemberDeparture{Member: old, At: during},
+			history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("Chair", "", before)}}},
+		{name: "another role at window start", current: member("new", email, "Chair", during), departed: port.CommitteeMemberDeparture{Member: old, At: during},
+			history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("None", "", before)}}, leaderChanged: 1},
+		{name: "not yet started at window start", current: member("new", email, "Chair", during), departed: port.CommitteeMemberDeparture{Member: old, At: during},
+			history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("Chair", "2026-05-12", before)}}, leaderChanged: 1},
+		{name: "role changed after the week", current: changedAfter, departed: port.CommitteeMemberDeparture{Member: old, At: during},
+			history: stubRoleHistory{revisions: []port.CommitteeMemberRoleRevision{rev("Chair", "", before), rev("Chair", "", during), rev("Secretary", "", after)}}},
+		{name: "removed before the role started", departed: port.CommitteeMemberDeparture{Member: startingLater, At: during}},
+		{name: "correction across the window start", departed: port.CommitteeMemberDeparture{Member: justBefore, At: start.Add(20 * time.Second)}},
+		{name: "added again with a new email", current: member("new", "new@example.com", "", during), departed: port.CommitteeMemberDeparture{Member: member("old", email, "", before), At: during}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			list := stubMemberList{}
+			if tc.current != nil {
+				list.members = []*model.CommitteeMember{tc.current}
+			}
+			reader := NewCommitteeWeeklyMemberReader(list, tc.history, stubDepartures{departures: []port.CommitteeMemberDeparture{tc.departed}})
+
+			got, err := reader.ListMemberActivityForWindow(context.Background(), "committee-1", start, end)
+
+			require.NoError(t, err)
+			assert.Len(t, got.LeadershipDepartures, tc.leaderLeft, "leader left")
+			assert.Len(t, got.LeadershipChanges, tc.leaderChanged, "leader changed")
+			assert.Len(t, got.Joined, tc.joined, "joined")
+		})
+	}
+
+	t.Run("history failure is returned", func(t *testing.T) {
+		// Only the removed record's history fails, so the error can only come from judging the restored role.
+		reader := NewCommitteeWeeklyMemberReader(stubMemberList{members: []*model.CommitteeMember{member("new", email, "Chair", during)}},
+			failingHistoryFor("old"), stubDepartures{departures: []port.CommitteeMemberDeparture{{Member: old, At: during}}})
+
+		_, err := reader.ListMemberActivityForWindow(context.Background(), "committee-1", start, end)
+
+		require.Error(t, err)
+	})
+}

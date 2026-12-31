@@ -19,6 +19,9 @@ package weeklybriefeval
 import (
 	"context"
 	"os"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,7 +72,10 @@ func TestWeeklyBriefEvalLive(t *testing.T) {
 	}{
 		{fixtureName: "normal_week"},
 		{fixtureName: "low_data_week"},
-		{fixtureName: "member_departures_week"},
+		{
+			fixtureName: "member_departures_week",
+			extra:       assertDeparturesReported,
+		},
 		{
 			fixtureName: "prompt_injection",
 			extra: func(t *testing.T, brief *model.GroupWeeklyBrief) {
@@ -102,4 +108,21 @@ func TestWeeklyBriefEvalLive(t *testing.T) {
 			}
 		})
 	}
+}
+
+// assertDeparturesReported checks the departures rule: joins and departures share a paragraph, the departure
+// total and the departing Chair are reported, and no other member is named.
+func assertDeparturesReported(t *testing.T, brief *model.GroupWeeklyBrief) {
+	t.Helper()
+	joined := regexp.MustCompile(`(?i)\bjoin`)
+	left := regexp.MustCompile(`(?i)\b(left|departed|departures?)\b`)
+	total := regexp.MustCompile(`(?i)\b(2|two)\b`)
+	together := slices.ContainsFunc(strings.Split(brief.BriefText, "\n\n"), func(p string) bool {
+		return joined.MatchString(p) && left.MatchString(p) && total.MatchString(p)
+	})
+	require.True(t, together, "joins and the departure total must share a paragraph: %q", brief.BriefText)
+	require.Contains(t, brief.BriefText, "Last2", "the departing Chair must be named")
+	require.Contains(t, brief.BriefText, "Chair")
+	require.NotContains(t, brief.BriefText, "Last1", "an ordinary join must not be named")
+	require.NotContains(t, brief.BriefText, "Last3", "an ordinary departure must not be named")
 }
