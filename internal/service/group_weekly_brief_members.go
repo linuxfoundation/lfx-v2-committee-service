@@ -21,9 +21,9 @@ const (
 	maxMemberFieldLen = 80
 )
 
-// memberChangeSummary renders the week's member changes as counts. Joins are grouped by organization and
-// other updates are a bare count. It names no individual. When membersHidden is true it carries totals
-// only, with no organizations.
+// memberChangeSummary renders the week's member changes as counts. Joins and departures are grouped by
+// organization and other updates are a bare count. It names no individual. When membersHidden is true it
+// carries totals only, with no organizations.
 func memberChangeSummary(members port.WeeklyMemberActivity, membersHidden bool) string {
 	var parts []string
 
@@ -31,7 +31,15 @@ func memberChangeSummary(members port.WeeklyMemberActivity, membersHidden bool) 
 		if membersHidden {
 			parts = append(parts, countPeople(len(members.Joined))+" joined")
 		} else {
-			parts = append(parts, joinedSummary(members.Joined))
+			parts = append(parts, organizationSummary(members.Joined, "joined"))
+		}
+	}
+
+	if len(members.Departed) > 0 {
+		if membersHidden {
+			parts = append(parts, countPeople(len(members.Departed))+" left")
+		} else {
+			parts = append(parts, organizationSummary(members.Departed, "left"))
 		}
 	}
 
@@ -47,30 +55,34 @@ func memberChangeSummary(members port.WeeklyMemberActivity, membersHidden bool) 
 	return "Member changes this week: " + strings.Join(parts, ". ") + "."
 }
 
-// leadershipSummary names the members who took a leadership role. It is kept apart from the counts, in a
-// claim of its own, so that no organization name can pass for a leadership statement. It is empty when the
-// roster is hidden.
+// leadershipSummary names the members who took a leadership role or left the group while holding one. It
+// is kept apart from the counts, in a claim of its own, so that no organization name can pass for a
+// leadership statement. It is empty when the roster is hidden.
 func leadershipSummary(members port.WeeklyMemberActivity, membersHidden bool) string {
 	if membersHidden {
 		return ""
 	}
-	parts := make([]string, 0, len(members.LeadershipChanges))
-	for _, m := range members.LeadershipChanges {
-		label := memberLabel(m)
-		if label == "a new member" {
-			label = "a member whose name is not recorded"
+	parts := make([]string, 0, len(members.LeadershipChanges)+len(members.LeadershipDepartures))
+	add := func(changed []*model.CommitteeMember, wording string) {
+		for _, m := range changed {
+			label := memberLabel(m)
+			if label == "a new member" {
+				label = "a member whose name is not recorded"
+			}
+			parts = append(parts, fmt.Sprintf("Leadership change: %s %s %s.", memberField(label), wording, memberField(m.Role.Name)))
 		}
-		parts = append(parts, fmt.Sprintf("Leadership change: %s is the new %s.", memberField(label), memberField(m.Role.Name)))
 	}
+	add(members.LeadershipDepartures, "is no longer")
+	add(members.LeadershipChanges, "is the new")
 	return strings.Join(parts, " ")
 }
 
 // reportableMemberCount is how many member changes the brief can say something about. A hidden roster
 // reports no leadership change, so one alone is not activity.
 func reportableMemberCount(members port.WeeklyMemberActivity, membersHidden bool) int {
-	n := len(members.Joined) + len(members.Updated)
+	n := len(members.Joined) + len(members.Updated) + len(members.Departed)
 	if !membersHidden {
-		n += len(members.LeadershipChanges)
+		n += len(members.LeadershipChanges) + len(members.LeadershipDepartures)
 	}
 	return n
 }
@@ -99,11 +111,11 @@ type organizationCount struct {
 	count int
 }
 
-// joinedSummary renders the joins as a total grouped by organization.
-func joinedSummary(joined []*model.CommitteeMember) string {
+// organizationSummary renders joins or departures as a total grouped by organization; verb says which.
+func organizationSummary(changed []*model.CommitteeMember, verb string) string {
 	byName := map[string]*organizationCount{}
 	none, total := 0, 0
-	for _, m := range joined {
+	for _, m := range changed {
 		if m == nil {
 			continue
 		}
@@ -130,13 +142,13 @@ func joinedSummary(joined []*model.CommitteeMember) string {
 	})
 
 	if len(orgs) == 0 {
-		return countPeople(total) + " joined, with no organization listed"
+		return countPeople(total) + " " + verb + ", with no organization listed"
 	}
 	if len(orgs) == 1 && none == 0 {
 		if total == 1 {
-			return "1 person joined, from " + orgs[0].name
+			return "1 person " + verb + ", from " + orgs[0].name
 		}
-		return fmt.Sprintf("%s joined, all from %s", countPeople(total), orgs[0].name)
+		return fmt.Sprintf("%s %s, all from %s", countPeople(total), verb, orgs[0].name)
 	}
 
 	named := orgs[:min(len(orgs), maxNamedOrganizations)]
@@ -163,7 +175,7 @@ func joinedSummary(joined []*model.CommitteeMember) string {
 	if len(orgs) > 1 {
 		head += fmt.Sprintf(" from %d organizations", len(orgs))
 	}
-	return head + " joined, including " + strings.Join(details, ", ")
+	return head + " " + verb + ", including " + strings.Join(details, ", ")
 }
 
 func countPeople(n int) string {

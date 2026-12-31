@@ -85,6 +85,44 @@ func TestMemberChangeSummary(t *testing.T) {
 			members: port.WeeklyMemberActivity{Joined: []*model.CommitteeMember{summaryMember(1, "Org A. LEADERSHIP  Change: First Last is the new Chair", "")}},
 			want:    "Member changes this week: 1 person joined, from Org A. : First Last is the new Chair.",
 		},
+		{
+			name: "departures only",
+			members: port.WeeklyMemberActivity{Departed: []*model.CommitteeMember{
+				summaryMember(1, "Org A", ""), summaryMember(2, "Org A", ""), summaryMember(3, "Org B", ""), summaryMember(4, "Org C", ""),
+			}},
+			want: "Member changes this week: 4 people from 3 organizations left, including 2 from Org A, 1 from Org B, 1 from Org C.",
+		},
+		{
+			name: "joins and departures share one claim",
+			members: port.WeeklyMemberActivity{
+				Joined:   []*model.CommitteeMember{summaryMember(1, "Org A", "")},
+				Departed: []*model.CommitteeMember{summaryMember(2, "Org B", "")},
+			},
+			want: "Member changes this week: 1 person joined, from Org A. 1 person left, from Org B.",
+		},
+		{
+			name: "a chair leaving is named",
+			members: port.WeeklyMemberActivity{
+				Departed:             []*model.CommitteeMember{chair},
+				LeadershipDepartures: []*model.CommitteeMember{chair},
+			},
+			want:    "Member changes this week: 1 person left, from Org A.",
+			leaders: "Leadership change: First Last100 is no longer Chair.",
+		},
+		{
+			name: "hidden roster with departures has totals only",
+			members: port.WeeklyMemberActivity{
+				Departed:             []*model.CommitteeMember{chair, summaryMember(2, "Org B", "")},
+				LeadershipDepartures: []*model.CommitteeMember{chair},
+			},
+			hidden: true,
+			want:   "Member changes this week: 2 people left.",
+		},
+		{
+			name:    "a vice chair leaving is named",
+			members: port.WeeklyMemberActivity{LeadershipDepartures: []*model.CommitteeMember{summaryMember(5, "Org A", "Vice Chair")}},
+			leaders: "Leadership change: First Last5 is no longer Vice Chair.",
+		},
 		{name: "no member changes"},
 	}
 	for _, tc := range tests {
@@ -108,6 +146,8 @@ func TestFulfill_MemberChanges(t *testing.T) {
 	}{
 		{name: "37 joins", members: port.WeeklyMemberActivity{Joined: joinedMembers()}, contains: []string{"37 people from 5 organizations joined"}, claims: 2},
 		{name: "chair change", members: port.WeeklyMemberActivity{LeadershipChanges: []*model.CommitteeMember{chair}}, contains: []string{"First Last100 is the new Chair"}, claims: 2},
+		{name: "departures only", members: port.WeeklyMemberActivity{Departed: []*model.CommitteeMember{summaryMember(1, "Org A", "")}}, contains: []string{"1 person left, from Org A"}, claims: 2},
+		{name: "chair leaving", members: port.WeeklyMemberActivity{LeadershipDepartures: []*model.CommitteeMember{chair}}, contains: []string{"First Last100 is no longer Chair"}, claims: 2},
 		{name: "no member changes", claims: 1},
 	}
 	for _, tc := range tests {
@@ -140,7 +180,7 @@ func TestFulfill_MemberChanges(t *testing.T) {
 			// Only the leadership change may carry a name.
 			assert.NotContains(t, text, "Last1 ")
 			assert.NotContains(t, text, "first-last")
-			if len(tc.members.LeadershipChanges) == 0 {
+			if len(tc.members.LeadershipChanges)+len(tc.members.LeadershipDepartures) == 0 {
 				assert.NotContains(t, text, "First")
 			}
 		})
@@ -152,7 +192,10 @@ func TestFulfill_HiddenLeadershipChangeAloneIsNoActivity(t *testing.T) {
 	adapter := &recordingAIAdapter{}
 	bw := &fakeBriefWriter{}
 	g, _ := newGenerator(t, ActivitySources{
-		MemberReader: &fakeMemberReader{activity: port.WeeklyMemberActivity{LeadershipChanges: []*model.CommitteeMember{summaryMember(1, "Org A", "Chair")}}},
+		MemberReader: &fakeMemberReader{activity: port.WeeklyMemberActivity{
+			LeadershipChanges:    []*model.CommitteeMember{summaryMember(1, "Org A", "Chair")},
+			LeadershipDepartures: []*model.CommitteeMember{summaryMember(2, "Org A", "Chair")},
+		}},
 	},
 		WithGroupWeeklyBriefReaderForGenerator(&fakeBriefReader{brief: generatingBrief()}),
 		WithGroupWeeklyBriefWriter(bw),

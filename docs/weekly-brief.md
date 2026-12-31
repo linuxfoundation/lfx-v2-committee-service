@@ -93,6 +93,13 @@ both.
   example "37 people from 5 organizations joined, including 12 from Org A, 9
   from Org B, 8 from Org C, 5 from 2 other organizations, 3 with no
   organization listed".
+- **Left:** members removed from the group during the window, grouped the same
+  way, for example "4 people from 3 organizations left, including 2 from Org A,
+  1 from Org B, 1 from Org C". Joins and departures are one claim, and the
+  system prompt asks for one short paragraph.
+- **Net zero:** a person (matched by email or username) who joined and left
+  in the same window is in neither count. That covers a member removed and
+  added again.
 - **Other updates:** a bare count.
 - **Names:** individuals are named only for a leadership role change, meaning a
   member who took the Chair or Vice Chair role during the window (co-chairs are
@@ -108,8 +115,22 @@ both.
   returned, so the message is retried.
 - **Hidden roster** (`member_visibility` other than `basic_profile`): totals
   only, with no names and no organizations.
-- **Departures are not reported.** Removing a member leaves no record the brief
-  can read.
+- **Leaving a leadership role:** a member removed while Chair or Vice Chair is
+  named once ("is no longer Chair"), including one who joined during the
+  window. Not named: a role that had not started when the member was removed,
+  and a record removed within a minute of its creation (a mistake or a
+  rolled-back write). Someone added back with the role they hold at the window
+  end is not announced as leaving it, nor as new in it if it had started and
+  they held it when the window began. A member who stays in the group and only
+  drops the role is not announced.
+- **Where departures come from:** removal releases the member's by-committee
+  lookup key in the `committee-members` KV bucket, which leaves a marker under
+  that committee, and the member record's earlier revisions say which
+  organization and role the member had. A failed lookup or history read is
+  returned, so the message is retried. Departures are missed in `postgres`
+  storage mode (nothing is written to KV), when the copy of a delete to KV
+  fails in `dual-pg`, when releasing the lookup key fails, and when the bucket
+  no longer retains the member's earlier revisions.
 
 The system prompt tells the model to use these counts as given and to add no
 names from member changes.

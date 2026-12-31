@@ -2610,16 +2610,98 @@ func (s *storage) MemberRoleHistory(ctx context.Context, memberUID string) ([]po
 	}
 	revisions := make([]port.CommitteeMemberRoleRevision, 0, len(entries))
 	for _, entry := range entries {
-		if entry.Operation() != jetstream.KeyValuePut {
-			continue
-		}
-		record, errDecode := decodeMemberCreateRecord(entry.Value())
-		if errDecode != nil || (record.Create != nil && record.Create.State != memberCreateCommitted) {
+		record := committedMemberRevision(entry)
+		if record == nil {
 			continue
 		}
 		revisions = append(revisions, port.CommitteeMemberRoleRevision{Role: record.Role.Name, StartDate: record.Role.StartDate, At: entry.Created()})
 	}
 	return revisions, nil
+}
+
+// ListMemberDepartures returns the members of the committee removed at or after since, each as its last
+// committed revision. A removal releases the member's by-committee lookup key, which leaves a marker under
+// that committee. A member whose key could not be released, or whose earlier revisions are no longer
+// retained, is left out.
+func (s *storage) ListMemberDepartures(ctx context.Context, committeeUID string, since time.Time) ([]port.CommitteeMemberDeparture, error) {
+	if committeeUID == "" {
+		return nil, errs.NewValidation("committee UID cannot be empty")
+	}
+	removed, err := s.releasedMemberUIDs(ctx, committeeUID, since)
+	if err != nil {
+		return nil, err
+	}
+	kv := s.client.kvStore[constants.KVBucketNameCommitteeMembers]
+	var departures []port.CommitteeMemberDeparture
+	for _, uid := range removed {
+		entries, errHistory := kv.History(ctx, uid)
+		if errors.Is(errHistory, jetstream.ErrKeyNotFound) {
+			continue
+		}
+		if errHistory != nil {
+			return nil, errs.NewUnexpected("failed to read removed committee member history", errHistory)
+		}
+		var last *model.CommitteeMember
+		var at time.Time
+		for _, entry := range entries {
+			if record := committedMemberRevision(entry); record != nil {
+				last, at = record.member(), time.Time{}
+			} else if last != nil && at.IsZero() {
+				// The first write after the last committed one is the removal; a fence may be rewritten later.
+				at = entry.Created()
+			}
+		}
+		if last == nil || last.CommitteeUID != committeeUID || at.Before(since) {
+			continue
+		}
+		departures = append(departures, port.CommitteeMemberDeparture{Member: last, At: at})
+	}
+	return departures, nil
+}
+
+// releasedMemberUIDs returns the members whose by-committee lookup key was released at or after since.
+func (s *storage) releasedMemberUIDs(ctx context.Context, committeeUID string, since time.Time) ([]string, error) {
+	filter := fmt.Sprintf(constants.KVLookupMembersByCommitteeFilter, committeeUID)
+	watcher, err := s.client.kvStore[constants.KVBucketNameCommitteeMembers].Watch(ctx, filter, jetstream.MetaOnly())
+	if err != nil {
+		return nil, errs.NewUnexpected("failed to look for removed committee members", err)
+	}
+	defer func() { _ = watcher.Stop() }()
+
+	prefix := fmt.Sprintf(constants.KVLookupMembersByCommitteePrefix, committeeUID, "")
+	var uids []string
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, errs.NewUnexpected("search for removed committee members was interrupted", ctx.Err())
+		case entry, ok := <-watcher.Updates():
+			if !ok {
+				return nil, errs.NewUnexpected("search for removed committee members ended early")
+			}
+			if entry == nil { // every current entry has been delivered
+				return uids, nil
+			}
+			if entry.Operation() == jetstream.KeyValuePut || entry.Created().Before(since) {
+				continue
+			}
+			if uid, found := strings.CutPrefix(entry.Key(), prefix); found && uid != "" {
+				uids = append(uids, uid)
+			}
+		}
+	}
+}
+
+// committedMemberRevision returns the member record an entry wrote, or nil for a removal, a creation that
+// was never committed or a value that cannot be read.
+func committedMemberRevision(entry jetstream.KeyValueEntry) *memberCreateRecord {
+	if entry.Operation() != jetstream.KeyValuePut {
+		return nil
+	}
+	record, err := decodeMemberCreateRecord(entry.Value())
+	if err != nil || (record.Create != nil && record.Create.State != memberCreateCommitted) {
+		return nil
+	}
+	return record
 }
 
 // NewStorageBackend creates the concrete NATS storage implementation.

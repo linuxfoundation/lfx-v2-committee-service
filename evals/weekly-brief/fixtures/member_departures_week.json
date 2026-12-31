@@ -1,0 +1,66 @@
+{
+  "name": "member_departures_week",
+  "description": "Joins and departures in the same week, one of them a Chair.",
+  "committee_uid": "c-departures",
+  "committee_name": "Working Group Alpha",
+  "project_name": "LFX Demo Project",
+  "now": "2026-05-20T12:00:00Z",
+  "window_start": "2026-05-10T00:00:00Z",
+  "window_end": "2026-05-16T23:59:59Z",
+  "meetings": [],
+  "members": {
+    "joined": [
+      {
+        "uid": "u-301",
+        "username": "first-last-1",
+        "email": "first.last1@example.com",
+        "first_name": "First",
+        "last_name": "Last1",
+        "organization": "Org A",
+        "role": "",
+        "created_at": "2026-05-11T09:00:00Z",
+        "updated_at": "2026-05-11T09:00:00Z"
+      }
+    ],
+    "updated": [],
+    "departed": [
+      {
+        "uid": "u-302",
+        "username": "first-last-2",
+        "email": "first.last2@example.com",
+        "first_name": "First",
+        "last_name": "Last2",
+        "organization": "Org B",
+        "role": "Chair",
+        "created_at": "2026-03-01T08:00:00Z",
+        "updated_at": "2026-03-01T08:00:00Z"
+      },
+      {
+        "uid": "u-303",
+        "username": "first-last-3",
+        "email": "first.last3@example.com",
+        "first_name": "First",
+        "last_name": "Last3",
+        "organization": "Org C",
+        "role": "",
+        "created_at": "2026-03-01T08:00:00Z",
+        "updated_at": "2026-03-01T08:00:00Z"
+      }
+    ],
+    "leadership_departures": [
+      {
+        "uid": "u-302",
+        "username": "first-last-2",
+        "email": "first.last2@example.com",
+        "first_name": "First",
+        "last_name": "Last2",
+        "organization": "Org B",
+        "role": "Chair",
+        "created_at": "2026-03-01T08:00:00Z",
+        "updated_at": "2026-03-01T08:00:00Z"
+      }
+    ]
+  },
+  "mailing_lists": [],
+  "votes": []
+}

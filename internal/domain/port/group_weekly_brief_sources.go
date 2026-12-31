@@ -182,6 +182,24 @@ type WeeklyMemberActivity struct {
 	// LeadershipChanges holds the members who took a leadership role during the
 	// window. They may also appear in Joined or Updated.
 	LeadershipChanges []*model.CommitteeMember
+	// Departed holds the members removed during the window, as last stored. A
+	// person who also joined during the window is in neither Joined nor Departed.
+	Departed []*model.CommitteeMember
+	// LeadershipDepartures holds the members who were removed during the window
+	// while holding a leadership role. They may also appear in Departed.
+	LeadershipDepartures []*model.CommitteeMember
+}
+
+// CommitteeMemberDeparture is a removed member, as last stored, and when it was removed.
+type CommitteeMemberDeparture struct {
+	Member *model.CommitteeMember
+	At     time.Time
+}
+
+// CommitteeMemberDepartureReader returns the members of a committee removed
+// since a given time, as far as the store still retains them.
+type CommitteeMemberDepartureReader interface {
+	ListMemberDepartures(ctx context.Context, committeeUID string, since time.Time) ([]CommitteeMemberDeparture, error)
 }
 
 // CommitteeMemberRoleRevision is the role a member held as of one stored write.

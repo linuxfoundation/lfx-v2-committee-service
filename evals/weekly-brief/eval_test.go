@@ -65,6 +65,9 @@ type fixtureMeeting struct {
 type fixtureMembers struct {
 	Joined  []fixtureMember `json:"joined"`
 	Updated []fixtureMember `json:"updated"`
+	// Departed and LeadershipDepartures are the members removed in the window.
+	Departed             []fixtureMember `json:"departed"`
+	LeadershipDepartures []fixtureMember `json:"leadership_departures"`
 }
 
 type fixtureMember struct {
@@ -73,6 +76,8 @@ type fixtureMember struct {
 	Email     string    `json:"email"`
 	FirstName string    `json:"first_name"`
 	LastName  string    `json:"last_name"`
+	Org       string    `json:"organization"`
+	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -221,6 +226,9 @@ func memberActivityFromFixture(fx fixture) port.WeeklyMemberActivity {
 	return port.WeeklyMemberActivity{
 		Joined:  membersFromFixture(fx.Members.Joined),
 		Updated: membersFromFixture(fx.Members.Updated),
+
+		Departed:             membersFromFixture(fx.Members.Departed),
+		LeadershipDepartures: membersFromFixture(fx.Members.LeadershipDepartures),
 	}
 }
 
@@ -234,6 +242,10 @@ func membersFromFixture(in []fixtureMember) []*model.CommitteeMember {
 				Email:     m.Email,
 				FirstName: m.FirstName,
 				LastName:  m.LastName,
+
+				Organization: model.CommitteeMemberOrganization{Name: m.Org},
+				Role:         model.CommitteeMemberRole{Name: m.Role},
+
 				CreatedAt: m.CreatedAt,
 				UpdatedAt: m.UpdatedAt,
 			},
@@ -360,6 +372,9 @@ func TestWeeklyBriefEvalFake(t *testing.T) {
 			// general assertions only
 		},
 		{
+			fixtureName: "member_departures_week",
+		},
+		{
 			fixtureName: "low_data_week",
 			extra: func(t *testing.T, fx fixture, brief *model.GroupWeeklyBrief) {
 				// Specifically: brief IS generated despite sparse input — the
@@ -434,7 +449,7 @@ func TestWeeklyBriefEvalFake(t *testing.T) {
 // orchestrator picks the same Sun→Sat window the fixture documents, so future
 // fixture authors don't drift relative to model.WeeklyWindow().
 func TestWeeklyBriefEvalFake_WindowMatchesFixture(t *testing.T) {
-	for _, name := range []string{"normal_week", "low_data_week", "prompt_injection", "ai_summaries_week"} {
+	for _, name := range []string{"normal_week", "low_data_week", "prompt_injection", "ai_summaries_week", "member_departures_week"} {
 		name := name
 		t.Run(name, func(t *testing.T) {
 			fx := loadFixture(t, name)
