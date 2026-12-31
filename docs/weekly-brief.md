@@ -116,7 +116,7 @@ both.
 - **Hidden roster** (`member_visibility` other than `basic_profile`): totals
   only, with no names and no organizations.
 - **Leaving a leadership role:** a member removed while Chair or Vice Chair is
-  named once ("stepped down as Chair"), including one who joined during the
+  named once ("is no longer Chair"), including one who joined during the
   window. Not named: a role that had not started when the member was removed,
   and a record removed within a minute of its creation (a mistake or a
   rolled-back write). Someone added back with the role they hold at the window

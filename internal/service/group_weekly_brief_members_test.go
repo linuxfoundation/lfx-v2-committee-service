@@ -107,7 +107,7 @@ func TestMemberChangeSummary(t *testing.T) {
 				LeadershipDepartures: []*model.CommitteeMember{chair},
 			},
 			want:    "Member changes this week: 1 person left, from Org A.",
-			leaders: "Leadership change: First Last100 stepped down as Chair.",
+			leaders: "Leadership change: First Last100 is no longer Chair.",
 		},
 		{
 			name: "hidden roster with departures has totals only",
@@ -117,6 +117,11 @@ func TestMemberChangeSummary(t *testing.T) {
 			},
 			hidden: true,
 			want:   "Member changes this week: 2 people left.",
+		},
+		{
+			name:    "a vice chair leaving is named",
+			members: port.WeeklyMemberActivity{LeadershipDepartures: []*model.CommitteeMember{summaryMember(5, "Org A", "Vice Chair")}},
+			leaders: "Leadership change: First Last5 is no longer Vice Chair.",
 		},
 		{name: "no member changes"},
 	}
@@ -142,7 +147,7 @@ func TestFulfill_MemberChanges(t *testing.T) {
 		{name: "37 joins", members: port.WeeklyMemberActivity{Joined: joinedMembers()}, contains: []string{"37 people from 5 organizations joined"}, claims: 2},
 		{name: "chair change", members: port.WeeklyMemberActivity{LeadershipChanges: []*model.CommitteeMember{chair}}, contains: []string{"First Last100 is the new Chair"}, claims: 2},
 		{name: "departures only", members: port.WeeklyMemberActivity{Departed: []*model.CommitteeMember{summaryMember(1, "Org A", "")}}, contains: []string{"1 person left, from Org A"}, claims: 2},
-		{name: "chair leaving", members: port.WeeklyMemberActivity{LeadershipDepartures: []*model.CommitteeMember{chair}}, contains: []string{"First Last100 stepped down as Chair"}, claims: 2},
+		{name: "chair leaving", members: port.WeeklyMemberActivity{LeadershipDepartures: []*model.CommitteeMember{chair}}, contains: []string{"First Last100 is no longer Chair"}, claims: 2},
 		{name: "no member changes", claims: 1},
 	}
 	for _, tc := range tests {

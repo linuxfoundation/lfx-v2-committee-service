@@ -72,7 +72,7 @@ func leadershipSummary(members port.WeeklyMemberActivity, membersHidden bool) st
 			parts = append(parts, fmt.Sprintf("Leadership change: %s %s %s.", memberField(label), wording, memberField(m.Role.Name)))
 		}
 	}
-	add(members.LeadershipDepartures, "stepped down as")
+	add(members.LeadershipDepartures, "is no longer")
 	add(members.LeadershipChanges, "is the new")
 	return strings.Join(parts, " ")
 }
