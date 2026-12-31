@@ -187,7 +187,10 @@ func TestFulfill_HiddenLeadershipChangeAloneIsNoActivity(t *testing.T) {
 	adapter := &recordingAIAdapter{}
 	bw := &fakeBriefWriter{}
 	g, _ := newGenerator(t, ActivitySources{
-		MemberReader: &fakeMemberReader{activity: port.WeeklyMemberActivity{LeadershipChanges: []*model.CommitteeMember{summaryMember(1, "Org A", "Chair")}}},
+		MemberReader: &fakeMemberReader{activity: port.WeeklyMemberActivity{
+			LeadershipChanges:    []*model.CommitteeMember{summaryMember(1, "Org A", "Chair")},
+			LeadershipDepartures: []*model.CommitteeMember{summaryMember(2, "Org A", "Chair")},
+		}},
 	},
 		WithGroupWeeklyBriefReaderForGenerator(&fakeBriefReader{brief: generatingBrief()}),
 		WithGroupWeeklyBriefWriter(bw),

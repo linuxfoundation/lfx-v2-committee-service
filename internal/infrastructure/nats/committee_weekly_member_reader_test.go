@@ -189,6 +189,23 @@ func TestCommitteeWeeklyMemberReader_Departures(t *testing.T) {
 			departures: []port.CommitteeMemberDeparture{left(member("old", email, "Chair", before))},
 			leaderLeft: 1,
 		},
+		{
+			name:       "new chair removed and added again is still new",
+			current:    []*model.CommitteeMember{member("new", email, "Chair", during)},
+			departures: []port.CommitteeMemberDeparture{left(member("old", email, "Chair", during))},
+			joined:     1, leaderChanged: 1,
+		},
+		{
+			name: "chair removed twice is named once",
+			departures: []port.CommitteeMemberDeparture{
+				left(member("old", email, "Chair", before)), left(member("again", email, "Chair", during)),
+			},
+			departed: 1, leaderLeft: 1,
+		},
+		{
+			name:       "chair record removed right after its creation",
+			departures: []port.CommitteeMemberDeparture{{Member: member("old", email, "Chair", during), At: during.Add(time.Second)}},
+		},
 		{name: "removed after the week", departures: []port.CommitteeMemberDeparture{{Member: member("old", email, "Chair", before), At: end.Add(time.Hour)}}},
 	}
 	for _, tc := range tests {
@@ -221,29 +238,36 @@ func TestStorage_ListMemberDepartures(t *testing.T) {
 	kv, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: constants.KVBucketNameCommitteeMembers, History: 20})
 	require.NoError(t, err)
 	s := &storage{client: &NATSClient{kvStore: map[string]jetstream.KeyValue{constants.KVBucketNameCommitteeMembers: kv}}}
-	put := func(key string, value any) {
-		data, errMarshal := json.Marshal(value)
-		require.NoError(t, errMarshal)
-		_, errPut := kv.Put(ctx, key, data)
-		require.NoError(t, errPut)
+	create := func(uid, committee string) {
+		require.NoError(t, s.CreateMember(ctx, &model.CommitteeMember{CommitteeMemberBase: model.CommitteeMemberBase{
+			UID: uid, CommitteeUID: committee, Email: uid + "@example.com",
+			Organization: model.CommitteeMemberOrganization{Name: "Org A"},
+		}}))
 	}
-	base := func(uid, committee string) model.CommitteeMemberBase {
-		return model.CommitteeMemberBase{UID: uid, CommitteeUID: committee, Organization: model.CommitteeMemberOrganization{Name: "Org A"}}
+	remove := func(uid string) {
+		revision, errRevision := s.GetMemberRevision(ctx, uid)
+		require.NoError(t, errRevision)
+		require.NoError(t, s.DeleteMember(ctx, uid, revision))
 	}
 	since := time.Now().Add(-time.Minute)
 
-	put("deleted", base("deleted", "committee-1"))
-	require.NoError(t, kv.Delete(ctx, "deleted"))
-	put("fenced", memberCreateRecord{CommitteeMemberBase: base("fenced", "committee-1"), Create: &memberCreateState{State: memberCreateCommitted}})
-	put("fenced", abortedMemberCreate("fenced"))
-	put("fenced", abortedMemberCreate("fenced"))
-	put("other-committee", base("other-committee", "committee-2"))
-	require.NoError(t, kv.Delete(ctx, "other-committee"))
-	put("never-committed", memberCreateRecord{CommitteeMemberBase: base("never-committed", "committee-1"), Create: &memberCreateState{State: memberCreatePending}})
-	put("never-committed", abortedMemberCreate("never-committed"))
-	put("current", base("current", "committee-1"))
-	put("lookup/committee-members/hash", "current")
-	require.NoError(t, kv.Delete(ctx, "lookup/committee-members/hash"))
+	create("deleted", "committee-1")
+	remove("deleted")
+	// A recoverable create is removed by writing an aborted fence over the record, not a delete marker.
+	create("fenced", "committee-1")
+	entry, err := kv.Get(ctx, "fenced")
+	require.NoError(t, err)
+	record, err := decodeMemberCreateRecord(entry.Value())
+	require.NoError(t, err)
+	record.Create = &memberCreateState{State: memberCreateCommitted}
+	data, err := json.Marshal(record)
+	require.NoError(t, err)
+	_, err = kv.Put(ctx, "fenced", data)
+	require.NoError(t, err)
+	remove("fenced")
+	create("other-committee", "committee-2")
+	remove("other-committee")
+	create("current", "committee-1")
 
 	departures, err := s.ListMemberDepartures(ctx, "committee-1", since)
 

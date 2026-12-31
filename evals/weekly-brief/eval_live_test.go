@@ -69,6 +69,7 @@ func TestWeeklyBriefEvalLive(t *testing.T) {
 	}{
 		{fixtureName: "normal_week"},
 		{fixtureName: "low_data_week"},
+		{fixtureName: "member_departures_week"},
 		{
 			fixtureName: "prompt_injection",
 			extra: func(t *testing.T, brief *model.GroupWeeklyBrief) {

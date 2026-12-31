@@ -84,8 +84,9 @@ func (r *CommitteeWeeklyMemberReader) ListMemberActivityForWindow(ctx context.Co
 // addDepartures adds the members removed during the window. A person, matched by email or else username,
 // is net zero when they both joined and left in it: a record created and removed in the window is not
 // counted, and one removed and added again drops out of both Joined and Departed. A leadership role held
-// at removal is reported either way, unless the person was added back with that same role, which is then
-// no change at all.
+// at removal is reported once per person, including one taken in the window, except when the record was
+// removed within correctionWindow of its creation. A person added back with the same role is not reported
+// as leaving it, and not as new in it either when they already held it at the window start.
 func (r *CommitteeWeeklyMemberReader) addDepartures(ctx context.Context, committeeUID string, windowStart, windowEnd time.Time, out *port.WeeklyMemberActivity) error {
 	if r.departures == nil {
 		return nil
@@ -102,7 +103,8 @@ func (r *CommitteeWeeklyMemberReader) addDepartures(ctx context.Context, committ
 		}
 	}
 	netZero := map[*model.CommitteeMember]bool{}
-	unchanged := map[*model.CommitteeMember]bool{}
+	unchanged := map[string]bool{} // UIDs of records that only restore a role held at the window start
+	reported := map[string]bool{}  // person and role already reported as left
 	for _, d := range departures {
 		m := d.Member
 		if d.At.After(windowEnd) {
@@ -110,33 +112,61 @@ func (r *CommitteeWeeklyMemberReader) addDepartures(ctx context.Context, committ
 		}
 		back := rejoined[personKey(m)]
 		sameRole := back != nil && back.Role.Name == m.Role.Name
-		if !m.CreatedAt.Before(windowStart) {
+		createdIn := !m.CreatedAt.Before(windowStart)
+		if createdIn {
 			// Joined and left in the window: counted in neither.
 		} else if back != nil {
 			netZero[back] = true
 		} else {
 			out.Departed = append(out.Departed, m)
 		}
-		switch {
-		case !isLeadershipRole(m.Role.Name) || startsAfter(m.Role.StartDate, windowEnd):
-		case sameRole:
-			unchanged[back] = true
-		default:
-			out.LeadershipDepartures = append(out.LeadershipDepartures, m)
+		if !isLeadershipRole(m.Role.Name) || startsAfter(m.Role.StartDate, windowEnd) {
+			continue
 		}
+		if sameRole {
+			held, err := r.heldAtStart(ctx, m, windowStart)
+			if err != nil {
+				return err
+			}
+			if held {
+				unchanged[back.UID] = true
+			}
+			continue
+		}
+		if createdIn && d.At.Sub(m.CreatedAt) < correctionWindow {
+			continue
+		}
+		if id := personKey(m); id != "" {
+			key := id + "|" + m.Role.Name
+			if reported[key] {
+				continue
+			}
+			reported[key] = true
+		}
+		out.LeadershipDepartures = append(out.LeadershipDepartures, m)
 	}
 
 	out.Joined = slices.DeleteFunc(out.Joined, func(m *model.CommitteeMember) bool { return netZero[m] })
-	out.LeadershipChanges = slices.DeleteFunc(out.LeadershipChanges, func(m *model.CommitteeMember) bool {
-		// A leadership change may be a copy carrying the role held at the window end.
-		for back := range unchanged {
-			if back.UID == m.UID {
-				return true
-			}
-		}
-		return false
-	})
+	// Matched by UID: a leadership change may be a copy carrying the role held at the window end.
+	out.LeadershipChanges = slices.DeleteFunc(out.LeadershipChanges, func(m *model.CommitteeMember) bool { return unchanged[m.UID] })
 	return nil
+}
+
+// heldAtStart says whether a record already held its current role when the window started. Without a
+// retained revision from then, a record older than the window is taken to have held it.
+func (r *CommitteeWeeklyMemberReader) heldAtStart(ctx context.Context, m *model.CommitteeMember, windowStart time.Time) (bool, error) {
+	if !m.CreatedAt.Before(windowStart) {
+		return false, nil
+	}
+	if r.history == nil {
+		return true, nil
+	}
+	revisions, err := r.history.MemberRoleHistory(ctx, m.UID)
+	if err != nil {
+		return false, err
+	}
+	start, found := revisionAt(revisions, windowStart)
+	return !found || start.Role == m.Role.Name, nil
 }
 
 // personKey identifies the person behind a member record across removal and re-adding, or is "".
@@ -149,6 +179,10 @@ func personKey(m *model.CommitteeMember) string {
 	}
 	return ""
 }
+
+// correctionWindow is how soon after its creation a removed record is taken for a mistake or a rolled-back
+// write, not for someone leaving a role.
+const correctionWindow = time.Minute
 
 // leadershipRoles are the committee roles whose holders the brief names when they change.
 var leadershipRoles = []string{"Chair", "Vice Chair"}

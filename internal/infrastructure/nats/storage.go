@@ -2620,11 +2620,14 @@ func (s *storage) MemberRoleHistory(ctx context.Context, memberUID string) ([]po
 }
 
 // ListMemberDepartures returns the members of the committee removed at or after since, each as its last
-// committed revision. A removal leaves a delete marker or, for a recoverable create, an aborted fence, and
-// releases the lookup keys, so the whole bucket is scanned. A member whose earlier revisions are no longer
-// retained cannot be attributed to a committee and is left out.
+// committed revision. A removal releases the member's by-committee lookup key, which leaves a marker under
+// that committee. A member whose key could not be released, or whose earlier revisions are no longer
+// retained, is left out.
 func (s *storage) ListMemberDepartures(ctx context.Context, committeeUID string, since time.Time) ([]port.CommitteeMemberDeparture, error) {
-	removed, err := s.removedMemberUIDs(ctx, since)
+	if committeeUID == "" {
+		return nil, errs.NewValidation("committee UID cannot be empty")
+	}
+	removed, err := s.releasedMemberUIDs(ctx, committeeUID, since)
 	if err != nil {
 		return nil, err
 	}
@@ -2656,36 +2659,34 @@ func (s *storage) ListMemberDepartures(ctx context.Context, committeeUID string,
 	return departures, nil
 }
 
-// removedMemberUIDs returns the member keys whose current entry is a removal written at or after since.
-func (s *storage) removedMemberUIDs(ctx context.Context, since time.Time) ([]string, error) {
-	watcher, err := s.client.kvStore[constants.KVBucketNameCommitteeMembers].WatchAll(ctx)
+// releasedMemberUIDs returns the members whose by-committee lookup key was released at or after since.
+func (s *storage) releasedMemberUIDs(ctx context.Context, committeeUID string, since time.Time) ([]string, error) {
+	filter := fmt.Sprintf(constants.KVLookupMembersByCommitteeFilter, committeeUID)
+	watcher, err := s.client.kvStore[constants.KVBucketNameCommitteeMembers].Watch(ctx, filter, jetstream.MetaOnly())
 	if err != nil {
-		return nil, errs.NewUnexpected("failed to scan for removed committee members", err)
+		return nil, errs.NewUnexpected("failed to look for removed committee members", err)
 	}
 	defer func() { _ = watcher.Stop() }()
 
+	prefix := fmt.Sprintf(constants.KVLookupMembersByCommitteePrefix, committeeUID, "")
 	var uids []string
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, errs.NewUnexpected("scan for removed committee members was interrupted", ctx.Err())
+			return nil, errs.NewUnexpected("search for removed committee members was interrupted", ctx.Err())
 		case entry, ok := <-watcher.Updates():
 			if !ok {
-				return nil, errs.NewUnexpected("scan for removed committee members ended early")
+				return nil, errs.NewUnexpected("search for removed committee members ended early")
 			}
 			if entry == nil { // every current entry has been delivered
 				return uids, nil
 			}
-			if strings.HasPrefix(entry.Key(), "lookup/") || entry.Created().Before(since) {
+			if entry.Operation() == jetstream.KeyValuePut || entry.Created().Before(since) {
 				continue
 			}
-			if entry.Operation() == jetstream.KeyValuePut {
-				record, errDecode := decodeMemberCreateRecord(entry.Value())
-				if errDecode != nil || record.Create == nil || record.Create.State != memberCreateAborted {
-					continue
-				}
+			if uid, found := strings.CutPrefix(entry.Key(), prefix); found && uid != "" {
+				uids = append(uids, uid)
 			}
-			uids = append(uids, entry.Key())
 		}
 	}
 }

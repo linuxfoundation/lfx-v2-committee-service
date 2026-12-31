@@ -116,17 +116,20 @@ both.
 - **Hidden roster** (`member_visibility` other than `basic_profile`): totals
   only, with no names and no organizations.
 - **Leaving a leadership role:** a member removed while Chair or Vice Chair is
-  named ("stepped down as Chair"), including one who joined during the window.
-  Someone added back with the same role is not announced at all. A member who
-  stays in the group and only drops the role is not announced.
-- **Where departures come from:** removal leaves a delete marker, or an aborted
-  fence, in the `committee-members` KV bucket, and the earlier revisions say
-  which committee, organization and role the member had. Each generation scans
-  the bucket for removals since the window start. A failed scan or history read
-  is returned, so the message is retried. Departures are missed in `postgres`
+  named once ("stepped down as Chair"), including one who joined during the
+  window, unless the record was removed within a minute of its creation (a
+  mistake or a rolled-back write). Someone added back with the same role is not
+  announced as leaving it, nor as new in it if they held it when the window
+  started. A member who stays in the group and only drops the role is not
+  announced.
+- **Where departures come from:** removal releases the member's by-committee
+  lookup key in the `committee-members` KV bucket, which leaves a marker under
+  that committee, and the member record's earlier revisions say which
+  organization and role the member had. A failed lookup or history read is
+  returned, so the message is retried. Departures are missed in `postgres`
   storage mode (nothing is written to KV), when the copy of a delete to KV
-  fails in `dual-pg`, and when the bucket no longer retains the member's
-  earlier revisions.
+  fails in `dual-pg`, when releasing the lookup key fails, and when the bucket
+  no longer retains the member's earlier revisions.
 
 The system prompt tells the model to use these counts as given and to add no
 names from member changes.
